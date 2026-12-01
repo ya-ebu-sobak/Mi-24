@@ -1,0 +1,440 @@
+extends Node3D
+# Вооружение: неуправляемые ракеты С-8 в двух блоках на пилонах.
+# Знает про вертолёт и рельеф, ничего не знает про HUD и устройства ввода.
+# Использование: weapons.heli = heli; weapons.step(dt, trigger_pressed)
+
+const Terrain = preload("res://terrain.gd")
+
+const PYLONS := [Vector3(-2.3, -0.35, -1.2), Vector3(2.3, -0.35, -1.2)]  # в осях корпуса: левый, правый
+const POD_CAPACITY := 20
+const FIRE_INTERVAL := 0.12     # пауза между ракетами, с (серия попеременно из блоков)
+const MUZZLE_SPEED := 40.0      # скорость схода с направляющей относительно вертолёта, м/с
+const MOTOR_ACCEL := 170.0      # ускорение двигателя, м/с²
+const MOTOR_TIME := 1.1         # время работы двигателя, с
+const LIFETIME := 9.0
+const SPREAD := 0.004           # рассеивание (σ), рад
+const LAUNCH_ELEV := 0.0175     # угол возвышения направляющих (~1°), компенсирует падение
+const GRAVITY := 9.81
+const REARM_RATE := 8.0         # ракет/с при стоянке на площадке
+const PAD_RADIUS := 14.0
+
+const ROCKET_DMG := 90.0
+const ROCKET_SPLASH := 12.0
+const GUN_MOUNT := Vector3(0, -0.75, -4.3)   # подвижная установка под носом, в осях корпуса
+const GUN_AMMO := 300
+const GUN_INTERVAL := 0.05      # ~20 выстр/с
+const GUN_SPEED := 715.0
+const GUN_SPREAD := 0.003
+const GUN_DMG := 9.0
+const GUN_LIFETIME := 2.5
+const GUN_YAW_LIM := 1.05       # ±60° по азимуту
+const GUN_PITCH_MIN := -0.70    # вниз ~40°
+const GUN_PITCH_MAX := 0.25     # вверх ~14°
+const GUN_REARM_RATE := 40.0
+const TRACER_EVERY := 3
+
+# Событийный интерфейс для коопа: локальный выстрел -> сигнал -> у остальных spawn_*(..., false)
+signal rocket_launched(pos: Vector3, vel: Vector3)
+signal cannon_fired(pos: Vector3, vel: Vector3)
+
+class Bullet:
+	var pos: Vector3
+	var vel: Vector3
+	var age := 0.0
+	var local := true
+	var node: MeshInstance3D
+
+class Rocket:
+	var pos: Vector3
+	var vel: Vector3
+	var age := 0.0
+	var node: Node3D
+	var flame: MeshInstance3D
+	var trail: CPUParticles3D
+	var local := true
+
+var heli
+var pods := [POD_CAPACITY, POD_CAPACITY]
+var rockets: Array = []
+var next_pod := 0
+var cooldown := 0.0
+var locked := false             # после сброса не стреляем, пока кнопку не отпустят
+var rearm_acc := 0.0
+var rng := RandomNumberGenerator.new()
+var targets                     # targets.gd, выставляет main
+var shooter_id := 0             # кто стреляет (для коопа)
+var gun_yaw := 0.0              # положение пушки в осях корпуса: + влево
+var gun_pitch := 0.0            # + вверх
+var gun_ammo := GUN_AMMO
+var gun_cd := 0.0
+var gun_acc := 0.0
+var bullets: Array = []
+var tracer_n := 0
+var tracer_mesh: BoxMesh
+var tracer_mat: StandardMaterial3D
+
+var rocket_mesh: CylinderMesh
+var rocket_mat: StandardMaterial3D
+var flame_mesh: SphereMesh
+var flame_mat: StandardMaterial3D
+var puff_mesh: SphereMesh
+
+func _ready() -> void:
+	rng.randomize()
+	rocket_mesh = CylinderMesh.new()
+	rocket_mesh.top_radius = 0.06
+	rocket_mesh.bottom_radius = 0.06
+	rocket_mesh.height = 1.6
+	rocket_mesh.radial_segments = 6
+	rocket_mat = StandardMaterial3D.new()
+	rocket_mat.albedo_color = Color("5a5f50")
+	rocket_mesh.material = rocket_mat
+
+	flame_mesh = SphereMesh.new()
+	flame_mesh.radius = 0.14
+	flame_mesh.height = 0.28
+	flame_mesh.radial_segments = 8
+	flame_mesh.rings = 4
+	flame_mat = StandardMaterial3D.new()
+	flame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	flame_mat.albedo_color = Color(1.0, 0.75, 0.3)
+	flame_mesh.material = flame_mat
+
+	puff_mesh = SphereMesh.new()
+	puff_mesh.radius = 0.5
+	puff_mesh.height = 1.0
+	puff_mesh.radial_segments = 6
+	puff_mesh.rings = 3
+	var pm := StandardMaterial3D.new()
+	pm.vertex_color_use_as_albedo = true
+	pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	pm.roughness = 1.0
+	puff_mesh.material = pm
+
+	tracer_mesh = BoxMesh.new()
+	tracer_mesh.size = Vector3(0.07, 0.07, 3.0)
+	tracer_mat = StandardMaterial3D.new()
+	tracer_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	tracer_mat.albedo_color = Color(1.0, 0.85, 0.35)
+	tracer_mesh.material = tracer_mat
+
+# ---------------------------------------------------------------- API
+
+func capacity() -> int:
+	return POD_CAPACITY * PYLONS.size()
+
+func ammo_total() -> int:
+	var s := 0
+	for p in pods:
+		s += int(p)
+	return s
+
+func reload() -> void:
+	pods = [POD_CAPACITY, POD_CAPACITY]
+	gun_ammo = GUN_AMMO
+	locked = true
+	cooldown = 0.0
+
+func step(dt: float, trigger: bool, gun_trigger: bool = false) -> void:
+	cooldown = maxf(0.0, cooldown - dt)
+	if not trigger:
+		locked = false
+	if trigger and not locked and cooldown <= 0.0 and not heli.is_crashed:
+		_launch()
+	gun_cd = maxf(0.0, gun_cd - dt)
+	if gun_trigger and gun_cd <= 0.0 and not heli.is_crashed:
+		_fire_gun()
+	_update_rockets(dt)
+	_update_bullets(dt)
+	_rearm(dt)
+	_rearm_gun(dt)
+
+# ---------------------------------------------------------------- пуск
+
+func _launch() -> void:
+	var p: int = next_pod
+	if pods[p] <= 0:
+		p = 1 - p
+	if pods[p] <= 0:
+		cooldown = 0.3   # блоки пусты
+		return
+	pods[p] -= 1
+	next_pod = 1 - p
+	cooldown = FIRE_INTERVAL
+
+	var rot: Quaternion = heli.rot
+	var fwd := rot * Vector3(0, 0, -1)
+	var up := rot * Vector3.UP
+	var rt := rot * Vector3.RIGHT
+	var dir := (fwd + up * (LAUNCH_ELEV + rng.randfn(0.0, SPREAD)) + rt * rng.randfn(0.0, SPREAD)).normalized()
+
+	var rp: Vector3 = heli.pos + rot * PYLONS[p]
+	var rv: Vector3 = heli.vel + dir * MUZZLE_SPEED
+	spawn_rocket(rp, rv, true)
+	rocket_launched.emit(rp, rv)
+
+# Создаёт ракету. local = false для ракет, пришедших по сети (урон они не наносят).
+func spawn_rocket(rpos: Vector3, rvel: Vector3, local: bool = true) -> void:
+	var r := Rocket.new()
+	r.local = local
+	r.pos = rpos
+	r.vel = rvel
+	r.node = Node3D.new()
+	var body := MeshInstance3D.new()
+	body.mesh = rocket_mesh
+	body.rotation.x = PI / 2.0      # ось цилиндра Y -> Z
+	r.node.add_child(body)
+	r.flame = MeshInstance3D.new()
+	r.flame.mesh = flame_mesh
+	r.flame.position = Vector3(0, 0, 0.9)
+	r.node.add_child(r.flame)
+	add_child(r.node)
+	_orient(r)
+
+	r.trail = _make_trail()
+	add_child(r.trail)
+	r.trail.global_position = r.pos
+	r.trail.emitting = true
+	rockets.append(r)
+
+func _make_trail() -> CPUParticles3D:
+	var t := CPUParticles3D.new()
+	t.local_coords = false
+	t.amount = 48
+	t.lifetime = 1.6
+	t.direction = Vector3.ZERO
+	t.spread = 180.0
+	t.initial_velocity_min = 0.0
+	t.initial_velocity_max = 0.6
+	t.gravity = Vector3(0, 0.5, 0)
+	t.scale_amount_min = 0.5
+	t.scale_amount_max = 1.1
+	t.color = Color(0.85, 0.85, 0.85, 0.6)
+	t.mesh = puff_mesh
+	return t
+
+func _orient(r: Rocket) -> void:
+	var d := r.vel.normalized()
+	var upv := Vector3.UP if absf(d.y) < 0.99 else Vector3.RIGHT
+	r.node.global_transform = Transform3D(Basis.looking_at(d, upv), r.pos)
+
+# ---------------------------------------------------------------- полёт
+
+func _update_rockets(dt: float) -> void:
+	for i in range(rockets.size() - 1, -1, -1):
+		var r: Rocket = rockets[i]
+		r.age += dt
+		if r.age < MOTOR_TIME:
+			# оперение держит ракету по потоку: тяга вдоль вектора скорости
+			r.vel += r.vel.normalized() * MOTOR_ACCEL * dt
+		elif r.flame.visible:
+			r.flame.visible = false
+			r.trail.emitting = false
+		r.vel.y -= GRAVITY * dt
+		var prev := r.pos
+		r.pos += r.vel * dt
+		var hit = null
+		if targets != null:
+			var th: Dictionary = targets.hit_segment(prev, r.pos)
+			if not th.is_empty():
+				hit = th["pos"]
+		if hit == null:
+			hit = _ground_hit(prev, r.pos)
+		if hit != null:
+			_explode(hit)
+			if r.local and targets != null:
+				targets.splash(hit, ROCKET_SPLASH, ROCKET_DMG, shooter_id)
+			_kill(i)
+			continue
+		if r.age > LIFETIME or absf(r.pos.x) > 4500.0 or absf(r.pos.z) > 4500.0:
+			_kill(i)
+			continue
+		_orient(r)
+		r.trail.global_position = r.pos
+
+# Проверка пересечения отрезка с землёй (за кадр ракета пролетает ~5 м, берём шаг 2 м).
+func _ground_hit(a: Vector3, b: Vector3):
+	var n := maxi(1, int(ceil(a.distance_to(b) / 2.0)))
+	for k in range(1, n + 1):
+		var p := a.lerp(b, float(k) / n)
+		var h := Terrain.height(p.x, p.z)
+		if p.y <= h:
+			return Vector3(p.x, h, p.z)
+	return null
+
+func _kill(i: int) -> void:
+	var r: Rocket = rockets[i]
+	r.node.queue_free()
+	r.trail.emitting = false
+	get_tree().create_timer(2.0).timeout.connect(r.trail.queue_free)
+	rockets.remove_at(i)
+
+# ---------------------------------------------------------------- взрыв
+
+func _explode(p: Vector3) -> void:
+	# вспышка + свет
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(1.0, 0.7, 0.25, 0.9)
+	var sm := SphereMesh.new()
+	sm.radius = 1.0
+	sm.height = 2.0
+	sm.material = mat
+	var flash := MeshInstance3D.new()
+	flash.mesh = sm
+	var light := OmniLight3D.new()
+	light.light_color = Color(1.0, 0.65, 0.3)
+	light.light_energy = 8.0
+	light.omni_range = 40.0
+	flash.add_child(light)
+	add_child(flash)
+	flash.global_position = p + Vector3(0, 0.5, 0)
+	var tw := flash.create_tween().set_parallel(true)
+	tw.tween_property(flash, "scale", Vector3.ONE * 6.0, 0.45)
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.45)
+	tw.tween_property(light, "light_energy", 0.0, 0.45)
+	tw.chain().tween_callback(flash.queue_free)
+	# пыль и дым
+	var d := CPUParticles3D.new()
+	d.one_shot = true
+	d.explosiveness = 1.0
+	d.amount = 30
+	d.lifetime = 2.5
+	d.direction = Vector3.UP
+	d.spread = 70.0
+	d.initial_velocity_min = 5.0
+	d.initial_velocity_max = 14.0
+	d.gravity = Vector3(0, -3.0, 0)
+	d.scale_amount_min = 2.0
+	d.scale_amount_max = 5.0
+	d.color = Color(0.35, 0.3, 0.25, 0.8)
+	d.mesh = puff_mesh
+	add_child(d)
+	d.global_position = p
+	d.emitting = true
+	get_tree().create_timer(3.0).timeout.connect(d.queue_free)
+
+# ---------------------------------------------------------------- перезарядка на площадке
+
+func _rearm(dt: float) -> void:
+	if heli.is_crashed or ammo_total() >= capacity():
+		rearm_acc = 0.0
+		return
+	var on_pad: bool = Vector2(heli.pos.x, heli.pos.z).length() < PAD_RADIUS \
+		and heli.agl() < 0.5 and heli.vel.length() < 1.5
+	if not on_pad:
+		rearm_acc = 0.0
+		return
+	rearm_acc += REARM_RATE * dt
+	while rearm_acc >= 1.0 and ammo_total() < capacity():
+		rearm_acc -= 1.0
+		var j: int = 0 if pods[0] <= pods[1] else 1
+		pods[j] += 1
+# ---------------------------------------------------------------- пушка
+
+func gun_basis() -> Basis:
+	return Basis(Vector3.UP, gun_yaw) * Basis(Vector3.RIGHT, gun_pitch)
+
+func gun_dir_body() -> Vector3:
+	return gun_basis() * Vector3(0, 0, -1)
+
+# Относительное смещение наводки (рад). Для коопа: вызывать от ввода стрелка, значения рассылать по сети.
+func aim_gun(dyaw: float, dpitch: float) -> void:
+	gun_yaw = clampf(gun_yaw + dyaw, -GUN_YAW_LIM, GUN_YAW_LIM)
+	gun_pitch = clampf(gun_pitch + dpitch, GUN_PITCH_MIN, GUN_PITCH_MAX)
+
+func _fire_gun() -> void:
+	if gun_ammo <= 0:
+		gun_cd = 0.3
+		return
+	gun_ammo -= 1
+	gun_cd = GUN_INTERVAL
+	var rot: Quaternion = heli.rot
+	var gd := gun_dir_body()
+	var dir: Vector3 = rot * gd
+	dir = (dir + (rot * Vector3.RIGHT) * rng.randfn(0.0, GUN_SPREAD) + (rot * Vector3.UP) * rng.randfn(0.0, GUN_SPREAD)).normalized()
+	var muzzle: Vector3 = heli.pos + rot * (GUN_MOUNT + gd * 1.0)
+	var v: Vector3 = heli.vel + dir * GUN_SPEED
+	spawn_bullet(muzzle, v, true)
+	cannon_fired.emit(muzzle, v)
+
+func spawn_bullet(p: Vector3, v: Vector3, local: bool = true) -> void:
+	var b := Bullet.new()
+	b.pos = p
+	b.vel = v
+	b.local = local
+	tracer_n += 1
+	if tracer_n % TRACER_EVERY == 0:
+		b.node = MeshInstance3D.new()
+		b.node.mesh = tracer_mesh
+		add_child(b.node)
+		_orient_bullet(b)
+	bullets.append(b)
+
+func _orient_bullet(b: Bullet) -> void:
+	var d := b.vel.normalized()
+	var upv := Vector3.UP if absf(d.y) < 0.99 else Vector3.RIGHT
+	b.node.global_transform = Transform3D(Basis.looking_at(d, upv), b.pos)
+
+func _update_bullets(dt: float) -> void:
+	for i in range(bullets.size() - 1, -1, -1):
+		var b: Bullet = bullets[i]
+		b.age += dt
+		b.vel.y -= GRAVITY * dt
+		var prev := b.pos
+		b.pos += b.vel * dt
+		var dead := false
+		if targets != null:
+			var th: Dictionary = targets.hit_segment(prev, b.pos)
+			if not th.is_empty():
+				if b.local:
+					targets.hit(th["id"], GUN_DMG, shooter_id)
+				_spark(th["pos"])
+				dead = true
+		if not dead:
+			var g = _ground_hit(prev, b.pos)
+			if g != null:
+				_spark(g)
+				dead = true
+		if dead or b.age > GUN_LIFETIME:
+			if b.node:
+				b.node.queue_free()
+			bullets.remove_at(i)
+			continue
+		if b.node:
+			_orient_bullet(b)
+
+func _spark(p: Vector3) -> void:
+	var d := CPUParticles3D.new()
+	d.one_shot = true
+	d.explosiveness = 1.0
+	d.amount = 5
+	d.lifetime = 0.6
+	d.direction = Vector3.UP
+	d.spread = 60.0
+	d.initial_velocity_min = 2.0
+	d.initial_velocity_max = 6.0
+	d.gravity = Vector3(0, -6.0, 0)
+	d.scale_amount_min = 0.3
+	d.scale_amount_max = 0.8
+	d.color = Color(0.5, 0.42, 0.3, 0.8)
+	d.mesh = puff_mesh
+	add_child(d)
+	d.global_position = p
+	d.emitting = true
+	get_tree().create_timer(0.8).timeout.connect(d.queue_free)
+
+func _rearm_gun(dt: float) -> void:
+	if heli.is_crashed or gun_ammo >= GUN_AMMO:
+		gun_acc = 0.0
+		return
+	var on_pad: bool = Vector2(heli.pos.x, heli.pos.z).length() < PAD_RADIUS \
+		and heli.agl() < 0.5 and heli.vel.length() < 1.5
+	if not on_pad:
+		gun_acc = 0.0
+		return
+	gun_acc += GUN_REARM_RATE * dt
+	while gun_acc >= 1.0 and gun_ammo < GUN_AMMO:
+		gun_acc -= 1.0
+		gun_ammo += 1

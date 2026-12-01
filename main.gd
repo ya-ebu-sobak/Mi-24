@@ -1,0 +1,423 @@
+extends Node3D
+# Ми-24 от первого лица. Физика живёт в heli.gd, здесь — мир, камера, HUD, звук, ввод.
+
+const Ctl = preload("res://ctl.gd")
+const Hud = preload("res://hud.gd")
+const Cockpit = preload("res://cockpit.gd")
+const Heli = preload("res://heli.gd")
+const Terrain = preload("res://terrain.gd")
+
+const Weapons = preload("res://weapons.gd")
+const Targets = preload("res://targets.gd")
+
+const EYE := Vector3(-0.028, 0.45, -3.5)   # глаз лётчика в осях корпуса (кресло пилота в Ми-35М)
+const SIGHT_POS := Vector3(0, 0.45, -10)   # координаты стекла прицела в осях корпуса
+const WORLD_SEED := 12345                  # общий seed: у всех клиентов мир одинаковый
+
+# Интенсивность тряски камеры: 0 — нет, 0.3 — мягко, 1 — как раньше.
+const SHAKE := 0.1
+const SHAKE_HZ := 12.0
+
+const NECK := Vector3(0, -0.10, 0.12)   # шея относительно глаз: голова поворачивается вокруг неё
+const HEAD_YAW := 1.5                   # макс. поворот вбок, рад (~86°)
+const HEAD_UP := 0.75
+const HEAD_DOWN := 0.0                  # вниз смотреть нельзя
+
+enum Seat { PILOT, GUNNER }
+# Глаз стрелка-оператора в осях корпуса (передняя кабина). Подгони под модель, как EYE.
+const GUNNER_EYE := Vector3(0.0, 0.05, -4.6)
+const GUN_SENS := 0.0016        # рад/пиксель при FOV пилота; при зуме масштабируется
+const FOV_PILOT := 80.0
+const FOV_MIN := 8.0
+const FOV_MAX := 60.0
+# Одиночная игра: пока ты стрелок, вертолётом управляют клавиши/джойстик.
+# В коопе: SOLO = false, и пилотское управление применяется только при seat == PILOT.
+const SOLO := true
+
+var seat: int = Seat.PILOT
+var gun_fov := 35.0
+var targets
+var heli
+var ctl
+var hud
+var cam: Camera3D
+var cockpit
+var rng := RandomNumberGenerator.new()
+var weapons
+
+var head := Vector2.ZERO        # x — рыскание (+ влево), y — тангаж (+ вверх)
+var hat_active := false
+var head_min := Vector2.ZERO
+var head_max := Vector2.ZERO
+var shake_t := 0.0
+
+var snd: AudioStreamPlayer
+var lp := 0.0
+var ph_b := 0.0
+var ph_t := 0.0
+
+func _ready() -> void:
+	rng.seed = WORLD_SEED
+	heli = Heli.new()
+	ctl = Ctl.new()
+	build_world()
+	weapons = Weapons.new()
+	weapons.heli = heli
+	add_child(weapons)
+	heli.reset_done.connect(weapons.reload)
+	targets = Targets.new()
+	add_child(targets)
+	targets.spawn(WORLD_SEED)
+	weapons.targets = targets
+	targets.destroyed.connect(_on_target_destroyed)
+	build_cockpit()
+	snd = AudioStreamPlayer.new()
+	var gen := AudioStreamGenerator.new()
+	gen.mix_rate = 22050.0
+	gen.buffer_length = 0.15
+	snd.stream = gen
+	add_child(snd)
+	snd.play()
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	hud = Hud.new()
+	hud.ctl = ctl
+	layer.add_child(hud)
+	# HUD подписывается на события вертолёта, а не наоборот
+	heli.crashed.connect(func(m: String): hud.crash_msg = m)
+	heli.reset_done.connect(func(): hud.crash_msg = "")
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+# ---------------------------------------------------------------- мир
+
+func tcol(h: float) -> Color:
+	var c := Color("61753f").lerp(Color("8a7a58"), clampf(h / 28.0, 0.0, 1.0))
+	var k := rng.randf_range(0.93, 1.07)
+	return Color(c.r * k, c.g * k, c.b * k)
+
+func tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
+	var col := tcol((a.y + b.y + c.y) / 3.0)
+	for v in [a, b, c]:
+		st.set_color(col)
+		st.add_vertex(v)
+
+func build_world() -> void:
+	var env := Environment.new()
+	var sky := Sky.new()
+	sky.sky_material = ProceduralSkyMaterial.new()
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.fog_enabled = true
+	env.fog_light_color = Color("a9bfcc")
+	env.fog_density = 0.0004
+	env.fog_sky_affect = 0.4
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-50, -30, 0)
+	add_child(sun)
+	# рельеф
+	var n := 160
+	var size := 8000.0
+	var grid_step := size / n
+	var hs := PackedFloat32Array()
+	hs.resize((n + 1) * (n + 1))
+	for i in n + 1:
+		for j in n + 1:
+			hs[i * (n + 1) + j] = Terrain.height(-size / 2 + i * grid_step, -size / 2 + j * grid_step)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in n:
+		for j in n:
+			var x0 := -size / 2 + i * grid_step
+			var z0 := -size / 2 + j * grid_step
+			var a := Vector3(x0, hs[i * (n + 1) + j], z0)
+			var b := Vector3(x0 + grid_step, hs[(i + 1) * (n + 1) + j], z0)
+			var c := Vector3(x0, hs[i * (n + 1) + j + 1], z0 + grid_step)
+			var d := Vector3(x0 + grid_step, hs[(i + 1) * (n + 1) + j + 1], z0 + grid_step)
+			tri(st, a, b, c)
+			tri(st, b, d, c)
+	st.generate_normals()
+	var tm := StandardMaterial3D.new()
+	tm.vertex_color_use_as_albedo = true
+	tm.roughness = 1.0
+	tm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var terr := MeshInstance3D.new()
+	terr.mesh = st.commit()
+	terr.material_override = tm
+	add_child(terr)
+	# площадка
+	var pad := MeshInstance3D.new()
+	var pm := CylinderMesh.new()
+	pm.top_radius = 14.0
+	pm.bottom_radius = 14.0
+	pm.height = 0.3
+	pad.mesh = pm
+	pad.position = Vector3(0, 0.15, 0)
+	var padm := StandardMaterial3D.new()
+	padm.albedo_color = Color("4a4a48")
+	pad.material_override = padm
+	add_child(pad)
+	var ring := MeshInstance3D.new()
+	var rm := CylinderMesh.new()
+	rm.top_radius = 10.0
+	rm.bottom_radius = 10.0
+	rm.height = 0.02
+	ring.mesh = rm
+	ring.position = Vector3(0, 0.32, 0)
+	var ringm := StandardMaterial3D.new()
+	ringm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ring.material_override = ringm
+	add_child(ring)
+	# деревья
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.0
+	cone.bottom_radius = 2.2
+	cone.height = 9.0
+	cone.radial_segments = 5
+	cone.rings = 1
+	var tmm := MultiMesh.new()
+	tmm.transform_format = MultiMesh.TRANSFORM_3D
+	tmm.mesh = cone
+	tmm.instance_count = 900
+	for i in 900:
+		var p := Vector2(rng.randf_range(-2800, 2800), rng.randf_range(-2800, 2800))
+		while p.length() < 90.0:
+			p = Vector2(rng.randf_range(-2800, 2800), rng.randf_range(-2800, 2800))
+		var s := rng.randf_range(0.7, 1.7)
+		tmm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(s, s, s)), Vector3(p.x, Terrain.height(p.x, p.y) + 4.5 * s, p.y)))
+	var tmi := MultiMeshInstance3D.new()
+	tmi.multimesh = tmm
+	var trm := StandardMaterial3D.new()
+	trm.albedo_color = Color("2f4a2a")
+	tmi.material_override = trm
+	add_child(tmi)
+	# здания
+	var bmm := MultiMesh.new()
+	bmm.transform_format = MultiMesh.TRANSFORM_3D
+	bmm.use_colors = true
+	bmm.mesh = BoxMesh.new()
+	bmm.instance_count = 70
+	for i in 70:
+		var p := Vector2(rng.randf_range(-1800, 1800), rng.randf_range(-1800, 1800))
+		while p.length() < 120.0:
+			p = Vector2(rng.randf_range(-1800, 1800), rng.randf_range(-1800, 1800))
+		var sc := Vector3(rng.randf_range(8, 26), rng.randf_range(5, 16), rng.randf_range(8, 26))
+		bmm.set_instance_transform(i, Transform3D(Basis().scaled(sc), Vector3(p.x, Terrain.height(p.x, p.y) + sc.y * 0.5 - 1.0, p.y)))
+		bmm.set_instance_color(i, Color.from_hsv(rng.randf_range(0.08, 0.14), 0.12, rng.randf_range(0.5, 0.75)))
+	var bmi := MultiMeshInstance3D.new()
+	bmi.multimesh = bmm
+	var bm := StandardMaterial3D.new()
+	bm.vertex_color_use_as_albedo = true
+	bmi.material_override = bm
+	add_child(bmi)
+
+func build_cockpit() -> void:
+	cam = Camera3D.new()
+	cam.fov = 80.0
+	cam.near = 0.03
+	cam.far = 9000.0
+	add_child(cam)
+	cam.make_current()
+	cockpit = Cockpit.new()
+	add_child(cockpit)
+	if not cockpit.build():
+		push_warning("Кабина не загрузилась: проверь путь к Mi-35M.obj в cockpit.gd")
+		cockpit.queue_free()
+		cockpit = null
+
+# ---------------------------------------------------------------- ввод
+
+func _input(e: InputEvent) -> void:
+	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not hud.menu_open:
+		if seat == Seat.GUNNER:
+			var s: float = GUN_SENS * (cam.fov / FOV_PILOT)
+			weapons.aim_gun(-e.relative.x * s, -e.relative.y * s)
+		else:
+			hat_active = false
+			head.x = clampf(head.x - e.relative.x * 0.0022, -HEAD_YAW, HEAD_YAW)
+			head.y = clampf(head.y - e.relative.y * 0.0022, -HEAD_DOWN, HEAD_UP)
+	elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_MIDDLE:
+		head = Vector2.ZERO
+	elif e is InputEventMouseButton and e.pressed and seat == Seat.GUNNER and (e.button_index == MOUSE_BUTTON_WHEEL_UP or e.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+		var f := 0.85 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 0.85
+		gun_fov = clampf(gun_fov * f, FOV_MIN, FOV_MAX)
+	elif e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_TAB and not hud.menu_open:
+		toggle_seat()
+		get_viewport().set_input_as_handled()
+
+func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventKey and e.pressed and not e.echo:
+		if e.keycode == KEY_R:
+			heli.reset()
+		elif e.keycode == KEY_F1 or e.keycode == KEY_ESCAPE:
+			hud.toggle_menu()
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if hud.menu_open else Input.MOUSE_MODE_CAPTURED
+		elif e.keycode == KEY_C:
+			head = Vector2.ZERO
+		elif e.keycode == KEY_X:
+			head_min = head
+			head_max = head
+		elif e.keycode == KEY_F4:
+			hud.show_panel = not hud.show_panel
+		elif e.keycode == KEY_F5:
+			targets.respawn()
+
+# Единственное место, где устройство ввода превращается в команду вертолёту.
+func pilot_cmd(dt: float) -> Dictionary:
+	var r: Dictionary = ctl.read(dt)
+	return {
+		"pit": r["pit"],
+		"rol": r["rol"],
+		"yaw": r["yaw"],
+		"col_abs": r["col_abs"],
+		"dcol": r["dcol"],
+		"snappy": r["pad"],
+	}
+	
+	# ЛКМ, пробел или кнопка 0 джойстика (курок)
+func fire_pressed() -> bool:
+	return Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) \
+		or Input.is_key_pressed(KEY_SPACE) \
+		or ctl.pad_button(0)
+
+func toggle_seat() -> void:
+	seat = Seat.GUNNER if seat == Seat.PILOT else Seat.PILOT
+
+func _on_target_destroyed(id: int, _killer: int) -> void:
+	weapons._explode(targets.get_pos(id))
+
+# Пилот: ЛКМ/пробел/курок — ракеты, G — пушка по текущей наводке.
+# Стрелок: ЛКМ/пробел/курок — пушка, ПКМ/F/кнопка 1 — ракеты.
+func cannon_pressed() -> bool:
+	if seat == Seat.GUNNER:
+		return fire_pressed()
+	return Input.is_key_pressed(KEY_G)
+
+func rocket_pressed() -> bool:
+	if seat == Seat.GUNNER:
+		return Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or Input.is_key_pressed(KEY_F) or ctl.pad_button(1)
+	return fire_pressed()
+
+func _physics_process(dt: float) -> void:
+	if hud.menu_open:
+		return
+	weapons.step(dt, rocket_pressed(), cannon_pressed())
+	if heli.is_crashed:
+		if ctl.pad_button(0):
+			heli.reset()
+		return
+	heli.step(dt, pilot_cmd(dt))
+
+# ---------------------------------------------------------------- камера, HUD, звук
+
+func _process(d: float) -> void:
+	var vib: float = 0.0 if heli.is_crashed else (0.003 * heli.i_col + 0.00004 * heli.vel.length()) * SHAKE
+	# голова: ограниченный поворот вокруг шеи (мышь, хэт джойстика)
+	var hv: Vector2 = ctl.hat()
+	if hv != Vector2.ZERO:
+		hat_active = true
+		head.x = move_toward(head.x, -hv.x * HEAD_YAW * 0.85, 4.0 * d)
+		head.y = move_toward(head.y, hv.y * (HEAD_UP if hv.y > 0.0 else HEAD_DOWN), 3.0 * d)
+	elif hat_active:
+		head = head.move_toward(Vector2.ZERO, 3.0 * d)
+		if head.length() < 0.01:
+			hat_active = false
+	head_min = head_min.min(head)
+	head_max = head_max.max(head)
+	hud.head_info = "Голова (влево +, вверх +): %+.0f° / %+.0f°   · крайние: рыскание %.0f…%.0f°, тангаж %.0f…%.0f°   · X — сбросить" % [rad_to_deg(head.x), rad_to_deg(head.y), rad_to_deg(head_min.x), rad_to_deg(head_max.x), rad_to_deg(head_min.y), rad_to_deg(head_max.y)]
+
+	var gunner := seat == Seat.GUNNER
+	var tfov: float = gun_fov if gunner else FOV_PILOT
+	cam.fov = lerpf(cam.fov, tfov, 1.0 - exp(-d * 10.0))
+	var rot: Quaternion = heli.rot
+	var pos: Vector3 = heli.pos
+	var hb := Basis.from_euler(Vector3(head.y, head.x, 0.0))
+	var eye: Vector3 = pos + rot * GUNNER_EYE if gunner else pos + rot * (EYE + NECK) + (Basis(rot) * hb) * (-NECK)
+	# плавная вибрация винта вместо покадрового рандома
+	shake_t += d
+	eye += Vector3(
+		sin(shake_t * TAU * SHAKE_HZ) * 0.5,
+		sin(shake_t * TAU * (SHAKE_HZ * 1.27)),
+		sin(shake_t * TAU * (SHAKE_HZ * 0.83)) * 0.4
+	) * vib
+	eye.y = maxf(eye.y, Terrain.height(eye.x, eye.z) + 0.3)     # камера не уходит под землю
+	var cb: Basis = Basis(rot) * (weapons.gun_basis() if gunner else hb)
+	cam.global_transform = Transform3D(cb, eye)
+	if cockpit:
+		cockpit.global_transform = Transform3D(Basis(rot), pos)
+
+	hud.pitch = heli.pitch_rad()
+	hud.roll = heli.roll_rad()
+	hud.speed = heli.speed_kmh()
+	hud.alt = heli.agl()
+	hud.vs = heli.vel.y
+	hud.hdg = heli.heading_deg()
+	hud.col = heli.i_col
+	hud.ammo = weapons.ammo_total()
+	hud.ammo_max = weapons.capacity()
+	hud.seat = seat
+	hud.gun_ammo = weapons.gun_ammo
+	hud.gun_cap = weapons.GUN_AMMO
+	hud.gun_yaw = weapons.gun_yaw
+	hud.gun_pitch = weapons.gun_pitch
+	hud.gun_limited = absf(weapons.gun_yaw) >= weapons.GUN_YAW_LIM - 0.005 \
+		or weapons.gun_pitch <= weapons.GUN_PITCH_MIN + 0.005 or weapons.gun_pitch >= weapons.GUN_PITCH_MAX - 0.005
+	hud.fov = cam.fov
+	hud.tgt_alive = targets.alive_count()
+	hud.tgt_total = targets.total()
+	hud.markers = build_markers()
+	var gm: Vector3 = pos + rot * (weapons.GUN_MOUNT + weapons.gun_dir_body() * 600.0)
+	hud.gun_mark_vis = not cam.is_position_behind(gm)
+	if hud.gun_mark_vis:
+		hud.gun_mark = cam.unproject_position(gm)
+	fill_audio()
+	update_reticle(pos, rot)
+
+func build_markers() -> Array:
+	var out := []
+	for tg in targets.targets:
+		if not tg.alive:
+			continue
+		var p: Vector3 = tg.pos + Vector3(0, 2.5, 0)
+		if cam.is_position_behind(p):
+			continue
+		var dist := cam.global_position.distance_to(p)
+		if dist > 3500.0:
+			continue
+		out.append({"p": cam.unproject_position(p), "d": dist, "hp": tg.hp / tg.max_hp, "kind": tg.kind})
+	return out
+
+func update_reticle(pos: Vector3, rot: Quaternion) -> void:
+	if seat == Seat.GUNNER:
+		hud.reticle_visible = false
+		return
+	var sight_3d := pos + rot * SIGHT_POS
+	if not cam.is_position_behind(sight_3d):
+		hud.reticle_pos = cam.unproject_position(sight_3d)
+		var glass_r_3d := 0.22   # примерный радиус стекла, м
+		var edge_2d := cam.unproject_position(pos + rot * (SIGHT_POS + Vector3(glass_r_3d, 0, 0)))
+		hud.glass_radius = hud.reticle_pos.distance_to(edge_2d)
+		hud.reticle_visible = true
+	else:
+		hud.reticle_visible = false
+
+func fill_audio() -> void:
+	var pb := snd.get_stream_playback() as AudioStreamGeneratorPlayback
+	if pb == null:
+		return
+	var col: float = heli.i_col
+	var rate := 22050.0
+	var bf := 12.0 + col * 10.0
+	var tf := 160.0 + col * 60.0
+	var amp := 0.05 if heli.is_crashed else 0.35
+	var a := 0.04 + col * 0.03
+	for i in pb.get_frames_available():
+		lp += (randf() * 2.0 - 1.0 - lp) * a
+		ph_b = fmod(ph_b + bf / rate, 1.0)
+		ph_t = fmod(ph_t + tf / rate, 1.0)
+		var m := pow(0.5 + 0.5 * sin(TAU * ph_b), 3.0)
+		var s := clampf((lp * 3.0 * (0.3 + m) + (ph_t * 2.0 - 1.0) * 0.04) * amp, -1.0, 1.0)
+		pb.push_frame(Vector2(s, s))
