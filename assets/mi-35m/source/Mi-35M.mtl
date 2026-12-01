@@ -1,0 +1,109 @@
+newmtl e3c42d45-eeeb-4b81-afc5-065c1d6465d2
+Kd 1.000 1.000 1.000
+Ks 0.000 0.000 0.000
+Ns 30
+Ke 0.000 0.000 0.000
+map_Kd textures/mi_35m_gray_c.jpg
+map_Ks textures/mi_35m_gray_n_s.jpg
+map_normal textures/mi_35m_gray_n_n.jpg
+map_ao textures/mi_35m_gray_n_ao.jpg
+
+newmtl 0cf0c42b-1b86-4cdb-96f3-0a7b226afeb1
+Kd 1.000 1.000 1.000
+Ks 0.000 0.000 0.000
+Ns 30
+Ke 0.000 0.000 0.000
+d 1
+map_Kd textures/barrage_balloon_rope.jpg
+map_d textures/barrage_balloon_rope_a.png
+
+newmtl 0a05f3ad-f33f-4072-98cb-433330467059
+Kd 1.000 1.000 1.000
+Ks 0.000 0.000 0.000
+Ns 30
+Ke 0.000 0.000 0.000
+map_Kd textures/mi_35m_cockpit_c.jpg
+map_Ks textures/mi_35m_cockpit_n_s.jpg
+map_normal textures/mi_35m_cockpit_n_n.jpg
+map_ao textures/mi_35m_cockpit_n_ao.jpg
+
+newmtl 2dabbeb3-a5e0-4f56-bc47-dd1bdedaf622
+Kd 0.000 0.000 0.000
+Ks 0.000 0.000 0.000
+Ns 255
+Ke 0.000 0.000 0.000
+d 0.17
+
+newmtl 1d73d5e7-d15d-401b-842e-0e9e97c064c9
+Kd 1.000 1.000 1.000
+Ks 0.000 0.000 0.000
+Ns 30
+Ke 0.000 0.000 0.000
+map_Kd textures/mi_35m_gray_c.jpg
+map_Ks textures/mi_35m_gray_n_s.jpg
+map_normal textures/mi_35m_gray_n_n.jpg
+map_ao textures/mi_35m_gray_n_ao.jpg
+
+newmtl ac5bfc6d-da6d-461d-8965-13b4519ac481
+Kd 1.000 1.000 1.000
+Ks 0.000 0.000 0.000
+Ns 30
+Ke 0.000 0.000 0.000
+map_Kd textures/mi_35m_gray_c.jpg
+map_Ks textures/mi_35m_gray_n_s.jpg
+map_normal textures/mi_35m_gray_n_n.jpg
+map_ao textures/mi_35m_gray_n_ao.jpg
+
+newmtl 839fc3f7-d00b-4d9e-bd25-acd64ac2bd6d
+Kd 0.000 0.000 0.000
+Ks 1.000 1.000 1.000
+Ns 255
+Ke 0.000 0.000 0.000
+d 0.17
+
+newmtl ced0435e-3993-43e1-a811-ed0b84240fa8
+Kd 1.000 1.000 1.000
+Ks 0.043 0.043 0.043
+Ns 30
+Ke 0.000 0.000 0.000
+map_Kd textures/mesh1_a.jpg
+map_Ks textures/mesh1_n_s.jpg
+map_normal textures/mesh1_n_n.jpg
+map_ao textures/mesh1_n_ao.jpg
+map_d textures/mesh1_a_a.png
+
+newmtl 15a4a15d-b5f4-4ccf-8f95-d21532e479c3
+Kd 1.000 1.000 1.000
+Ks 0.000 0.000 0.000
+Ns 30
+Ke 0.000 0.000 0.000
+map_Kd textures/mi_24_inside_c.jpg
+map_Ks textures/mi_24_inside_n_s.jpg
+map_normal textures/mi_24_inside_n_n.jpg
+map_ao textures/mi_24_inside_n_ao.jpg
+map_d textures/mi_24_inside_c_a.png
+
+newmtl 9ea0ca06-0184-4a1b-8ef7-e4ba30762fb9
+Kd 1.000 1.000 1.000
+Ks 0.000 0.000 0.000
+Ns 30
+Ke 0.000 0.000 0.000
+map_Kd textures/mi_24v_soviet1_c.jpg
+map_Ks textures/mi_24v_soviet1_n_s.jpg
+map_normal textures/mi_24v_soviet1_n_n.jpg
+map_ao textures/mi_24v_soviet1_n_ao.jpg
+
+newmtl e7291ca2-a2f1-4163-a0b7-4511f483e488
+Kd 0.000 0.000 0.000
+Ks 0.000 0.000 0.000
+Ns 255
+Ke 0.000 0.000 0.000
+d 0.6
+
+newmtl a5f28fca-d48d-44a8-a217-e2d3096557fe
+Kd 0.000 0.000 0.000
+Ks 0.000 0.000 0.000
+Ns 255
+Ke 0.000 0.000 0.000
+d 0.6
+
