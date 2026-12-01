@@ -9,6 +9,7 @@ const Terrain = preload("res://terrain.gd")
 
 const Weapons = preload("res://weapons.gd")
 const Targets = preload("res://targets.gd")
+const Ballistics = preload("res://ballistics.gd")
 
 const EYE := Vector3(-0.028, 0.45, -3.5)   # глаз лётчика в осях корпуса (кресло пилота в Ми-35М)
 const SIGHT_POS := Vector3(0, 0.45, -10)   # координаты стекла прицела в осях корпуса
@@ -260,6 +261,8 @@ func _unhandled_input(e: InputEvent) -> void:
 		elif e.keycode == KEY_X:
 			head_min = head
 			head_max = head
+		elif e.keycode == KEY_L:
+			weapons.toggle_laser()
 		elif e.keycode == KEY_F4:
 			hud.show_panel = not hud.show_panel
 		elif e.keycode == KEY_F5:
@@ -375,6 +378,67 @@ func _process(d: float) -> void:
 		hud.gun_mark = cam.unproject_position(gm)
 	fill_audio()
 	update_reticle(pos, rot)
+	update_sight(pos, rot)
+
+# Прицельный комплекс: лазерная дальность, баллистическая марка (точка прицеливания
+# с поправкой на падение), захват цели и упреждение. Пилот — баллистика С-8 на стекле
+# прицела АСП-17В, стрелок — пушка на прицельной камере.
+func update_sight(pos: Vector3, rot: Quaternion) -> void:
+	var gunner := seat == Seat.GUNNER
+	hud.laser_on = weapons.laser_on
+	hud.rng_valid = false
+	hud.ball_vis = false
+	hud.lead_vis = false
+	hud.lock_vis = false
+	hud.tof = 0.0
+	if heli.is_crashed:
+		return
+	var origin: Vector3 = pos + rot * (weapons.GUN_MOUNT if gunner else SIGHT_POS)
+	var dir: Vector3 = weapons.gun_dir_world() if gunner else rot * Vector3(0, 0, -1)
+	var dist := -1.0
+	var t_id := -1
+	var t_pos := Vector3.ZERO
+	if weapons.laser_on:
+		var res := Ballistics.ray_hit(origin, dir, weapons.LASER_MAX, targets)
+		if not res.is_empty():
+			dist = res["dist"]
+			t_id = res["id"]
+			t_pos = res["pos"]
+	hud.rng_dist = dist
+	hud.rng_id = t_id
+	hud.rng_valid = dist > 0.0
+	if dist <= 0.0:
+		return
+	var rh := dist * sqrt(maxf(0.0001, 1.0 - dir.y * dir.y))   # горизонтальная дальность
+	var v0 := 0.0
+	var elev := 0.0
+	if gunner:
+		v0 = weapons.GUN_SPEED + maxf(0.0, heli.vel.dot(dir))
+		elev = Ballistics.gun_elevation(v0, rh)
+		hud.ball_kind = "ПУШКА"
+		hud.tof = Ballistics.gun_tof(v0, dist)
+	else:
+		v0 = weapons.MUZZLE_SPEED + maxf(0.0, heli.vel.dot(dir))
+		hud.ball_kind = "С-8"
+		var sol := Ballistics.rocket_solution(weapons.MUZZLE_SPEED, weapons.MOTOR_ACCEL, weapons.MOTOR_TIME, rh, maxf(0.0, origin.y - t_pos.y))
+		if sol.is_empty():
+			return
+		elev = sol["elev"]
+		hud.tof = sol["tof"]
+	var rb := rot * Vector3.RIGHT
+	var pip := origin + (Quaternion(rb, elev) * dir).normalized() * dist
+	if not cam.is_position_behind(pip):
+		hud.ball_pos = cam.unproject_position(pip)
+		hud.ball_vis = true
+	if gunner and t_id >= 0:
+		var lt: Vector3 = targets.get_pos(t_id) + Vector3(0, 1.6, 0)
+		if not cam.is_position_behind(lt):
+			hud.lock_pos = cam.unproject_position(lt)
+			hud.lock_vis = true
+		var lp := Ballistics.lead_point(lt, targets.target_vel(t_id), origin, heli.vel, v0)
+		if not cam.is_position_behind(lp["pos"]):
+			hud.lead_pos = cam.unproject_position(lp["pos"])
+			hud.lead_vis = true
 
 func build_markers() -> Array:
 	var out := []
