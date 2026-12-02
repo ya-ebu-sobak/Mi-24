@@ -473,7 +473,7 @@ func _draw() -> void:
 	elif seat == 1:
 		draw_string(font, Vector2(0, vp_size.y - 24), "СТРЕЛОК · в кабине · зажми ПКМ — камера из пушки (там наводка и огонь) · ЛКМ пушка · F ракеты · TAB к пилоту", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, Color(0.3, 1.0, 0.3, 0.85))
 		if gun_limited:
-			draw_string(font, Vector2(0, sc.y + 110.0), "ПРЕДЕЛ НАВОДКИ", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 18, Color("ffb000"))
+			draw_string(font, Vector2(0, vp_size.y * 0.5 + 110.0), "ПРЕДЕЛ НАВОДКИ", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 18, Color("ffb000"))
 	elif seat == 0:
 		draw_string(font, Vector2(0, vp_size.y - 24), "ПИЛОТ · ЛКМ/пробел ракеты · G пушка · ПКМ (удерж.) зум · колесо зум · C сброс зума · TAB к стрелку", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, Color(0.3, 1.0, 0.3, 0.85))
 
