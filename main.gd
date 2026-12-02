@@ -25,8 +25,8 @@ const NECK := Vector3(0, -0.10, 0.12)   # шея относительно гла
 const HEAD_YAW := 1.7                   # макс. поворот вбок, рад (~97°)
 const HEAD_UP := 0.75
 const HEAD_DOWN := 0.55                 # можно заглянуть вниз
-const HEAD_ROLL := 0.18                 # наклон головы вбок при повороте (рад на полном повороте)
-const HEAD_LEAN := 0.28                 # подача головы вперёд при повороте, м (заглянуть за борт)
+const HEAD_ROLL := 0.36                 # наклон головы вбок при повороте (рад на полном повороте)
+const HEAD_LEAN := 0.56                 # подача головы вперёд при повороте, м (заглянуть за борт)
 
 enum Seat { PILOT, GUNNER }
 const GUN_SENS := 0.0016        # рад/пиксель при FOV пилота; при зуме масштабируется
@@ -274,7 +274,7 @@ func _input(e: InputEvent) -> void:
 			hat_active = false
 			head.x = clampf(head.x - e.relative.x * 0.0022, -HEAD_YAW, HEAD_YAW)
 			head.y = clampf(head.y - e.relative.y * 0.0022, -HEAD_DOWN, HEAD_UP)
-	elif e is InputEventMouseButton and e.pressed and not e.echo and e.button_index == MOUSE_BUTTON_RIGHT and not hud.menu_open:
+	elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_RIGHT and not hud.menu_open:
 		# ПКМ — переключатель: у пилота зум, у стрелка камера из пушки
 		if seat == Seat.GUNNER:
 			gun_cam_on = not gun_cam_on
