@@ -50,7 +50,7 @@ const HEAD_YAW := 2.1                   # макс. поворот вбок, р�
 const HEAD_UP := 0.75
 const HEAD_DOWN := 0.55                 # можно заглянуть вниз
 const HEAD_SIDE := 0.35                 # сдвиг головы вбок к борту у краёв обзора, м
-const HEAD_SIDE_STOP := 2.01            # сдвиг вбок прекращается здесь (~115°), вращение продолжается до HEAD_YAW
+const HEAD_SIDE_STOP := 1.92            # движение головы замирает здесь (~110°), дальше можно только вращаться до HEAD_YAW
 const HEAD_LEAN := 0.30                 # подача головы вперёд при повороте, м (слабее — не мешает обзору)
 const GUNNER_RAISE := 0.15              # подъём головы стрелка при повороте вбок, м (борта мешают смотреть)
 
@@ -426,18 +426,19 @@ func _process(d: float) -> void:
 	var rot: Quaternion = heli.rot
 	var pos: Vector3 = heli.pos
 	# смещение к борту и подача вперёд — только у краёв обзора, при обычном повороте головы их нет
-	var edge := clampf((absf(head.x) - HEAD_YAW * 0.6) / (HEAD_YAW * 0.4), 0.0, 1.0)
-	# вбок голова доезжает только до ~115°: дальше упирается в стекло, вращаться можно до 120°
-	var edge_side := clampf((absf(head.x) - HEAD_YAW * 0.6) / (HEAD_SIDE_STOP - HEAD_YAW * 0.6), 0.0, 1.0)
+	var ax := absf(head.x)
+	# вся движуха головы (сдвиг вбок, подача вперёд, подъём) замирает на ~110°: дальше только вращение до 120°
+	var edge_stop := clampf((ax - HEAD_YAW * 0.6) / (HEAD_SIDE_STOP - HEAD_YAW * 0.6), 0.0, 1.0)
+	var ax_stop := minf(ax, HEAD_SIDE_STOP)
 	var hb := Basis.from_euler(Vector3(head.y, head.x, 0.0))
 	# у краёв обзора голова не наклоняется, а смещается к борту, куда смотрит пилот
-	var lean_v := Vector3(-head.x / HEAD_YAW * HEAD_SIDE * edge_side, 0.0, -edge * HEAD_LEAN)
+	var lean_v := Vector3(-signf(head.x) * ax_stop / HEAD_YAW * HEAD_SIDE * edge_stop, 0.0, -edge_stop * HEAD_LEAN)
 	var eye: Vector3
 	if gun_cam:
 		eye = pos + rot * (weapons.GUN_MOUNT + gunner_eye_off)
 	elif gunner:
 		# при повороте вбок голова ещё и поднимается: борта мешают смотреть
-		var raise := absf(head.x) / HEAD_YAW * GUNNER_RAISE
+		var raise := ax_stop / HEAD_YAW * GUNNER_RAISE
 		eye = pos + rot * (GUNNER_SEAT + gunner_seat_off + NECK + lean_v + Vector3(0, raise, 0)) + (Basis(rot) * hb) * (-NECK)
 	else:
 		eye = pos + rot * (EYE + pilot_eye_off + NECK + lean_v) + (Basis(rot) * hb) * (-NECK)
