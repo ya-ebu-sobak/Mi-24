@@ -219,6 +219,15 @@ func _destroy(tg: Target) -> void:
 func get_pos(id: int) -> Vector3:
 	return targets[id].pos
 
+# Скорость цели (для баллистического упреждения). Стоячие цели — ноль.
+func target_vel(id: int) -> Vector3:
+	if id < 0 or id >= targets.size():
+		return Vector3.ZERO
+	var tg: Target = targets[id]
+	if not tg.alive:
+		return Vector3.ZERO
+	return tg.dir * absf(tg.r_path * tg.omega)
+
 func total() -> int:
 	return targets.size()
 
