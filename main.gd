@@ -435,9 +435,9 @@ func update_sight(pos: Vector3, rot: Quaternion) -> void:
 		if not cam.is_position_behind(lt):
 			hud.lock_pos = cam.unproject_position(lt)
 			hud.lock_vis = true
-		var lp := Ballistics.lead_point(lt, targets.target_vel(t_id), origin, heli.vel, v0)
-		if not cam.is_position_behind(lp["pos"]):
-			hud.lead_pos = cam.unproject_position(lp["pos"])
+		var lead := Ballistics.lead_point(lt, targets.target_vel(t_id), origin, heli.vel, v0)
+		if not cam.is_position_behind(lead["pos"]):
+			hud.lead_pos = cam.unproject_position(lead["pos"])
 			hud.lead_vis = true
 
 func build_markers() -> Array:

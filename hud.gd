@@ -360,11 +360,11 @@ func _draw() -> void:
 			draw_line(sc + Vector2(0, 12.0 * sgn), sc + Vector2(0, 90.0 * sgn), gc, 1.5)
 		# шкала в миллирадианах (по текущему зуму прицельной камеры)
 		var ppr := vp_size.y / maxf(deg_to_rad(fov), 0.001)
-		for mr in [-0.03, -0.02, -0.01, 0.01, 0.02, 0.03]:
+		for mr: float in [-0.03, -0.02, -0.01, 0.01, 0.02, 0.03]:
 			var tx := sc.x + mr * ppr
 			draw_line(Vector2(tx, sc.y - 5.0), Vector2(tx, sc.y + 5.0), gc, 1.0)
 			draw_string(font, Vector2(tx - 12.0, sc.y + 20.0), "%d" % int(absf(mr) * 1000.0), HORIZONTAL_ALIGNMENT_CENTER, 24, 11, gc)
-		for mr in [-0.02, -0.01, 0.01, 0.02]:
+		for mr: float in [-0.02, -0.01, 0.01, 0.02]:
 			draw_line(Vector2(sc.x - 5.0, sc.y + mr * ppr), Vector2(sc.x + 5.0, sc.y + mr * ppr), gc, 1.0)
 		# баллистическая марка пушки (вверх — поправка на падение)
 		if ball_vis:
@@ -376,8 +376,8 @@ func _draw() -> void:
 		if lock_vis:
 			var lc := Color(1.0, 0.4, 0.2, 0.95)
 			var hb := 18.0
-			for sx in [-1.0, 1.0]:
-				for sy in [-1.0, 1.0]:
+			for sx: float in [-1.0, 1.0]:
+				for sy: float in [-1.0, 1.0]:
 					var corner := lock_pos + Vector2(hb * sx, hb * sy)
 					draw_line(corner, corner - Vector2(8.0 * sx, 0), lc, 2.0)
 					draw_line(corner, corner - Vector2(0, 8.0 * sy), lc, 2.0)
