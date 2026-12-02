@@ -13,7 +13,18 @@ const Ballistics = preload("res://ballistics.gd")
 
 const EYE := Vector3(-0.028, 0.45, -3.5)   # глаз лётчика в осях корпуса (кресло пилота в Ми-35М)
 const GUNNER_SEAT := Vector3(0, 0.32, -4.05)   # кресло стрелка в носовой остеклённой кабине
-const SIGHT_POS := Vector3(0, 0.45, -4.6)   # стекло прицела прямо перед лицом пилота (~1.1 м впереди глаз)
+# Реальный контур прицельного стекла, снят с граней остекления Mi-35M.obj (материал 2dabbeb3),
+# в осях корпуса: X — вправо, Y — вверх, Z — вперёд. Проецируется на экран в update_reticle.
+const SIGHT_GLASS: Array[Vector3] = [
+	Vector3(0.075, 0.361, -3.992),
+	Vector3(-0.130, 0.361, -3.992),
+	Vector3(-0.124, 0.474, -3.934),
+	Vector3(-0.093, 0.512, -3.912),
+	Vector3(-0.027, 0.532, -3.900),
+	Vector3(0.039, 0.512, -3.912),
+	Vector3(0.069, 0.474, -3.934),
+	Vector3(0.075, 0.443, -3.951),
+]
 const WORLD_SEED := 12345                  # общий seed: у всех клиентов мир одинаковый
 
 # Интенсивность тряски камеры: 0 — нет, 0.3 — мягко, 1 — как раньше.
@@ -25,7 +36,7 @@ const NECK := Vector3(0, -0.10, 0.12)   # шея относительно гла
 const HEAD_YAW := 2.2                   # макс. поворот вбок, рад (~126°) — можно глянуть за борт
 const HEAD_UP := 0.75
 const HEAD_DOWN := 0.55                 # можно заглянуть вниз
-const HEAD_ROLL := 0.55                 # наклон головы вбок при повороте (рад на полном повороте)
+const HEAD_SIDE := 0.35                 # сдвиг головы вбок к борту у краёв обзора, м
 const HEAD_LEAN := 0.30                 # подача головы вперёд при повороте, м (слабее — не мешает обзору)
 
 enum Seat { PILOT, GUNNER }
@@ -46,7 +57,7 @@ var seat_fov := FOV_PILOT   # fov стрелка, пока он сидит в к
 var rmb_zoom := false     # ПКМ у пилота — переключатель зума
 var gun_cam_on := false   # ПКМ у стрелка — переключатель камеры из пушки
 # Сдвиги камер (в осях корпуса) — меняются в меню F1, сохраняются в user://settings.cfg
-const CFG_VER := 3   # версия настроек: не совпала — сброс к дефолту
+const CFG_VER := 4   # версия настроек: не совпала — сброс к дефолту
 var gunner_seat_off := Vector3(0, -0.51, -0.70)   # кресло стрелка (дефолт по замерам игрока)
 var gunner_eye_off := Vector3(0.49, -0.89, -0.77) # камера из пушки (дефолт по замерам игрока)
 var pilot_eye_off := Vector3(0, 0.07, 0.05)       # камера пилота (дефолт по замерам игрока)
@@ -248,23 +259,6 @@ func build_cockpit() -> void:
 # ---------------------------------------------------------------- ввод
 
 func _input(e: InputEvent) -> void:
-	# калибровка стекла: обводим его мышью при открытом F1, слайдеры обновляются сами
-	if hud.calib_mode and e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
-		if e.pressed:
-			hud.calib_active = true
-			hud.calib_a = e.position
-			hud.calib_b = e.position
-		elif hud.calib_active:
-			hud.calib_active = false
-			hud.calib_mode = false
-			hud.apply_calib()
-			save_settings()
-		get_viewport().set_input_as_handled()
-		return
-	if hud.calib_active and e is InputEventMouseMotion:
-		hud.calib_b = e.position
-		get_viewport().set_input_as_handled()
-		return
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not hud.menu_open:
 		# у стрелка мышью водит пушку только при зажатой ПКМ (камера из пушки), иначе — обычный обзор головы
 		if seat == Seat.GUNNER and gun_cam_on:
@@ -346,8 +340,6 @@ func save_settings() -> void:
 	c.set_value("camera", "pilot_off", pilot_eye_off)
 	c.set_value("camera", "gunner_seat", gunner_seat_off)
 	c.set_value("camera", "seat_fov", seat_fov)
-	c.set_value("sight", "glass_off", hud.glass_off)
-	c.set_value("sight", "glass_scale", hud.glass_r_scale)
 	c.save(CFG_PATH)
 
 func load_settings() -> void:
@@ -364,11 +356,6 @@ func load_settings() -> void:
 	gunner_seat_off = s
 	var sf: float = c.get_value("camera", "seat_fov", seat_fov)
 	seat_fov = sf
-	if hud != null:
-		var go: Vector2 = c.get_value("sight", "glass_off", hud.glass_off)
-		hud.glass_off = go
-		var gs: float = c.get_value("sight", "glass_scale", hud.glass_r_scale)
-		hud.glass_r_scale = gs
 
 func _on_target_destroyed(id: int, _killer: int) -> void:
 	weapons._explode(targets.get_pos(id))
@@ -423,10 +410,11 @@ func _process(d: float) -> void:
 	cam.fov = lerpf(cam.fov, tfov, 1.0 - exp(-d * 10.0))
 	var rot: Quaternion = heli.rot
 	var pos: Vector3 = heli.pos
-	# крен и подача вперёд — только у краёв обзора, при обычном повороте головы их нет
+	# смещение к борту и подача вперёд — только у краёв обзора, при обычном повороте головы их нет
 	var edge := clampf((absf(head.x) - HEAD_YAW * 0.6) / (HEAD_YAW * 0.4), 0.0, 1.0)
-	var hb := Basis.from_euler(Vector3(head.y, head.x, -head.x * HEAD_ROLL * edge))
-	var lean_v := Vector3(0, 0, -edge * HEAD_LEAN)
+	var hb := Basis.from_euler(Vector3(head.y, head.x, 0.0))
+	# у краёв обзора голова не наклоняется, а смещается к борту, куда смотрит пилот
+	var lean_v := Vector3(-head.x / HEAD_YAW * HEAD_SIDE * edge, 0.0, -edge * HEAD_LEAN)
 	var eye: Vector3
 	if gun_cam:
 		eye = pos + rot * (weapons.GUN_MOUNT + gunner_eye_off)
@@ -549,27 +537,16 @@ func update_reticle(pos: Vector3, rot: Quaternion) -> void:
 	if seat == Seat.GUNNER:
 		hud.reticle_visible = false
 		return
-	# физическое стекло — обычная точка корпуса, на экране двигается вместе с кабиной
-	var glass_3d := pos + rot * SIGHT_POS
-	if cam.is_position_behind(glass_3d):
-		hud.reticle_visible = false
-		return
-	hud.glass_pos = cam.unproject_position(glass_3d)
-	# коллиматорная сетка: направлена из глаза вдоль оси «глаз-стекло» и «нарисована
-	# на бесконечности» — при повороте головы остаётся в мире, а стекло уезжает с
-	# кабиной (параллакс), поэтому под углом сетка через стекло не видна
-	var eye := cam.global_position
-	var dist_glass := (SIGHT_POS - EYE).length()
-	var axis := (SIGHT_POS - EYE).normalized()
-	var far_c := eye + (rot * axis) * 1000.0
-	if cam.is_position_behind(far_c):
-		hud.reticle_visible = false
-		return
-	hud.reticle_pos = cam.unproject_position(far_c)
-	var ang := 0.22 / dist_glass
-	var edge_dir := (axis + Vector3(1, 0, 0) * ang).normalized()
-	var edge_2d := cam.unproject_position(eye + (rot * edge_dir) * 1000.0)
-	hud.glass_radius = hud.reticle_pos.distance_to(edge_2d)
+	# реальный контур прицельного стекла из модели: проецируем его на экран,
+	# поэтому контур всегда совпадает со стеклом и даёт честный параллакс
+	var poly := PackedVector2Array()
+	for v in SIGHT_GLASS:
+		var w := pos + rot * v
+		if cam.is_position_behind(w):
+			hud.reticle_visible = false
+			return
+		poly.append(cam.unproject_position(w))
+	hud.glass_poly = poly
 	hud.reticle_visible = true
 
 func fill_audio() -> void:
