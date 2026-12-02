@@ -45,11 +45,12 @@ var lock_vis := false
 var lock_pos := Vector2.ZERO
 
 # Переменные для прицела
-var reticle_pos := Vector2.ZERO
+var reticle_pos := Vector2.ZERO   # центр коллиматорной сетки (направление «на бесконечности»)
+var glass_pos := Vector2.ZERO     # экранная позиция физического стекла (двигается с кабиной)
 var glass_radius := 100.0
 var reticle_visible := false
-var glass_off := Vector2.ZERO     # сдвиг центра стекла (пикс), настройка в F1
-var glass_r_scale := 1.0          # множитель радиуса стекла, настройка в F1
+var glass_off := Vector2(-10, 55) # сдвиг центра стекла (пикс), настройка в F1 (замеры игрока)
+var glass_r_scale := 1.15         # множитель радиуса стекла, настройка в F1 (замеры игрока)
 var calib_mode := false       # режим калибровки: обвести стекло мышью
 var calib_active := false
 var calib_a := Vector2.ZERO
@@ -335,19 +336,23 @@ func draw_reticle() -> void:
 		return
 	var c := reticle_pos + glass_off
 	var gr := glass_radius * glass_r_scale
+	var gc := glass_pos + glass_off
+	# коллиматор: сетка видна только пока её направление проходит через стекло
+	if c.distance_to(gc) > gr:
+		return
 
 	# кольцо прицельного стекла
 	draw_arc(c, gr, 0.0, TAU, 64, Color(0.7, 1.0, 0.7, 0.45), 1.5)
 
 	# CCIP-метки вычислителя — только внутри круга стекла
-	if ball_vis and ball_pos.distance_to(c) <= gr:
+	if ball_vis and ball_pos.distance_to(gc) <= gr:
 		var bc := Color(1.0, 0.85, 0.2, 0.9)
 		draw_arc(ball_pos, 6.0, 0.0, TAU, 20, bc, 1.5)
 		draw_circle(ball_pos, 1.5, bc)
 		draw_line(ball_pos + Vector2(-13, 0), ball_pos + Vector2(-8, 0), bc, 1.5)
 		draw_line(ball_pos + Vector2(8, 0), ball_pos + Vector2(13, 0), bc, 1.5)
 		draw_string(font, ball_pos + Vector2(15, -8), "С-8", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, bc)
-	if gun_mark_vis and gun_mark.distance_to(c) <= gr:
+	if gun_mark_vis and gun_mark.distance_to(gc) <= gr:
 		var mc := Color(1.0, 0.8, 0.3, 0.8)
 		draw_arc(gun_mark, 5.0, 0.0, TAU, 20, mc, 1.5)
 		draw_circle(gun_mark, 1.5, mc)

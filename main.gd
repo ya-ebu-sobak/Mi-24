@@ -22,11 +22,11 @@ const SHAKE_HZ := 12.0
 
 const CFG_PATH := "user://settings.cfg"   # настройки камер/прицела из меню F1
 const NECK := Vector3(0, -0.10, 0.12)   # шея относительно глаз: голова поворачивается вокруг неё
-const HEAD_YAW := 1.7                   # макс. поворот вбок, рад (~97°)
+const HEAD_YAW := 2.2                   # макс. поворот вбок, рад (~126°) — можно глянуть за борт
 const HEAD_UP := 0.75
 const HEAD_DOWN := 0.55                 # можно заглянуть вниз
-const HEAD_ROLL := 0.36                 # наклон головы вбок при повороте (рад на полном повороте)
-const HEAD_LEAN := 0.56                 # подача головы вперёд при повороте, м (заглянуть за борт)
+const HEAD_ROLL := 0.55                 # наклон головы вбок при повороте (рад на полном повороте)
+const HEAD_LEAN := 0.30                 # подача головы вперёд при повороте, м (слабее — не мешает обзору)
 
 enum Seat { PILOT, GUNNER }
 const GUN_SENS := 0.0016        # рад/пиксель при FOV пилота; при зуме масштабируется
@@ -549,19 +549,28 @@ func update_reticle(pos: Vector3, rot: Quaternion) -> void:
 	if seat == Seat.GUNNER:
 		hud.reticle_visible = false
 		return
-	var anchor: Vector3 = SIGHT_POS
-	var r3d := 0.22
-	if seat == Seat.GUNNER:
-		anchor = GUNNER_SEAT + Vector3(0, 0.15, -1.2)
-		r3d = 0.25
-	var sight_3d := pos + rot * anchor
-	if not cam.is_position_behind(sight_3d):
-		hud.reticle_pos = cam.unproject_position(sight_3d)
-		var edge_2d := cam.unproject_position(pos + rot * (anchor + Vector3(r3d, 0, 0)))
-		hud.glass_radius = hud.reticle_pos.distance_to(edge_2d)
-		hud.reticle_visible = true
-	else:
+	# физическое стекло — обычная точка корпуса, на экране двигается вместе с кабиной
+	var glass_3d := pos + rot * SIGHT_POS
+	if cam.is_position_behind(glass_3d):
 		hud.reticle_visible = false
+		return
+	hud.glass_pos = cam.unproject_position(glass_3d)
+	# коллиматорная сетка: направлена из глаза вдоль оси «глаз-стекло» и «нарисована
+	# на бесконечности» — при повороте головы остаётся в мире, а стекло уезжает с
+	# кабиной (параллакс), поэтому под углом сетка через стекло не видна
+	var eye := cam.global_position
+	var dist_glass := (SIGHT_POS - EYE).length()
+	var axis := (SIGHT_POS - EYE).normalized()
+	var far_c := eye + (rot * axis) * 1000.0
+	if cam.is_position_behind(far_c):
+		hud.reticle_visible = false
+		return
+	hud.reticle_pos = cam.unproject_position(far_c)
+	var ang := 0.22 / dist_glass
+	var edge_dir := (axis + Vector3(1, 0, 0) * ang).normalized()
+	var edge_2d := cam.unproject_position(eye + (rot * edge_dir) * 1000.0)
+	hud.glass_radius = hud.reticle_pos.distance_to(edge_2d)
+	hud.reticle_visible = true
 
 func fill_audio() -> void:
 	var pb := snd.get_stream_playback() as AudioStreamGeneratorPlayback
