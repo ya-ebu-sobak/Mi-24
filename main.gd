@@ -18,6 +18,28 @@ const GUNNER_SEAT := Vector3(0, 0.32, -4.05)   # кресло стрелка в 
 const SIGHT_GLASS: Array[Vector3] = [
 	Vector3(0.075, 0.361, -3.992),
 	Vector3(-0.130, 0.361, -3.992),
+	Vector3(-0.130, 0.443, -3.951),
+	Vector3(-0.128, 0.459, -3.942),
+	Vector3(-0.124, 0.474, -3.934),
+	Vector3(-0.116, 0.488, -3.926),
+	Vector3(-0.106, 0.501, -3.919),
+	Vector3(-0.093, 0.512, -3.912),
+	Vector3(-0.079, 0.520, -3.907),
+	Vector3(-0.063, 0.527, -3.903),
+	Vector3(-0.045, 0.531, -3.901),
+	Vector3(-0.027, 0.532, -3.900),
+	Vector3(-0.009, 0.531, -3.901),
+	Vector3(0.008, 0.527, -3.903),
+	Vector3(0.024, 0.520, -3.907),
+	Vector3(0.039, 0.512, -3.912),
+	Vector3(0.051, 0.501, -3.919),
+	Vector3(0.062, 0.488, -3.926),
+	Vector3(0.069, 0.474, -3.934),
+	Vector3(0.074, 0.459, -3.942),
+	Vector3(0.075, 0.443, -3.951),
+] = [
+	Vector3(0.075, 0.361, -3.992),
+	Vector3(-0.130, 0.361, -3.992),
 	Vector3(-0.124, 0.474, -3.934),
 	Vector3(-0.093, 0.512, -3.912),
 	Vector3(-0.027, 0.532, -3.900),
@@ -33,11 +55,12 @@ const SHAKE_HZ := 12.0
 
 const CFG_PATH := "user://settings.cfg"   # настройки камер/прицела из меню F1
 const NECK := Vector3(0, -0.10, 0.12)   # шея относительно глаз: голова поворачивается вокруг неё
-const HEAD_YAW := 2.2                   # макс. поворот вбок, рад (~126°) — можно глянуть за борт
+const HEAD_YAW := 2.1                   # макс. поворот вбок, рад (~120°)
 const HEAD_UP := 0.75
 const HEAD_DOWN := 0.55                 # можно заглянуть вниз
 const HEAD_SIDE := 0.35                 # сдвиг головы вбок к борту у краёв обзора, м
 const HEAD_LEAN := 0.30                 # подача головы вперёд при повороте, м (слабее — не мешает обзору)
+const GUNNER_RAISE := 0.15              # подъём головы стрелка при повороте вбок, м (борта мешают смотреть)
 
 enum Seat { PILOT, GUNNER }
 const GUN_SENS := 0.0016        # рад/пиксель при FOV пилота; при зуме масштабируется
@@ -419,7 +442,9 @@ func _process(d: float) -> void:
 	if gun_cam:
 		eye = pos + rot * (weapons.GUN_MOUNT + gunner_eye_off)
 	elif gunner:
-		eye = pos + rot * (GUNNER_SEAT + gunner_seat_off + NECK + lean_v) + (Basis(rot) * hb) * (-NECK)
+		# при повороте вбок голова ещё и поднимается: борта мешают смотреть
+		var raise := absf(head.x) / HEAD_YAW * GUNNER_RAISE
+		eye = pos + rot * (GUNNER_SEAT + gunner_seat_off + NECK + lean_v + Vector3(0, raise, 0)) + (Basis(rot) * hb) * (-NECK)
 	else:
 		eye = pos + rot * (EYE + pilot_eye_off + NECK + lean_v) + (Basis(rot) * hb) * (-NECK)
 	# плавная вибрация винта вместо покадрового рандома
