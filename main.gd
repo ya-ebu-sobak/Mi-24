@@ -30,9 +30,13 @@ func _ready() -> void:
 	add_child(view)
 	view.setup(sim, roles.ctl)
 	net = Net.new()
+	add_child(net)
+	view.net = net
 	# HUD подписывается на события вертолёта, а не наоборот
 	sim.heli.crashed.connect(func(m: String): view.hud.crash_msg = m)
 	sim.heli.reset_done.connect(func(): view.hud.crash_msg = "")
+	net.state_changed.connect(func(): view.set_seat(net.role))
+	net.crash_msg_changed.connect(func(m: String): view.hud.crash_msg = m)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 # ---------------------------------------------------------------- ввод
@@ -46,13 +50,13 @@ func _input(e: InputEvent) -> void:
 			view.apply_look(e.relative)
 	elif e is InputEventMouseButton and e.pressed:
 		view.handle_button(e)
-	elif e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_TAB and not view.hud.menu_open:
+	elif e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_TAB and not view.hud.menu_open and net.is_solo():
 		view.toggle_seat()
 		get_viewport().set_input_as_handled()
 
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo:
-		if e.keycode == KEY_R:
+		if e.keycode == KEY_R and net.is_solo():
 			sim.reset()
 		elif e.keycode == KEY_F1 or e.keycode == KEY_ESCAPE:
 			view.hud.toggle_menu()
@@ -63,7 +67,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			view.reset_head_stats()
 		elif e.keycode == KEY_F4:
 			view.hud.show_panel = not view.hud.show_panel
-		elif e.keycode == KEY_F5:
+		elif e.keycode == KEY_F5 and net.is_solo():
 			sim.respawn()
 
 # ---------------------------------------------------------------- шаги
@@ -73,8 +77,7 @@ func _physics_process(dt: float) -> void:
 		return
 	if view.cockpit:
 		view.cockpit.set_gun_pose(sim.weapons.gun_yaw, sim.weapons.gun_pitch)   # до step: пуля летит из дула текущей наводки
-	var actions: Dictionary = net.local_actions(roles.actions(dt, view.seat, net.is_solo()))
-	sim.step(dt, actions)
+	net.step(dt, roles.actions(dt, view.seat, net.is_solo()), sim)
 
 func _process(d: float) -> void:
 	view.update(d)
