@@ -252,7 +252,7 @@ func _input(e: InputEvent) -> void:
 			head.y = clampf(head.y - e.relative.y * 0.0022, -HEAD_DOWN, HEAD_UP)
 	elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_MIDDLE:
 		head = Vector2.ZERO
-	elif e is InputEventMouseButton and e.pressed and (e.button_index == MOUSE_BUTTON_WHEEL_UP or e.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+	elif e is InputEventMouseButton and e.pressed and not hud.menu_open and (e.button_index == MOUSE_BUTTON_WHEEL_UP or e.button_index == MOUSE_BUTTON_WHEEL_DOWN):
 		var f := 0.85 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 0.85
 		if seat == Seat.GUNNER:
 			gun_fov = clampf(gun_fov * f, FOV_MIN, FOV_MAX)
