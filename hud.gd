@@ -48,8 +48,6 @@ var lock_pos := Vector2.ZERO
 var reticle_pos := Vector2.ZERO
 var glass_radius := 100.0
 var reticle_visible := false
-var reticle_ui: Control
-var reticle_shader: ShaderMaterial
 var glass_off := Vector2.ZERO     # сдвиг центра стекла (пикс), настройка в F1
 var glass_r_scale := 1.0          # множитель радиуса стекла, настройка в F1
 var reticle_style := 1            # 0 скрыть, 1 минимальное, 2 полное
@@ -121,7 +119,6 @@ func _ready() -> void:
 	adi = Adi.new()
 	add_child(adi)
 	build_menu()
-	_setup_reticle()
 
 func lbl(t: String, s: int) -> Label:
 	var l := Label.new()
@@ -322,79 +319,58 @@ func toggle_menu() -> void:
 		for a in Ctl.ORDER:
 			inv_boxes[a].set_pressed_no_signal(ctl.map[a].inv)
 
-func _setup_reticle() -> void:
-	reticle_ui = Control.new()
-	reticle_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	reticle_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	
-	# Шейдер-маска, который обрезает прицел по кругу стекла
-	var shader := Shader.new()
-	shader.code = """
-	shader_type canvas_item;
-	uniform vec2 glass_center;
-	uniform float glass_radius;
-	
-	void fragment() {
-		if (distance(FRAGCOORD.xy, glass_center) > glass_radius) {
-			discard;
-		}
-	}
-	"""
-	reticle_shader = ShaderMaterial.new()
-	reticle_shader.shader = shader
-	reticle_ui.material = reticle_shader
-	add_child(reticle_ui)
-	
-	reticle_ui.draw.connect(_draw_reticle)
-
-func _draw_reticle() -> void:
+func draw_reticle() -> void:
 	if crash_msg != "" or not reticle_visible or reticle_style == 0:
 		return
 		
-	var c := reticle_pos
+	var c := reticle_pos + glass_off
+	var gr := glass_radius * glass_r_scale
 	var reticle_color := Color(0.2, 1.0, 0.2, 0.8) 
 	var thick := 1.5
 	
+	# кольцо стекла
+	draw_arc(c, gr, 0.0, TAU, 64, Color(0.7, 1.0, 0.7, 0.45), 1.5)
+	
 	# 1. Центральная точка
-	reticle_ui.draw_circle(c, 1.5, reticle_color)
+	draw_circle(c, 1.5, reticle_color)
 	
 	# 2. Малое перекрестие
 	var gap := 6.0
 	var line_len := 10.0 
-	reticle_ui.draw_line(c + Vector2(-gap, 0), c + Vector2(-gap - line_len, 0), reticle_color, thick)
-	reticle_ui.draw_line(c + Vector2(gap, 0), c + Vector2(gap + line_len, 0), reticle_color, thick)
-	reticle_ui.draw_line(c + Vector2(0, -gap), c + Vector2(0, -gap - line_len), reticle_color, thick)
-	reticle_ui.draw_line(c + Vector2(0, gap), c + Vector2(0, gap + line_len), reticle_color, thick)
+	draw_line(c + Vector2(-gap, 0), c + Vector2(-gap - line_len, 0), reticle_color, thick)
+	draw_line(c + Vector2(gap, 0), c + Vector2(gap + line_len, 0), reticle_color, thick)
+	draw_line(c + Vector2(0, -gap), c + Vector2(0, -gap - line_len), reticle_color, thick)
+	draw_line(c + Vector2(0, gap), c + Vector2(0, gap + line_len), reticle_color, thick)
 	
 	# Полный вариант: кольцо, засечки и шкала дальномера
 	if reticle_style >= 2:
 		var radius := 35.0
-		reticle_ui.draw_arc(c, radius, 0, TAU, 32, reticle_color, thick)
-		reticle_ui.draw_line(c + Vector2(-radius, 0), c + Vector2(-radius - 5, 0), reticle_color, thick)
-		reticle_ui.draw_line(c + Vector2(radius, 0), c + Vector2(radius + 5, 0), reticle_color, thick)
-		reticle_ui.draw_line(c + Vector2(0, -radius), c + Vector2(0, -radius - 5), reticle_color, thick)
+		draw_arc(c, radius, 0, TAU, 32, reticle_color, thick)
+		draw_line(c + Vector2(-radius, 0), c + Vector2(-radius - 5, 0), reticle_color, thick)
+		draw_line(c + Vector2(radius, 0), c + Vector2(radius + 5, 0), reticle_color, thick)
+		draw_line(c + Vector2(0, -radius), c + Vector2(0, -radius - 5), reticle_color, thick)
 		var ladder_start := 45.0
 		var ladder_step := 8.0
 		for i in range(1, 4):
 			var y := c.y + ladder_start + (i - 1) * ladder_step
 			var w := 12.0 - i * 2.0
-			reticle_ui.draw_line(Vector2(c.x - w, y), Vector2(c.x + w, y), reticle_color, thick)
-		reticle_ui.draw_circle(Vector2(c.x - 15, c.y + ladder_start), 1.0, reticle_color)
-		reticle_ui.draw_circle(Vector2(c.x + 15, c.y + ladder_start), 1.0, reticle_color)
+			draw_line(Vector2(c.x - w, y), Vector2(c.x + w, y), reticle_color, thick)
+		draw_circle(Vector2(c.x - 15, c.y + ladder_start), 1.0, reticle_color)
+		draw_circle(Vector2(c.x + 15, c.y + ladder_start), 1.0, reticle_color)
 	
 	# CCIP-метки вычислителя — рисуются здесь, чтобы обрезаться маской стекла
-	if ball_vis:
+	if ball_vis and ball_pos.distance_to(c) <= gr:
 		var bc := Color(1.0, 0.85, 0.2, 0.9)
-		reticle_ui.draw_arc(ball_pos, 6.0, 0.0, TAU, 20, bc, 1.5)
-		reticle_ui.draw_circle(ball_pos, 1.5, bc)
-		reticle_ui.draw_line(ball_pos + Vector2(-13, 0), ball_pos + Vector2(-8, 0), bc, 1.5)
-		reticle_ui.draw_line(ball_pos + Vector2(8, 0), ball_pos + Vector2(13, 0), bc, 1.5)
-		reticle_ui.draw_string(font, ball_pos + Vector2(15, -8), "С-8", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, bc)
-	if gun_mark_vis:
+		draw_arc(ball_pos, 6.0, 0.0, TAU, 20, bc, 1.5)
+		draw_circle(ball_pos, 1.5, bc)
+		draw_line(ball_pos + Vector2(-13, 0), ball_pos + Vector2(-8, 0), bc, 1.5)
+		draw_line(ball_pos + Vector2(8, 0), ball_pos + Vector2(13, 0), bc, 1.5)
+		draw_string(font, ball_pos + Vector2(15, -8), "С-8", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, bc)
+	if gun_mark_vis and gun_mark.distance_to(c) <= gr:
 		var mc := Color(1.0, 0.8, 0.3, 0.8)
-		reticle_ui.draw_arc(gun_mark, 5.0, 0.0, TAU, 20, mc, 1.5)
-		reticle_ui.draw_circle(gun_mark, 1.5, mc)
-		reticle_ui.draw_string(font, gun_mark + Vector2(9, -6), "ПУШКА", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, mc)
+		draw_arc(gun_mark, 5.0, 0.0, TAU, 20, mc, 1.5)
+		draw_circle(gun_mark, 1.5, mc)
+		draw_string(font, gun_mark + Vector2(9, -6), "ПУШКА", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, mc)
 
 func _process(_d: float) -> void:
 	adi.visible = show_panel
@@ -411,14 +387,10 @@ func _process(_d: float) -> void:
 			bind_btns[a].text = "Двигайте ось…" if ctl.binding == a else "Назначить (ось %d)" % ctl.map[a].axis
 	queue_redraw()
 	
-	# Обновление маски прицела
-	if reticle_visible:
-		reticle_shader.set_shader_parameter("glass_center", reticle_pos + glass_off)
-		reticle_shader.set_shader_parameter("glass_radius", glass_radius * glass_r_scale)
-		reticle_ui.queue_redraw()
 
 func _draw() -> void:
 	var vp_size := get_viewport_rect().size
+	draw_reticle()
 	var x0 := vp_size.x * 0.5 - 230.0
 	var y0 := vp_size.y - 150.0
 	
@@ -501,13 +473,13 @@ func _draw() -> void:
 		# телеметрия вычислителя
 		if rng_valid:
 			draw_string(font, Vector2(0, 48), "Д %d м · t %.1f с" % [int(rng_dist), tof], HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, Color(0.3, 1.0, 0.3, 0.9))
-		draw_string(font, Vector2(0, vp_size.y - 24), "СТРЕЛОК · камера пушки · зум x%.1f · азимут %+.0f° возвышение %+.0f° · ЛКМ пушка · F ракеты · колесо зум · отпусти ПКМ — в кабину" % [80.0 / fov, rad_to_deg(gun_yaw), rad_to_deg(gun_pitch)], HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, gc)
+		draw_string(font, Vector2(0, vp_size.y - 24), "СТРЕЛОК · камера пушки · зум x%.1f · азимут %+.0f° возвышение %+.0f° · ЛКМ пушка · F ракеты · колесо зум · ПКМ — назад в кабину" % [80.0 / fov, rad_to_deg(gun_yaw), rad_to_deg(gun_pitch)], HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, gc)
 	elif seat == 1:
-		draw_string(font, Vector2(0, vp_size.y - 24), "СТРЕЛОК · в кабине · зажми ПКМ — камера из пушки (там наводка и огонь) · ЛКМ пушка · F ракеты · TAB к пилоту", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, Color(0.3, 1.0, 0.3, 0.85))
+		draw_string(font, Vector2(0, vp_size.y - 24), "СТРЕЛОК · в кабине · ПКМ — камера из пушки вкл/выкл (наводка и огонь) · ЛКМ пушка · F ракеты · TAB к пилоту", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, Color(0.3, 1.0, 0.3, 0.85))
 		if gun_limited:
 			draw_string(font, Vector2(0, vp_size.y * 0.5 + 110.0), "ПРЕДЕЛ НАВОДКИ", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 18, Color("ffb000"))
 	elif seat == 0:
-		draw_string(font, Vector2(0, vp_size.y - 24), "ПИЛОТ · ЛКМ/пробел ракеты · G пушка · ПКМ (удерж.) зум · колесо зум · C сброс зума · TAB к стрелку", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, Color(0.3, 1.0, 0.3, 0.85))
+		draw_string(font, Vector2(0, vp_size.y - 24), "ПИЛОТ · ЛКМ/пробел ракеты · G пушка · ПКМ — зум вкл/выкл · колесо зум · C сброс зума · TAB к стрелку", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, Color(0.3, 1.0, 0.3, 0.85))
 
 	# --- БЛОК АВАРИИ ---
 	if crash_msg != "":
