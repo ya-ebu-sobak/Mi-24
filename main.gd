@@ -449,7 +449,11 @@ func _process(d: float) -> void:
 	var lean_v := Vector3(-signf(head.x) * ax_stop / HEAD_YAW * HEAD_SIDE * edge_stop, 0.0, -edge_stop * HEAD_LEAN)
 	var eye: Vector3
 	if gun_cam:
-		eye = pos + rot * (weapons.GUN_MOUNT + gunner_eye_off)
+		# камера привязана к пушке: не только поворот, но и перемещение вместе с турелью/тангажом
+		var cam_off: Vector3 = weapons.GUN_MOUNT + gunner_eye_off
+		if cockpit:
+			cam_off = cockpit.gun_cam_body(cam_off)
+		eye = pos + rot * cam_off
 	elif gunner:
 		# при повороте вбок голова ещё и поднимается: борта мешают смотреть
 		var raise := ax_stop / HEAD_YAW * GUNNER_RAISE
@@ -484,7 +488,7 @@ func _process(d: float) -> void:
 	hud.gun_yaw = weapons.gun_yaw
 	hud.gun_pitch = weapons.gun_pitch
 	hud.gun_limited = absf(weapons.gun_yaw) >= weapons.GUN_YAW_LIM - 0.005 \
-		or weapons.gun_pitch <= weapons.GUN_PITCH_MIN + 0.005 or weapons.gun_pitch >= weapons.GUN_PITCH_MAX - 0.005
+		or weapons.gun_pitch <= weapons.GUN_PITCH_MIN + 0.005 or weapons.gun_pitch >= weapons.gun_pitch_max() - 0.005
 	hud.fov = cam.fov
 	hud.tgt_alive = targets.alive_count()
 	hud.tgt_total = targets.total()

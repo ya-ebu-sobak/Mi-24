@@ -85,6 +85,15 @@ func gun_muzzle_body(right: bool) -> Vector3:
 	m = Basis(Vector3.UP, gun_yaw) * m
 	return Basis(Vector3.UP, PI) * (TURRET_PIVOT + m) + Vector3(0.0, -GEAR - WHEEL_BOTTOM, 0.0)
 
+# Точка «камеры из пушки»: нейтральное смещение стрелка (GUN_MOUNT + off, оси корпуса)
+# живёт в осях пушки и вращается вместе с ней — при yaw=pitch=0 результат совпадает с исходным.
+func gun_cam_body(neutral: Vector3) -> Vector3:
+	var c: Vector3 = Basis(Vector3.UP, PI) * (neutral - Vector3(0.0, -GEAR - WHEEL_BOTTOM, 0.0)) - GUN_PIVOT
+	c = Basis(Vector3.RIGHT, -gun_pitch) * c
+	c += GUN_PIVOT - TURRET_PIVOT
+	c = Basis(Vector3.UP, gun_yaw) * c
+	return Basis(Vector3.UP, PI) * (TURRET_PIVOT + c) + Vector3(0.0, -GEAR - WHEEL_BOTTOM, 0.0)
+
 func _fix(n: Node) -> void:
 	if n is MeshInstance3D and n.mesh != null:
 		for i in n.mesh.get_surface_count():
