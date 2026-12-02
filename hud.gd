@@ -289,19 +289,69 @@ func draw_reticle() -> void:
 	# реальный овальный контур прицельного стекла, спроецированный из модели
 	draw_polyline(glass_poly + PackedVector2Array([glass_poly[0]]), Color(0.7, 1.0, 0.7, 0.45), 1.5)
 
-	# CCIP-метки вычислителя — только внутри контура стекла
-	if ball_vis and Geometry2D.is_point_in_polygon(ball_pos, glass_poly):
+	# CCIP-метки вычислителя — рисуются с обрезкой по контуру стекла:
+	# уходит за стекло только та часть метки, что за контуром, а не вся метка
+	if ball_vis:
 		var bc := Color(1.0, 0.85, 0.2, 0.9)
-		draw_arc(ball_pos, 6.0, 0.0, TAU, 20, bc, 1.5)
-		draw_circle(ball_pos, 1.5, bc)
-		draw_line(ball_pos + Vector2(-13, 0), ball_pos + Vector2(-8, 0), bc, 1.5)
-		draw_line(ball_pos + Vector2(8, 0), ball_pos + Vector2(13, 0), bc, 1.5)
-		draw_string(font, ball_pos + Vector2(15, -8), "С-8", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, bc)
-	if gun_mark_vis and Geometry2D.is_point_in_polygon(gun_mark, glass_poly):
+		_draw_clip_circle(ball_pos, 6.0, bc, 1.5)
+		if Geometry2D.is_point_in_polygon(ball_pos, glass_poly):
+			draw_circle(ball_pos, 1.5, bc)
+			draw_string(font, ball_pos + Vector2(15, -8), "С-8", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, bc)
+		_draw_clip_seg(ball_pos + Vector2(-13, 0), ball_pos + Vector2(-8, 0), bc, 1.5)
+		_draw_clip_seg(ball_pos + Vector2(8, 0), ball_pos + Vector2(13, 0), bc, 1.5)
+	if gun_mark_vis:
 		var mc := Color(1.0, 0.8, 0.3, 0.8)
-		draw_arc(gun_mark, 5.0, 0.0, TAU, 20, mc, 1.5)
-		draw_circle(gun_mark, 1.5, mc)
-		draw_string(font, gun_mark + Vector2(9, -6), "ПУШКА", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, mc)
+		_draw_clip_circle(gun_mark, 5.0, mc, 1.5)
+		if Geometry2D.is_point_in_polygon(gun_mark, glass_poly):
+			draw_circle(gun_mark, 1.5, mc)
+			draw_string(font, gun_mark + Vector2(9, -6), "ПУШКА", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, mc)
+
+func _clip_seg(a: Vector2, b: Vector2, poly: PackedVector2Array) -> Array:
+	# Лианг-Барски по выпуклому контуру: возвращает [p0, p1] видимой части отрезка
+	var n := poly.size()
+	if n < 3:
+		return []
+	var ctr := Vector2.ZERO
+	for p in poly:
+		ctr += p
+	ctr /= float(n)
+	var t0 := 0.0
+	var t1 := 1.0
+	var d := b - a
+	for i in n:
+		var v0 := poly[i]
+		var e := poly[(i + 1) % n] - v0
+		var nn := Vector2(e.y, -e.x)
+		if (ctr - v0).dot(nn) < 0.0:
+			nn = -nn
+		var den := d.dot(nn)
+		var num := (v0 - a).dot(nn)
+		if absf(den) < 0.000001:
+			if num > 0.0:
+				return []
+			continue
+		var tt := num / den
+		if den > 0.0:
+			t0 = maxf(t0, tt)
+		else:
+			t1 = minf(t1, tt)
+	if t0 > t1:
+		return []
+	return [a + d * t0, a + d * t1]
+
+func _draw_clip_seg(a: Vector2, b: Vector2, col: Color, w: float) -> void:
+	var seg := _clip_seg(a, b, glass_poly)
+	if seg.size() == 2:
+		draw_line(seg[0], seg[1], col, w)
+
+func _draw_clip_circle(c: Vector2, r: float, col: Color, w: float) -> void:
+	var steps := 32
+	for i in steps:
+		var a0 := TAU * float(i) / steps
+		var a1 := TAU * float(i + 1) / steps
+		var seg := _clip_seg(c + Vector2(cos(a0), sin(a0)) * r, c + Vector2(cos(a1), sin(a1)) * r, glass_poly)
+		if seg.size() == 2:
+			draw_line(seg[0], seg[1], col, w)
 
 func _process(_d: float) -> void:
 	adi.visible = show_panel
