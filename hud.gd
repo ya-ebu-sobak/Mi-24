@@ -50,6 +50,11 @@ var glass_radius := 100.0
 var reticle_visible := false
 var reticle_ui: Control
 var reticle_shader: ShaderMaterial
+var glass_off := Vector2.ZERO     # сдвиг центра стекла (пикс), настройка в F1
+var glass_r_scale := 1.0          # множитель радиуса стекла, настройка в F1
+var reticle_style := 1            # 0 скрыть, 1 минимальное, 2 полное
+var game                          # main.gd — для настроек камеры/стекла
+var ret_style_opt: OptionButton
 
 var adi
 var menu: PanelContainer
@@ -176,10 +181,90 @@ func build_menu() -> void:
 	dz_slider.value_changed.connect(_on_dz)
 	dh.add_child(dz_slider)
 	v.add_child(dh)
+	if game != null:
+		v.add_child(HSeparator.new())
+		v.add_child(lbl("Камера и прицел", 18))
+		var gun_names: Array[String] = ["Стрелок: вбок (м)", "Стрелок: вверх/вниз (м)", "Стрелок: вперёд (м)"]
+		for i in 3:
+			var gv: float = -game.gunner_eye_off.z if i == 2 else game.gunner_eye_off[i]
+			add_slider(v, gun_names[i], -2.0, 2.0, 0.05, gv, _on_gun_off.bind(i))
+		var pilot_names: Array[String] = ["Пилот: вбок (м)", "Пилот: вверх/вниз (м)", "Пилот: вперёд (м)"]
+		for i in 3:
+			var pv: float = -game.pilot_eye_off.z if i == 2 else game.pilot_eye_off[i]
+			add_slider(v, pilot_names[i], -2.0, 2.0, 0.05, pv, _on_pilot_off.bind(i))
+		add_slider(v, "Обрезка кабины сверху (м, 0 — выкл)", 0.0, 3.0, 0.05, game.clip_h, _on_clip)
+		add_slider(v, "Стекло прицела: радиус ×", 0.4, 2.0, 0.05, glass_r_scale, _on_glass_scale)
+		add_slider(v, "Стекло прицела: сдвиг X (пикс)", -300.0, 300.0, 5.0, glass_off.x, _on_glass_off.bind(0))
+		add_slider(v, "Стекло прицела: сдвиг Y (пикс)", -300.0, 300.0, 5.0, glass_off.y, _on_glass_off.bind(1))
+		var sh := HBoxContainer.new()
+		sh.add_child(lbl("Перекрестие", 14))
+		ret_style_opt = OptionButton.new()
+		ret_style_opt.add_item("Скрыть")
+		ret_style_opt.add_item("Минимальное")
+		ret_style_opt.add_item("Полное")
+		ret_style_opt.item_selected.connect(_on_style)
+		sh.add_child(ret_style_opt)
+		v.add_child(sh)
 	var cb := Button.new()
 	cb.text = "Закрыть (F1)"
 	cb.pressed.connect(toggle_menu)
 	v.add_child(cb)
+
+func add_slider(v: VBoxContainer, title: String, lo: float, hi: float, step: float, val: float, cb: Callable) -> void:
+	var h := HBoxContainer.new()
+	var l := lbl(title, 14)
+	l.custom_minimum_size.x = 250
+	h.add_child(l)
+	var s := HSlider.new()
+	s.min_value = lo
+	s.max_value = hi
+	s.step = step
+	s.custom_minimum_size.x = 200
+	s.value = val
+	s.value_changed.connect(cb)
+	h.add_child(s)
+	v.add_child(h)
+
+func _on_gun_off(axis: int, val: float) -> void:
+	if game == null:
+		return
+	if axis == 2:
+		game.gunner_eye_off.z = -val
+	elif axis == 0:
+		game.gunner_eye_off.x = val
+	else:
+		game.gunner_eye_off.y = val
+	game.save_settings()
+
+func _on_pilot_off(axis: int, val: float) -> void:
+	if game == null:
+		return
+	if axis == 2:
+		game.pilot_eye_off.z = -val
+	elif axis == 0:
+		game.pilot_eye_off.x = val
+	else:
+		game.pilot_eye_off.y = val
+	game.save_settings()
+
+func _on_clip(val: float) -> void:
+	if game != null:
+		game.set_clip(val)
+
+func _on_glass_scale(val: float) -> void:
+	glass_r_scale = val
+	if game != null:
+		game.save_settings()
+
+func _on_glass_off(axis: int, val: float) -> void:
+	glass_off[axis] = val
+	if game != null:
+		game.save_settings()
+
+func _on_style(i: int) -> void:
+	reticle_style = i
+	if game != null:
+		game.save_settings()
 
 func _on_inv(on: bool, a: String) -> void:
 	ctl.map[a].inv = on
@@ -200,6 +285,8 @@ func toggle_menu() -> void:
 	if menu_open:
 		mode_opt.select(0 if ctl.col_abs else 1)
 		dz_slider.set_value_no_signal(ctl.dead)
+		if ret_style_opt != null:
+			ret_style_opt.select(reticle_style)
 		for a in Ctl.ORDER:
 			inv_boxes[a].set_pressed_no_signal(ctl.map[a].inv)
 
@@ -229,7 +316,7 @@ func _setup_reticle() -> void:
 	reticle_ui.draw.connect(_draw_reticle)
 
 func _draw_reticle() -> void:
-	if crash_msg != "" or not reticle_visible:
+	if crash_msg != "" or not reticle_visible or reticle_style == 0:
 		return
 		
 	var c := reticle_pos
@@ -239,7 +326,7 @@ func _draw_reticle() -> void:
 	# 1. Центральная точка
 	reticle_ui.draw_circle(c, 1.5, reticle_color)
 	
-	# 2. Перекрестие
+	# 2. Малое перекрестие
 	var gap := 6.0
 	var line_len := 10.0 
 	reticle_ui.draw_line(c + Vector2(-gap, 0), c + Vector2(-gap - line_len, 0), reticle_color, thick)
@@ -247,26 +334,35 @@ func _draw_reticle() -> void:
 	reticle_ui.draw_line(c + Vector2(0, -gap), c + Vector2(0, -gap - line_len), reticle_color, thick)
 	reticle_ui.draw_line(c + Vector2(0, gap), c + Vector2(0, gap + line_len), reticle_color, thick)
 	
-	# 3. Главное кольцо
-	var radius := 35.0
-	reticle_ui.draw_arc(c, radius, 0, TAU, 32, reticle_color, thick)
+	# Полный вариант: кольцо, засечки и шкала дальномера
+	if reticle_style >= 2:
+		var radius := 35.0
+		reticle_ui.draw_arc(c, radius, 0, TAU, 32, reticle_color, thick)
+		reticle_ui.draw_line(c + Vector2(-radius, 0), c + Vector2(-radius - 5, 0), reticle_color, thick)
+		reticle_ui.draw_line(c + Vector2(radius, 0), c + Vector2(radius + 5, 0), reticle_color, thick)
+		reticle_ui.draw_line(c + Vector2(0, -radius), c + Vector2(0, -radius - 5), reticle_color, thick)
+		var ladder_start := 45.0
+		var ladder_step := 8.0
+		for i in range(1, 4):
+			var y := c.y + ladder_start + (i - 1) * ladder_step
+			var w := 12.0 - i * 2.0
+			reticle_ui.draw_line(Vector2(c.x - w, y), Vector2(c.x + w, y), reticle_color, thick)
+		reticle_ui.draw_circle(Vector2(c.x - 15, c.y + ladder_start), 1.0, reticle_color)
+		reticle_ui.draw_circle(Vector2(c.x + 15, c.y + ladder_start), 1.0, reticle_color)
 	
-	# 4. Засечки
-	reticle_ui.draw_line(c + Vector2(-radius, 0), c + Vector2(-radius - 5, 0), reticle_color, thick)
-	reticle_ui.draw_line(c + Vector2(radius, 0), c + Vector2(radius + 5, 0), reticle_color, thick)
-	reticle_ui.draw_line(c + Vector2(0, -radius), c + Vector2(0, -radius - 5), reticle_color, thick)
-	
-	# 5. Шкала дальномера
-	var ladder_start := 45.0
-	var ladder_step := 8.0
-	for i in range(1, 4):
-		var y := c.y + ladder_start + (i - 1) * ladder_step
-		var w := 12.0 - i * 2.0
-		reticle_ui.draw_line(Vector2(c.x - w, y), Vector2(c.x + w, y), reticle_color, thick)
-	
-	# 6. Точки
-	reticle_ui.draw_circle(Vector2(c.x - 15, c.y + ladder_start), 1.0, reticle_color)
-	reticle_ui.draw_circle(Vector2(c.x + 15, c.y + ladder_start), 1.0, reticle_color)
+	# CCIP-метки вычислителя — рисуются здесь, чтобы обрезаться маской стекла
+	if ball_vis:
+		var bc := Color(1.0, 0.85, 0.2, 0.9)
+		reticle_ui.draw_arc(ball_pos, 6.0, 0.0, TAU, 20, bc, 1.5)
+		reticle_ui.draw_circle(ball_pos, 1.5, bc)
+		reticle_ui.draw_line(ball_pos + Vector2(-13, 0), ball_pos + Vector2(-8, 0), bc, 1.5)
+		reticle_ui.draw_line(ball_pos + Vector2(8, 0), ball_pos + Vector2(13, 0), bc, 1.5)
+		reticle_ui.draw_string(font, ball_pos + Vector2(15, -8), "С-8", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, bc)
+	if gun_mark_vis:
+		var mc := Color(1.0, 0.8, 0.3, 0.8)
+		reticle_ui.draw_arc(gun_mark, 5.0, 0.0, TAU, 20, mc, 1.5)
+		reticle_ui.draw_circle(gun_mark, 1.5, mc)
+		reticle_ui.draw_string(font, gun_mark + Vector2(9, -6), "ПУШКА", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, mc)
 
 func _process(_d: float) -> void:
 	adi.visible = show_panel
@@ -281,8 +377,8 @@ func _process(_d: float) -> void:
 	
 	# Обновление маски прицела
 	if reticle_visible:
-		reticle_shader.set_shader_parameter("glass_center", reticle_pos)
-		reticle_shader.set_shader_parameter("glass_radius", glass_radius)
+		reticle_shader.set_shader_parameter("glass_center", reticle_pos + glass_off)
+		reticle_shader.set_shader_parameter("glass_radius", glass_radius * glass_r_scale)
 		reticle_ui.queue_redraw()
 
 func _draw() -> void:
@@ -304,7 +400,7 @@ func _draw() -> void:
 		draw_line(Vector2(x0 + 385, y0 + 65), Vector2(x0 + 413, y0 + 65), Color.WHITE, 2.0)
 		draw_string(font, Vector2(x0 + 372, y0 + 134), "шаг %d%%" % int(col * 100.0), HORIZONTAL_ALIGNMENT_CENTER, 54, 13, AMBER)
 	
-	draw_string(font, Vector2(12, 24), "F1 джойстик · мышь/хэт — голова · C центр · F4 HUD · R сброс · TAB стрелок/пилот · G пушка · F5 цели заново", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.85, 0.82, 0.7))
+	draw_string(font, Vector2(12, 24), "F1 джойстик · мышь/хэт — голова · C сброс зума · F4 HUD · R сброс · TAB стрелок/пилот · G пушка · F5 цели заново", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.85, 0.82, 0.7))
 	if head_info != "":
 		draw_string(font, Vector2(12, 84), head_info, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("9fe0ff"))
 	if ctl.device() < 0:
@@ -373,20 +469,7 @@ func _draw() -> void:
 		if gun_limited:
 			draw_string(font, Vector2(0, sc.y + 110.0), "ПРЕДЕЛ НАВОДКИ", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 18, Color("ffb000"))
 	elif seat == 0:
-		# CCIP С-8: точка падения ракет, пущенных прямо сейчас
-		if ball_vis:
-			var bc := Color(1.0, 0.85, 0.2, 0.9)
-			draw_arc(ball_pos, 6.0, 0.0, TAU, 20, bc, 1.5)
-			draw_circle(ball_pos, 1.5, bc)
-			draw_line(ball_pos + Vector2(-13, 0), ball_pos + Vector2(-8, 0), bc, 1.5)
-			draw_line(ball_pos + Vector2(8, 0), ball_pos + Vector2(13, 0), bc, 1.5)
-			draw_string(font, ball_pos + Vector2(15, -8), "С-8 · t %.1f с" % tof, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, bc)
-		# CCIP пушки: куда упадут снаряды
-		if gun_mark_vis:
-			var mc := Color(1.0, 0.8, 0.3, 0.8)
-			draw_arc(gun_mark, 5.0, 0.0, TAU, 20, mc, 1.5)
-			draw_circle(gun_mark, 1.5, mc)
-			draw_string(font, gun_mark + Vector2(9, -6), "ПУШКА", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, mc)
+		draw_string(font, Vector2(0, vp_size.y - 24), "ПИЛОТ · ЛКМ/пробел ракеты · G пушка · ПКМ (удерж.) зум · колесо зум · C сброс зума · TAB к стрелку", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, Color(0.3, 1.0, 0.3, 0.85))
 
 	# --- БЛОК АВАРИИ ---
 	if crash_msg != "":
