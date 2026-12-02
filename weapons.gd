@@ -5,7 +5,6 @@ extends Node3D
 
 const Terrain = preload("res://terrain.gd")
 
-const LASER_MAX := 4500.0       # предел лазерного дальномера, м
 const PYLONS := [Vector3(-2.3, -0.35, -1.2), Vector3(2.3, -0.35, -1.2)]  # в осях корпуса: левый, правый
 const POD_CAPACITY := 20
 const FIRE_INTERVAL := 0.12     # пауза между ракетами, с (серия попеременно из блоков)
@@ -66,7 +65,6 @@ var targets                     # targets.gd, выставляет main
 var shooter_id := 0             # кто стреляет (для коопа)
 var gun_yaw := 0.0              # положение пушки в осях корпуса: + влево
 var gun_pitch := 0.0            # + вверх
-var laser_on := true            # лазерный дальномер включён
 var gun_ammo := GUN_AMMO
 var gun_cd := 0.0
 var gun_acc := 0.0
@@ -124,9 +122,6 @@ func _ready() -> void:
 
 func capacity() -> int:
 	return POD_CAPACITY * PYLONS.size()
-
-func toggle_laser() -> void:
-	laser_on = not laser_on
 
 func gun_muzzle_world() -> Vector3:
 	return heli.pos + heli.rot * GUN_MOUNT
