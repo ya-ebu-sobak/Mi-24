@@ -51,6 +51,7 @@ const HEAD_UP := 0.75
 const HEAD_DOWN := 0.55                 # можно заглянуть вниз
 const HEAD_SIDE := 0.35                 # сдвиг головы вбок к борту у краёв обзора, м
 const HEAD_SIDE_STOP := 1.92            # движение головы замирает здесь (~110°), дальше можно только вращаться до HEAD_YAW
+const HEAD_SIDE_STOP_GUNNER := 1.745    # у стрелка движение замирает раньше (~100°)
 const HEAD_LEAN := 0.30                 # подача головы вперёд при повороте, м (слабее — не мешает обзору)
 const GUNNER_RAISE := 0.15              # подъём головы стрелка при повороте вбок, м (борта мешают смотреть)
 
@@ -427,9 +428,10 @@ func _process(d: float) -> void:
 	var pos: Vector3 = heli.pos
 	# смещение к борту и подача вперёд — только у краёв обзора, при обычном повороте головы их нет
 	var ax := absf(head.x)
-	# вся движуха головы (сдвиг вбок, подача вперёд, подъём) замирает на ~110°: дальше только вращение до 120°
-	var edge_stop := clampf((ax - HEAD_YAW * 0.6) / (HEAD_SIDE_STOP - HEAD_YAW * 0.6), 0.0, 1.0)
-	var ax_stop := minf(ax, HEAD_SIDE_STOP)
+	# вся движуха головы (сдвиг вбок, подача вперёд, подъём) замирает у краёв: у пилота ~110°, у стрелка ~100°; дальше только вращение до 120°
+	var stop := HEAD_SIDE_STOP_GUNNER if gunner else HEAD_SIDE_STOP
+	var edge_stop := clampf((ax - HEAD_YAW * 0.6) / (stop - HEAD_YAW * 0.6), 0.0, 1.0)
+	var ax_stop := minf(ax, stop)
 	var hb := Basis.from_euler(Vector3(head.y, head.x, 0.0))
 	# у краёв обзора голова не наклоняется, а смещается к борту, куда смотрит пилот
 	var lean_v := Vector3(-signf(head.x) * ax_stop / HEAD_YAW * HEAD_SIDE * edge_stop, 0.0, -edge_stop * HEAD_LEAN)
