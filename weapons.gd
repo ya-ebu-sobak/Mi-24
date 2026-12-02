@@ -68,6 +68,10 @@ var gun_pitch := 0.0            # + вверх
 var gun_ammo := GUN_AMMO
 var gun_cd := 0.0
 var gun_acc := 0.0
+var gun_barrel := 0             # чередование стволов (0 — правый, 1 — левый)
+# Поставщик дула (main отдаёт cockpit.gun_muzzle_body): Callable(right: bool) -> Vector3 в осях корпуса.
+# Если не задан (мешы турели не найдены), пули летят из GUN_MOUNT, как раньше.
+var muzzle_of: Callable = Callable()
 var bullets: Array = []
 var tracer_n := 0
 var tracer_mesh: BoxMesh
@@ -123,7 +127,16 @@ func _ready() -> void:
 func capacity() -> int:
 	return POD_CAPACITY * PYLONS.size()
 
+func _muzzle_body(right: bool) -> Vector3:
+	if muzzle_of.is_valid():
+		return muzzle_of.call(right)
+	return GUN_MOUNT
+
+# Точка между дулами: начало трассировки CCIP и лазера
 func gun_muzzle_world() -> Vector3:
+	if muzzle_of.is_valid():
+		var c: Vector3 = (muzzle_of.call(true) + muzzle_of.call(false)) * 0.5
+		return heli.pos + heli.rot * c
 	return heli.pos + heli.rot * GUN_MOUNT
 
 func gun_dir_world() -> Vector3:
@@ -360,7 +373,9 @@ func _fire_gun() -> void:
 	var gd := gun_dir_body()
 	var dir: Vector3 = rot * gd
 	dir = (dir + (rot * Vector3.RIGHT) * rng.randfn(0.0, GUN_SPREAD) + (rot * Vector3.UP) * rng.randfn(0.0, GUN_SPREAD)).normalized()
-	var muzzle: Vector3 = heli.pos + rot * (GUN_MOUNT + gd * 1.0)
+	# пуля вылетает из реального дула (стволы чередуются), направление — вдоль ствола
+	var muzzle: Vector3 = heli.pos + rot * _muzzle_body(gun_barrel == 0)
+	gun_barrel = 1 - gun_barrel
 	var v: Vector3 = heli.vel + dir * GUN_SPEED
 	spawn_bullet(muzzle, v, true)
 	cannon_fired.emit(muzzle, v)

@@ -3,9 +3,24 @@ extends Node3D
 # Здесь только: поставить нос в -Z, опустить колёса на землю и сделать остекление прозрачным.
 
 const MODELS := ["res://assets/mi-35m/source/Mi-35M.obj"]
+const TURRET_MODEL := "res://assets/mi-35m/source/turret.obj"   # вырезано из Mi-35M.obj (tools/split_turret.py)
+const GUN_MODEL := "res://assets/mi-35m/source/gun.obj"
 const GEAR := 1.9              # как в main.gd
 const WHEEL_BOTTOM := -2.17    # низ основных колёс в исходной модели
 const GLASS := "2dabbeb3-a5e0-4f56-bc47-dd1bdedaf622"   # материал остекления
+
+# Пивоты в осях исходной модели (нос +Z). Ось Y у узла турели вертикальная,
+# пушка вращается по тангажу вокруг локальной X. Значения подобраны по кольцу турели и щекам пушки.
+const TURRET_PIVOT := Vector3(0.0124, 0.0, 5.4548)    # ось рыскания турели (важны только x/z)
+const GUN_PIVOT := Vector3(0.0124, -1.470, 5.452)     # ось тангажа пушки (trunnion)
+# Положения дула в осях модели (из маркеров gun_muzzle_right/left), пушка локально относительно GUN_PIVOT
+const MUZZLE_R := Vector3(-0.0274, -1.4584, 6.6984) - GUN_PIVOT
+const MUZZLE_L := Vector3(0.0535, -1.4572, 6.6987) - GUN_PIVOT
+
+var turret_node: Node3D
+var gun_node: Node3D
+var gun_yaw := 0.0
+var gun_pitch := 0.0
 
 func build() -> bool:
 	var res = null
@@ -28,7 +43,47 @@ func build() -> bool:
 	root.transform = Transform3D(Basis(Vector3.UP, PI), Vector3(0.0, -GEAR - WHEEL_BOTTOM, 0.0))
 	add_child(root)
 	_fix(root)
+	_build_gun(root)
 	return true
+
+# Турель (рыскание) и пушка (тангаж) отдельными мешами: иерархия узлов повторяет кинематику.
+func _build_gun(root: Node3D) -> void:
+	var tmesh = load(TURRET_MODEL) if ResourceLoader.exists(TURRET_MODEL) else null
+	var gmesh = load(GUN_MODEL) if ResourceLoader.exists(GUN_MODEL) else null
+	if tmesh == null or gmesh == null:
+		push_warning("Не нашёл turret.obj/gun.obj, турель не будет вращаться (cockpit.gd)")
+		return
+	turret_node = Node3D.new()
+	turret_node.position = TURRET_PIVOT
+	root.add_child(turret_node)
+	var tmi := MeshInstance3D.new()
+	tmi.mesh = tmesh
+	turret_node.add_child(tmi)
+	_fix(tmi)
+	gun_node = Node3D.new()
+	gun_node.position = GUN_PIVOT - TURRET_PIVOT
+	turret_node.add_child(gun_node)
+	var gmi := MeshInstance3D.new()
+	gmi.mesh = gmesh
+	gun_node.add_child(gmi)
+	_fix(gmi)
+	set_gun_pose(gun_yaw, gun_pitch)
+
+# yaw/pitch — те же величины, что в weapons.gd (yaw + влево, pitch + вверх)
+func set_gun_pose(yaw: float, pitch: float) -> void:
+	gun_yaw = yaw
+	gun_pitch = pitch
+	if turret_node != null:
+		turret_node.rotation.y = yaw
+		gun_node.rotation.x = -pitch
+
+# Положение дула в осях корпуса вертолёта (как GUN_MOUNT в weapons.gd)
+func gun_muzzle_body(right: bool) -> Vector3:
+	var m: Vector3 = MUZZLE_R if right else MUZZLE_L
+	m = Basis(Vector3.RIGHT, -gun_pitch) * m
+	m += GUN_PIVOT - TURRET_PIVOT
+	m = Basis(Vector3.UP, gun_yaw) * m
+	return Basis(Vector3.UP, PI) * (TURRET_PIVOT + m) + Vector3(0.0, -GEAR - WHEEL_BOTTOM, 0.0)
 
 func _fix(n: Node) -> void:
 	if n is MeshInstance3D and n.mesh != null:
