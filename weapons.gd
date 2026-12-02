@@ -27,11 +27,15 @@ const GUN_SPEED := 715.0
 const GUN_SPREAD := 0.003
 const GUN_DMG := 9.0
 const GUN_LIFETIME := 2.5
-const GUN_YAW_LIM := 1.6        # ±92° по азимуту
+const GUN_YAW_LIM := 1.606      # ±92° по азимуту
 const GUN_PITCH_MIN := -1.05    # вниз ~60°
-const GUN_PITCH_MAX := 0.38     # вверх ~22°
+# Скошенный угол: до 64° в сторону подъём до ~22°, дальше линия линейно падает до ~−7° у 92°
+const GUN_YAW_FLAT := 1.117     # 64°
+const GUN_PITCH_UP := 0.384     # ~22° вверх при |yaw| <= 64°
+const GUN_PITCH_AT_YAW_LIM := -0.1222  # ~−7° при |yaw| = 92°
 const GUN_REARM_RATE := 40.0
 const TRACER_EVERY := 3
+const FLASH_LIFE := 0.07        # жизнь вспышки в дуле, с
 
 # Событийный интерфейс для коопа: локальный выстрел -> сигнал -> у остальных spawn_*(..., false)
 signal rocket_launched(pos: Vector3, vel: Vector3)
@@ -76,6 +80,9 @@ var bullets: Array = []
 var tracer_n := 0
 var tracer_mesh: BoxMesh
 var tracer_mat: StandardMaterial3D
+var flash_mesh: SphereMesh
+var flash_mat: StandardMaterial3D
+var gun_flash: Array = []      # по узлу на дуло (правое/левое), включаются на выстрел
 
 var rocket_mesh: CylinderMesh
 var rocket_mat: StandardMaterial3D
@@ -121,6 +128,28 @@ func _ready() -> void:
 	tracer_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	tracer_mat.albedo_color = Color(1.0, 0.85, 0.35)
 	tracer_mesh.material = tracer_mat
+
+	flash_mesh = SphereMesh.new()
+	flash_mesh.radius = 0.09
+	flash_mesh.height = 0.18
+	flash_mesh.radial_segments = 8
+	flash_mesh.rings = 4
+	flash_mat = StandardMaterial3D.new()
+	flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	flash_mat.albedo_color = Color(1.0, 0.82, 0.45, 0.95)
+	flash_mesh.material = flash_mat
+	for i in 2:
+		var f := MeshInstance3D.new()
+		f.mesh = flash_mesh
+		f.visible = false
+		var l := OmniLight3D.new()
+		l.light_color = Color(1.0, 0.78, 0.42)
+		l.light_energy = 2.5
+		l.omni_range = 7.0
+		f.add_child(l)
+		add_child(f)
+		gun_flash.append(f)
 
 # ---------------------------------------------------------------- API
 
@@ -358,10 +387,19 @@ func gun_basis() -> Basis:
 func gun_dir_body() -> Vector3:
 	return gun_basis() * Vector3(0, 0, -1)
 
+# Максимальный подъём при текущем азимуте: скошенный угол (линейное ограничение)
+func gun_pitch_max() -> float:
+	var a := absf(gun_yaw)
+	if a <= GUN_YAW_FLAT:
+		return GUN_PITCH_UP
+	var slope := (GUN_PITCH_AT_YAW_LIM - GUN_PITCH_UP) / (GUN_YAW_LIM - GUN_YAW_FLAT)
+	return clampf(GUN_PITCH_UP + (a - GUN_YAW_FLAT) * slope, GUN_PITCH_AT_YAW_LIM, GUN_PITCH_UP)
+
 # Относительное смещение наводки (рад). Для коопа: вызывать от ввода стрелка, значения рассылать по сети.
 func aim_gun(dyaw: float, dpitch: float) -> void:
 	gun_yaw = clampf(gun_yaw + dyaw, -GUN_YAW_LIM, GUN_YAW_LIM)
-	gun_pitch = clampf(gun_pitch + dpitch, GUN_PITCH_MIN, GUN_PITCH_MAX)
+	# упёрлась пушка — уперлась камера: при уходе азимута в скос подъём срезается сам
+	gun_pitch = clampf(gun_pitch + dpitch, GUN_PITCH_MIN, gun_pitch_max())
 
 func _fire_gun() -> void:
 	if gun_ammo <= 0:
@@ -374,11 +412,28 @@ func _fire_gun() -> void:
 	var dir: Vector3 = rot * gd
 	dir = (dir + (rot * Vector3.RIGHT) * rng.randfn(0.0, GUN_SPREAD) + (rot * Vector3.UP) * rng.randfn(0.0, GUN_SPREAD)).normalized()
 	# пуля вылетает из реального дула (стволы чередуются), направление — вдоль ствола
-	var muzzle: Vector3 = heli.pos + rot * _muzzle_body(gun_barrel == 0)
+	var right := gun_barrel == 0
+	var muzzle: Vector3 = heli.pos + rot * _muzzle_body(right)
 	gun_barrel = 1 - gun_barrel
+	_muzzle_flash(right, muzzle)
 	var v: Vector3 = heli.vel + dir * GUN_SPEED
 	spawn_bullet(muzzle, v, true)
 	cannon_fired.emit(muzzle, v)
+
+# Вспышка в дуле: узлы создаются заранее (по одному на ствол), на выстрел включаются и гаснут
+func _muzzle_flash(right: bool, p: Vector3) -> void:
+	if gun_flash.is_empty():
+		return
+	var f: MeshInstance3D = gun_flash[0 if right else 1]
+	f.global_position = p
+	f.scale = Vector3.ONE
+	flash_mat.albedo_color.a = 0.95
+	f.visible = true
+	get_tree().create_timer(FLASH_LIFE).timeout.connect(_hide_flash.bind(f))
+
+func _hide_flash(f: Node3D) -> void:
+	if is_instance_valid(f):
+		f.visible = false
 
 func spawn_bullet(p: Vector3, v: Vector3, local: bool = true) -> void:
 	var b := Bullet.new()
