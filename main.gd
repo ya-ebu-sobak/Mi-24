@@ -75,9 +75,9 @@ var seat_fov := FOV_PILOT   # fov стрелка, пока он сидит в к
 var rmb_zoom := false     # ПКМ у пилота — переключатель зума
 var gun_cam_on := false   # ПКМ у стрелка — переключатель камеры из пушки
 # Сдвиги камер (в осях корпуса) — меняются в меню F1, сохраняются в user://settings.cfg
-const CFG_VER := 4   # версия настроек: не совпала — сброс к дефолту
+const CFG_VER := 5   # версия настроек: не совпала — сброс к дефолту
 var gunner_seat_off := Vector3(0, -0.51, -0.70)   # кресло стрелка (дефолт по замерам игрока)
-var gunner_eye_off := Vector3(0.49, -0.89, -0.77) # камера из пушки (дефолт по замерам игрока)
+var gunner_eye_off := Vector3(-0.053, -0.109, -0.33) # тонкая подстройка от физической камеры прицела (дефолт = старая калибровка игрока)
 var pilot_eye_off := Vector3(0, 0.07, 0.05)       # камера пилота (дефолт по замерам игрока)
 var targets
 var heli
@@ -275,6 +275,7 @@ func build_cockpit() -> void:
 		cockpit = null
 	else:
 		weapons.muzzle_of = cockpit.gun_muzzle_body
+		weapons.flash_of = cockpit.flash_muzzle
 
 # ---------------------------------------------------------------- ввод
 
@@ -449,10 +450,11 @@ func _process(d: float) -> void:
 	var lean_v := Vector3(-signf(head.x) * ax_stop / HEAD_YAW * HEAD_SIDE * edge_stop, 0.0, -edge_stop * HEAD_LEAN)
 	var eye: Vector3
 	if gun_cam:
-		# камера привязана к пушке: не только поворот, но и перемещение вместе с турелью/тангажом
-		var cam_off: Vector3 = weapons.GUN_MOUNT + gunner_eye_off
+		# обзор стрелка — от физической камеры-прицела справа: она вращается вместе с турелью/пушкой,
+		# точка постоянна (головка крутится на месте), тонкая подстройка — gunner_eye_off (меню F1)
+		var cam_off: Vector3 = weapons.GUN_MOUNT
 		if cockpit:
-			cam_off = cockpit.gun_cam_body(cam_off)
+			cam_off = cockpit.optic_cam_body() + gunner_eye_off
 		eye = pos + rot * cam_off
 	elif gunner:
 		# при повороте вбок голова ещё и поднимается: борта мешают смотреть

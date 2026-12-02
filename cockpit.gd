@@ -5,6 +5,8 @@ extends Node3D
 const MODELS := ["res://assets/mi-35m/source/Mi-35M.obj"]
 const TURRET_MODEL := "res://assets/mi-35m/source/turret.obj"   # вырезано из Mi-35M.obj (tools/split_turret.py)
 const GUN_MODEL := "res://assets/mi-35m/source/gun.obj"
+const OPTIC_TURRET_MODEL := "res://assets/mi-35m/source/optic_turret.obj"  # основание прицела (tools/split_optic.py)
+const OPTIC_GUN_MODEL := "res://assets/mi-35m/source/optic_gun.obj"       # головка камеры стрелка
 const GEAR := 1.9              # как в main.gd
 const WHEEL_BOTTOM := -2.17    # низ основных колёс в исходной модели
 const GLASS := "2dabbeb3-a5e0-4f56-bc47-dd1bdedaf622"   # материал остекления
@@ -16,11 +18,21 @@ const GUN_PIVOT := Vector3(0.0124, -1.470, 5.452)     # ось тангажа п
 # Положения дула в осях модели (из маркеров gun_muzzle_right/left), пушка локально относительно GUN_PIVOT
 const MUZZLE_R := Vector3(-0.0274, -1.4584, 6.6984) - GUN_PIVOT
 const MUZZLE_L := Vector3(0.0535, -1.4572, 6.6987) - GUN_PIVOT
+# Пивоты физической камеры стрелка (прицела) в осях исходной модели: каждый вращается вокруг своего центра
+const OPTIC_TURRET_PIVOT := Vector3(-0.5431, -1.7173, 4.6452)  # основание: своя ось рысканья
+const OPTIC_GUN_PIVOT := Vector3(-0.5431, -1.8011, 4.7403)     # головка камеры: своя ось рысканья + тангаж
+const FLASH_LIFE := 0.07       # жизнь вспышки в дуле, с
 
 var turret_node: Node3D
 var gun_node: Node3D
+var optic_node: Node3D         # основание прицела: вращается по рысканью на месте
+var optic_cam_node: Node3D     # головка камеры: рысканье
+var optic_pitch_node: Node3D   # головка камеры: тангаж
 var gun_yaw := 0.0
 var gun_pitch := 0.0
+var flash_mesh: SphereMesh
+var flash_mat: StandardMaterial3D
+var gun_flash: Array = []      # по узлу на ствол, дети gun_node — двигаются вместе с пушкой без запаздывания
 
 func build() -> bool:
 	var res = null
@@ -44,6 +56,7 @@ func build() -> bool:
 	add_child(root)
 	_fix(root)
 	_build_gun(root)
+	_build_optic(root)
 	return true
 
 # Турель (рыскание) и пушка (тангаж) отдельными мешами: иерархия узлов повторяет кинематику.
@@ -67,6 +80,55 @@ func _build_gun(root: Node3D) -> void:
 	gmi.mesh = gmesh
 	gun_node.add_child(gmi)
 	_fix(gmi)
+	# вспышки — дети gun_node: живут в локальных осях пушки, двигаются вместе с ней без запаздывания
+	flash_mesh = SphereMesh.new()
+	flash_mesh.radius = 0.09
+	flash_mesh.height = 0.18
+	flash_mesh.radial_segments = 8
+	flash_mesh.rings = 4
+	flash_mat = StandardMaterial3D.new()
+	flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	flash_mat.albedo_color = Color(1.0, 0.82, 0.45, 0.95)
+	flash_mesh.material = flash_mat
+	for m in [MUZZLE_R, MUZZLE_L]:
+		var f := MeshInstance3D.new()
+		f.mesh = flash_mesh
+		f.position = m
+		f.visible = false
+		var l := OmniLight3D.new()
+		l.light_color = Color(1.0, 0.78, 0.42)
+		l.light_energy = 2.5
+		l.omni_range = 7.0
+		f.add_child(l)
+		gun_node.add_child(f)
+		gun_flash.append(f)
+	set_gun_pose(gun_yaw, gun_pitch)
+
+# Физическая камера стрелка: основание (своя ось рысканья) и головка (рысканье + тангаж),
+# обе вращаются вокруг собственных центров, как настоящий прицел.
+func _build_optic(root: Node3D) -> void:
+	var bmesh = load(OPTIC_TURRET_MODEL) if ResourceLoader.exists(OPTIC_TURRET_MODEL) else null
+	var cmesh = load(OPTIC_GUN_MODEL) if ResourceLoader.exists(OPTIC_GUN_MODEL) else null
+	if bmesh == null or cmesh == null:
+		push_warning("Не нашёл optic_turret.obj/optic_gun.obj, прицел стрелка не вращается (cockpit.gd)")
+		return
+	optic_node = Node3D.new()
+	optic_node.position = OPTIC_TURRET_PIVOT
+	root.add_child(optic_node)
+	var bmi := MeshInstance3D.new()
+	bmi.mesh = bmesh
+	optic_node.add_child(bmi)
+	_fix(bmi)
+	optic_cam_node = Node3D.new()
+	optic_cam_node.position = OPTIC_GUN_PIVOT
+	root.add_child(optic_cam_node)
+	optic_pitch_node = Node3D.new()
+	optic_cam_node.add_child(optic_pitch_node)
+	var cmi := MeshInstance3D.new()
+	cmi.mesh = cmesh
+	optic_pitch_node.add_child(cmi)
+	_fix(cmi)
 	set_gun_pose(gun_yaw, gun_pitch)
 
 # yaw/pitch — те же величины, что в weapons.gd (yaw + влево, pitch + вверх)
@@ -76,6 +138,10 @@ func set_gun_pose(yaw: float, pitch: float) -> void:
 	if turret_node != null:
 		turret_node.rotation.y = yaw
 		gun_node.rotation.x = -pitch
+	if optic_node != null:
+		optic_node.rotation.y = yaw
+		optic_cam_node.rotation.y = yaw
+		optic_pitch_node.rotation.x = -pitch
 
 # Положение дула в осях корпуса вертолёта (как GUN_MOUNT в weapons.gd)
 func gun_muzzle_body(right: bool) -> Vector3:
@@ -85,14 +151,22 @@ func gun_muzzle_body(right: bool) -> Vector3:
 	m = Basis(Vector3.UP, gun_yaw) * m
 	return Basis(Vector3.UP, PI) * (TURRET_PIVOT + m) + Vector3(0.0, -GEAR - WHEEL_BOTTOM, 0.0)
 
-# Точка «камеры из пушки»: нейтральное смещение стрелка (GUN_MOUNT + off, оси корпуса)
-# живёт в осях пушки и вращается вместе с ней — при yaw=pitch=0 результат совпадает с исходным.
-func gun_cam_body(neutral: Vector3) -> Vector3:
-	var c: Vector3 = Basis(Vector3.UP, PI) * (neutral - Vector3(0.0, -GEAR - WHEEL_BOTTOM, 0.0)) - GUN_PIVOT
-	c = Basis(Vector3.RIGHT, -gun_pitch) * c
-	c += GUN_PIVOT - TURRET_PIVOT
-	c = Basis(Vector3.UP, gun_yaw) * c
-	return Basis(Vector3.UP, PI) * (TURRET_PIVOT + c) + Vector3(0.0, -GEAR - WHEEL_BOTTOM, 0.0)
+# Позиция физической камеры стрелка в осях корпуса: головка вращается на месте,
+# поэтому точка постоянна; тонкая подстройка — gunner_eye_off в main.gd (меню F1)
+func optic_cam_body() -> Vector3:
+	return Basis(Vector3.UP, PI) * OPTIC_GUN_PIVOT + Vector3(0.0, -GEAR - WHEEL_BOTTOM, 0.0)
+
+# Вспышка в дуле: узлы заранее висят на пушке в локальных осях, на выстрел только включаются
+func flash_muzzle(right: bool) -> void:
+	if gun_flash.is_empty():
+		return
+	var f: Node3D = gun_flash[0 if right else 1]
+	f.visible = true
+	get_tree().create_timer(FLASH_LIFE).timeout.connect(_hide_flash.bind(f))
+
+func _hide_flash(f: Node3D) -> void:
+	if is_instance_valid(f):
+		f.visible = false
 
 func _fix(n: Node) -> void:
 	if n is MeshInstance3D and n.mesh != null:
