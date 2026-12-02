@@ -31,8 +31,7 @@ var markers: Array = []
 var gun_mark := Vector2.ZERO
 var gun_mark_vis := false
 
-# Прицельный комплекс: лазер, баллистическая марка, захват, упреждение
-var laser_on := true
+# Прицельный комплекс: баллистические марки, захват, упреждение
 var rng_valid := false
 var rng_dist := -1.0
 var rng_id := -1
@@ -269,14 +268,6 @@ func _draw_reticle() -> void:
 	reticle_ui.draw_circle(Vector2(c.x - 15, c.y + ladder_start), 1.0, reticle_color)
 	reticle_ui.draw_circle(Vector2(c.x + 15, c.y + ladder_start), 1.0, reticle_color)
 
-	# 7. Баллистическая марка вычислителя С-8 (точка прицеливания с поправкой на падение)
-	if ball_vis:
-		var bc := Color(1.0, 0.85, 0.2, 0.9)
-		reticle_ui.draw_arc(ball_pos, 5.0, 0.0, TAU, 20, bc, 1.5)
-		reticle_ui.draw_line(ball_pos + Vector2(-11, 0), ball_pos + Vector2(-6, 0), bc, 1.5)
-		reticle_ui.draw_line(ball_pos + Vector2(6, 0), ball_pos + Vector2(11, 0), bc, 1.5)
-		reticle_ui.draw_line(ball_pos + Vector2(0, -6), ball_pos + Vector2(0, -11), bc, 1.5)
-
 func _process(_d: float) -> void:
 	adi.visible = show_panel
 	adi.pitch = pitch
@@ -313,18 +304,7 @@ func _draw() -> void:
 		draw_line(Vector2(x0 + 385, y0 + 65), Vector2(x0 + 413, y0 + 65), Color.WHITE, 2.0)
 		draw_string(font, Vector2(x0 + 372, y0 + 134), "шаг %d%%" % int(col * 100.0), HORIZONTAL_ALIGNMENT_CENTER, 54, 13, AMBER)
 	
-	draw_string(font, Vector2(12, 24), "F1 джойстик · мышь/хэт — голова · C центр · F4 HUD · R сброс · TAB стрелок/пилот · G пушка · L лазер · F5 цели заново", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.85, 0.82, 0.7))
-
-	# показания вычислителя под стеклом прицела (пилот)
-	if seat == 0 and reticle_visible:
-		var st := ""
-		if not laser_on:
-			st = "ЛАЗЕР ВЫКЛ (L)"
-		elif not rng_valid:
-			st = "Д ---"
-		else:
-			st = "Д %d м · %s · t %.1f с" % [int(rng_dist), ball_kind, tof]
-		draw_string(font, reticle_pos + Vector2(-80, glass_radius + 24), st, HORIZONTAL_ALIGNMENT_CENTER, 160, 13, Color(0.3, 1.0, 0.3, 0.9))
+	draw_string(font, Vector2(12, 24), "F1 джойстик · мышь/хэт — голова · C центр · F4 HUD · R сброс · TAB стрелок/пилот · G пушка · F5 цели заново", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.85, 0.82, 0.7))
 	if head_info != "":
 		draw_string(font, Vector2(12, 84), head_info, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("9fe0ff"))
 	if ctl.device() < 0:
@@ -387,17 +367,26 @@ func _draw() -> void:
 			draw_circle(lead_pos, 2.5, Color(1.0, 0.95, 0.2))
 			draw_string(font, lead_pos + Vector2(6.0, -4.0), "У", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.95, 0.2))
 		# телеметрия вычислителя
-		var tl := "ЛАЗЕР %s" % ["ВКЛ" if laser_on else "ВЫКЛ (L)"]
 		if rng_valid:
-			tl = "Д %d м · t %.1f с · %s" % [int(rng_dist), tof, tl]
-		draw_string(font, Vector2(0, 48), tl, HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, Color(0.3, 1.0, 0.3, 0.9))
-		draw_string(font, Vector2(0, vp_size.y - 24), "СТРЕЛОК · зум x%.1f · пушка: азимут %+.0f° возвышение %+.0f° · ЛКМ пушка · ПКМ/F ракеты · колесо зум · L лазер · TAB к пилоту" % [80.0 / fov, rad_to_deg(gun_yaw), rad_to_deg(gun_pitch)], HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, gc)
+			draw_string(font, Vector2(0, 48), "Д %d м · t %.1f с" % [int(rng_dist), tof], HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, Color(0.3, 1.0, 0.3, 0.9))
+		draw_string(font, Vector2(0, vp_size.y - 24), "СТРЕЛОК · зум x%.1f · пушка: азимут %+.0f° возвышение %+.0f° · ЛКМ пушка · ПКМ/F ракеты · колесо зум · TAB к пилоту" % [80.0 / fov, rad_to_deg(gun_yaw), rad_to_deg(gun_pitch)], HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, gc)
 		if gun_limited:
 			draw_string(font, Vector2(0, sc.y + 110.0), "ПРЕДЕЛ НАВОДКИ", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 18, Color("ffb000"))
-	elif gun_mark_vis:
-		var mc := Color(1.0, 0.8, 0.3, 0.8)
-		draw_arc(gun_mark, 8.0, 0.0, TAU, 20, mc, 1.5)
-		draw_circle(gun_mark, 1.5, mc)
+	elif seat == 0:
+		# CCIP С-8: точка падения ракет, пущенных прямо сейчас
+		if ball_vis:
+			var bc := Color(1.0, 0.85, 0.2, 0.9)
+			draw_arc(ball_pos, 6.0, 0.0, TAU, 20, bc, 1.5)
+			draw_circle(ball_pos, 1.5, bc)
+			draw_line(ball_pos + Vector2(-13, 0), ball_pos + Vector2(-8, 0), bc, 1.5)
+			draw_line(ball_pos + Vector2(8, 0), ball_pos + Vector2(13, 0), bc, 1.5)
+			draw_string(font, ball_pos + Vector2(15, -8), "С-8 · t %.1f с" % tof, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, bc)
+		# CCIP пушки: куда упадут снаряды
+		if gun_mark_vis:
+			var mc := Color(1.0, 0.8, 0.3, 0.8)
+			draw_arc(gun_mark, 5.0, 0.0, TAU, 20, mc, 1.5)
+			draw_circle(gun_mark, 1.5, mc)
+			draw_string(font, gun_mark + Vector2(9, -6), "ПУШКА", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, mc)
 
 	# --- БЛОК АВАРИИ ---
 	if crash_msg != "":
