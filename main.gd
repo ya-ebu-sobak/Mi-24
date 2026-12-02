@@ -74,10 +74,12 @@ var pilot_fov := FOV_PILOT
 var seat_fov := FOV_PILOT   # fov стрелка, пока он сидит в кабине (колесо мыши)
 var rmb_zoom := false     # ПКМ у пилота — переключатель зума
 var gun_cam_on := false   # ПКМ у стрелка — переключатель камеры из пушки
+const CULL_ALL := 0xFFFFF                    # все слои
+const CULL_NO_GUN_FX := 0xFFFFF & ~(1 << 1)  # без слоя 2: вспышка/искры своей пушки не рендерятся
 # Сдвиги камер (в осях корпуса) — меняются в меню F1, сохраняются в user://settings.cfg
-const CFG_VER := 5   # версия настроек: не совпала — сброс к дефолту
+const CFG_VER := 6   # версия настроек: не совпала — сброс к дефолту
 var gunner_seat_off := Vector3(0, -0.51, -0.70)   # кресло стрелка (дефолт по замерам игрока)
-var gunner_eye_off := Vector3(-0.053, -0.109, -0.33) # тонкая подстройка от физической камеры прицела (дефолт = старая калибровка игрока)
+var gunner_eye_off := Vector3(-0.053, -0.149, -0.054) # тонкая подстройка от «глаза» прицела (линзы); дефолт = прежняя калибровка игрока
 var pilot_eye_off := Vector3(0, 0.07, 0.05)       # камера пилота (дефолт по замерам игрока)
 var targets
 var heli
@@ -431,6 +433,8 @@ func _process(d: float) -> void:
 	hud.gun_cam = gun_cam
 	var tfov: float = gun_fov if gun_cam else (seat_fov if gunner else (ZOOM_FOV if seat == Seat.PILOT and rmb_zoom else pilot_fov))
 	cam.fov = lerpf(cam.fov, tfov, 1.0 - exp(-d * 10.0))
+	# у камеры пушки свой состав сцены: эффекты выстрела (слой 2) в неё не попадают
+	cam.cull_mask = CULL_NO_GUN_FX if gun_cam else CULL_ALL
 	var rot: Quaternion = heli.rot
 	var pos: Vector3 = heli.pos
 	# смещение к борту и подача вперёд — только у краёв обзора, при обычном повороте головы их нет
@@ -450,8 +454,8 @@ func _process(d: float) -> void:
 	var lean_v := Vector3(-signf(head.x) * ax_stop / HEAD_YAW * HEAD_SIDE * edge_stop, 0.0, -edge_stop * HEAD_LEAN)
 	var eye: Vector3
 	if gun_cam:
-		# обзор стрелка — от физической камеры-прицела справа: она вращается вместе с турелью/пушкой,
-		# точка постоянна (головка крутится на месте), тонкая подстройка — gunner_eye_off (меню F1)
+		# обзор стрелка — от «глаза» физической камеры-прицела справа: как глаз в голове,
+		# он крутится вместе с головкой и физически перемещается; подстройка — gunner_eye_off (F1)
 		var cam_off: Vector3 = weapons.GUN_MOUNT
 		if cockpit:
 			cam_off = cockpit.optic_cam_body() + gunner_eye_off
