@@ -186,7 +186,8 @@ func _merge(a: Dictionary) -> Dictionary:
 		return a
 	return {
 		"pilot": a["pilot"],
-		"pilot_active": true,
+		# локальный пилот сам решает, активен ли он (например, меню открыто — гасим)
+		"pilot_active": a["pilot_active"],
 		"rocket": a["rocket"] or remote_actions.get("rocket", false),
 		"cannon": a["cannon"] or remote_actions.get("cannon", false),
 		# чей выстрел: кто нажал гашетку в этот тик (при одновременном — приоритет у локального пилота)
