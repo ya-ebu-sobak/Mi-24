@@ -1,0 +1,52 @@
+extends Node
+# Авторитетная симуляция: полёт, оружие, цели. Ничего не знает про камеру,
+# HUD, звук и устройства ввода — шаг задаётся словарём действий из roles.gd
+# через net.local_actions(). В мультиплеере этот файл крутится только на хосте;
+# клиенты получают состояние через снапшоты (см. net.gd).
+
+const Heli = preload("res://heli.gd")
+const Weapons = preload("res://weapons.gd")
+const Targets = preload("res://targets.gd")
+const Roles = preload("res://roles.gd")
+
+# Команда «управления нет» (шаг/тяга держатся на месте) — для случая, когда
+# пилотскую роль выполняет другой игрок.
+const NEUTRAL_CMD := {"pit": 0.0, "rol": 0.0, "yaw": 0.0, "col_abs": -1.0, "dcol": 0.0, "snappy": false}
+
+var heli
+var weapons
+var targets
+
+func _init() -> void:
+	heli = Heli.new()
+	weapons = Weapons.new()
+	weapons.heli = heli
+	add_child(weapons)
+	heli.reset_done.connect(weapons.reload)
+	targets = Targets.new()
+	add_child(targets)
+	weapons.targets = targets
+	targets.destroyed.connect(_on_target_destroyed)
+
+func spawn(world_seed: int) -> void:
+	targets.spawn(world_seed)
+
+func _on_target_destroyed(id: int, _killer: int) -> void:
+	weapons._explode(targets.get_pos(id))
+
+func step(dt: float, a: Dictionary) -> void:
+	var aim: Vector2 = a["aim"]
+	if aim != Vector2.ZERO:
+		weapons.aim_gun(aim.x, aim.y)
+	weapons.step(dt, a["rocket"], a["cannon"])
+	if heli.is_crashed:
+		if a["reset_pad"]:
+			heli.reset()
+		return
+	heli.step(dt, a["pilot"] if a["pilot_active"] else NEUTRAL_CMD)
+
+func reset() -> void:
+	heli.reset()
+
+func respawn() -> void:
+	targets.respawn()
