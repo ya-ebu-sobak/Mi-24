@@ -35,7 +35,6 @@ const GUN_PITCH_UP := 0.384     # ~22° вверх при |yaw| <= 64°
 const GUN_PITCH_AT_YAW_LIM := -0.1222  # ~−7° при |yaw| = 92°
 const GUN_REARM_RATE := 40.0
 const TRACER_EVERY := 3
-const FLASH_LIFE := 0.07        # жизнь вспышки в дуле, с
 
 # Событийный интерфейс для коопа: локальный выстрел -> сигнал -> у остальных spawn_*(..., false)
 signal rocket_launched(pos: Vector3, vel: Vector3)
@@ -76,13 +75,14 @@ var gun_barrel := 0             # чередование стволов (0 — �
 # Поставщик дула (main отдаёт cockpit.gun_muzzle_body): Callable(right: bool) -> Vector3 в осях корпуса.
 # Если не задан (мешы турели не найдены), пули летят из GUN_MOUNT, как раньше.
 var muzzle_of: Callable = Callable()
+# Триггер вспышки (main отдаёт cockpit.flash_muzzle): вспышка висит на пушке в её локальных осях,
+# поэтому не отстаёт при движении; без кабины вспышки нет.
+var flash_of: Callable = Callable()
 var bullets: Array = []
 var tracer_n := 0
 var tracer_mesh: BoxMesh
 var tracer_mat: StandardMaterial3D
-var flash_mesh: SphereMesh
-var flash_mat: StandardMaterial3D
-var gun_flash: Array = []      # по узлу на дуло (правое/левое), включаются на выстрел
+var gun_smoke: Array = []      # по узлу на ствол: мировая прозрачная дымка, остающаяся позади вспышки
 
 var rocket_mesh: CylinderMesh
 var rocket_mat: StandardMaterial3D
@@ -129,27 +129,25 @@ func _ready() -> void:
 	tracer_mat.albedo_color = Color(1.0, 0.85, 0.35)
 	tracer_mesh.material = tracer_mat
 
-	flash_mesh = SphereMesh.new()
-	flash_mesh.radius = 0.09
-	flash_mesh.height = 0.18
-	flash_mesh.radial_segments = 8
-	flash_mesh.rings = 4
-	flash_mat = StandardMaterial3D.new()
-	flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	flash_mat.albedo_color = Color(1.0, 0.82, 0.45, 0.95)
-	flash_mesh.material = flash_mat
+	# дымка в дулах: мировые координаты — после выстрела остаётся позади, обзору не мешает
 	for i in 2:
-		var f := MeshInstance3D.new()
-		f.mesh = flash_mesh
-		f.visible = false
-		var l := OmniLight3D.new()
-		l.light_color = Color(1.0, 0.78, 0.42)
-		l.light_energy = 2.5
-		l.omni_range = 7.0
-		f.add_child(l)
-		add_child(f)
-		gun_flash.append(f)
+		var s := CPUParticles3D.new()
+		s.one_shot = true
+		s.emitting = false
+		s.amount = 6
+		s.lifetime = 0.8
+		s.local_coords = false
+		s.direction = Vector3.ZERO
+		s.spread = 180.0
+		s.initial_velocity_min = 0.3
+		s.initial_velocity_max = 1.2
+		s.gravity = Vector3(0, 0.8, 0)
+		s.scale_amount_min = 0.12
+		s.scale_amount_max = 0.3
+		s.color = Color(0.75, 0.75, 0.75, 0.28)
+		s.mesh = puff_mesh
+		add_child(s)
+		gun_smoke.append(s)
 
 # ---------------------------------------------------------------- API
 
@@ -415,25 +413,21 @@ func _fire_gun() -> void:
 	var right := gun_barrel == 0
 	var muzzle: Vector3 = heli.pos + rot * _muzzle_body(right)
 	gun_barrel = 1 - gun_barrel
-	_muzzle_flash(right, muzzle)
+	if flash_of.is_valid():
+		flash_of.call(right)
+	_muzzle_smoke(right, muzzle)
 	var v: Vector3 = heli.vel + dir * GUN_SPEED
 	spawn_bullet(muzzle, v, true)
 	cannon_fired.emit(muzzle, v)
 
-# Вспышка в дуле: узлы создаются заранее (по одному на ствол), на выстрел включаются и гаснут
-func _muzzle_flash(right: bool, p: Vector3) -> void:
-	if gun_flash.is_empty():
+# Прозрачная дымка на месте дула: партиклы в мировых осях остаются позади летящего вертолёта
+func _muzzle_smoke(right: bool, p: Vector3) -> void:
+	if gun_smoke.is_empty():
 		return
-	var f: MeshInstance3D = gun_flash[0 if right else 1]
-	f.global_position = p
-	f.scale = Vector3.ONE
-	flash_mat.albedo_color.a = 0.95
-	f.visible = true
-	get_tree().create_timer(FLASH_LIFE).timeout.connect(_hide_flash.bind(f))
-
-func _hide_flash(f: Node3D) -> void:
-	if is_instance_valid(f):
-		f.visible = false
+	var s: CPUParticles3D = gun_smoke[0 if right else 1]
+	s.global_position = p
+	s.restart()
+	s.emitting = true
 
 func spawn_bullet(p: Vector3, v: Vector3, local: bool = true) -> void:
 	var b := Bullet.new()
