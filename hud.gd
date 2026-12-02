@@ -27,6 +27,7 @@ var gun_limited := false
 var fov := 80.0
 var tgt_alive := 0
 var tgt_total := 0
+var kills := [0, 0]             # сбито по ролям: [пилот, стрелок]
 var markers: Array = []
 var gun_mark := Vector2.ZERO
 var gun_mark_vis := false
@@ -47,7 +48,7 @@ var lock_pos := Vector2.ZERO
 # Переменные для прицела
 var glass_poly := PackedVector2Array()   # экранный контур стекла (проецируется из модели)
 var reticle_visible := false
-var game                          # main.gd — для настроек камеры
+var game                          # view.gd — для коопа и статуса сети
 var gun_cam := false               # стрелок сейчас в камере из пушки (зажата ПКМ)
 
 var adi
@@ -215,83 +216,10 @@ func build_menu() -> void:
 		net_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		net_status.custom_minimum_size.x = 460
 		v.add_child(net_status)
-	if game != null:
-		v.add_child(HSeparator.new())
-		v.add_child(lbl("Камера и прицел", 18))
-		var seat_names: Array[String] = ["Стрелок: сиденье вбок (м)", "Стрелок: сиденье вверх/вниз (м)", "Стрелок: сиденье вперёд (м)"]
-		for i in 3:
-			var sv: float = -game.gunner_seat_off.z if i == 2 else game.gunner_seat_off[i]
-			add_slider(v, seat_names[i], -2.0, 2.0, 0.01, sv, _on_seat_off.bind(i), "%.2f м")
-		var gun_names: Array[String] = ["Стрелок: камера вбок (м)", "Стрелок: камера вверх/вниз (м)", "Стрелок: камера вперёд (м)"]
-		for i in 3:
-			var gv: float = -game.gunner_eye_off.z if i == 2 else game.gunner_eye_off[i]
-			add_slider(v, gun_names[i], -2.0, 2.0, 0.01, gv, _on_gun_off.bind(i), "%.2f м")
-		var pilot_names: Array[String] = ["Пилот: камера вбок (м)", "Пилот: камера вверх/вниз (м)", "Пилот: камера вперёд (м)"]
-		for i in 3:
-			var pv: float = -game.pilot_eye_off.z if i == 2 else game.pilot_eye_off[i]
-			add_slider(v, pilot_names[i], -2.0, 2.0, 0.01, pv, _on_pilot_off.bind(i), "%.2f м")
 	var cb := Button.new()
 	cb.text = "Закрыть (F1)"
 	cb.pressed.connect(toggle_menu)
 	v.add_child(cb)
-
-func add_slider(v: VBoxContainer, title: String, lo: float, hi: float, step: float, val: float, cb: Callable, fmt: String) -> HSlider:
-	var h := HBoxContainer.new()
-	var l := lbl(title, 14)
-	l.custom_minimum_size.x = 250
-	h.add_child(l)
-	var s := HSlider.new()
-	s.min_value = lo
-	s.max_value = hi
-	s.step = step
-	s.custom_minimum_size.x = 200
-	s.value = val
-	s.value_changed.connect(_on_slider_ui.bind(s, fmt, cb))
-	h.add_child(s)
-	var vl := lbl(fmt % val, 14)
-	vl.custom_minimum_size.x = 72
-	h.add_child(vl)
-	v.add_child(h)
-	return s
-
-func _on_slider_ui(x: float, s: HSlider, fmt: String, cb: Callable) -> void:
-	var vl: Label = s.get_parent().get_child(2)
-	vl.text = fmt % x
-	cb.call(x)
-
-# порядок аргументов: сначала значение слайдера, потом ось (bind добавляет ось в конец)
-func _on_gun_off(val: float, axis: int) -> void:
-	if game == null:
-		return
-	if axis == 2:
-		game.gunner_eye_off.z = -val
-	elif axis == 0:
-		game.gunner_eye_off.x = val
-	else:
-		game.gunner_eye_off.y = val
-	game.save_settings()
-
-func _on_pilot_off(val: float, axis: int) -> void:
-	if game == null:
-		return
-	if axis == 2:
-		game.pilot_eye_off.z = -val
-	elif axis == 0:
-		game.pilot_eye_off.x = val
-	else:
-		game.pilot_eye_off.y = val
-	game.save_settings()
-
-func _on_seat_off(val: float, axis: int) -> void:
-	if game == null:
-		return
-	if axis == 2:
-		game.gunner_seat_off.z = -val
-	elif axis == 0:
-		game.gunner_seat_off.x = val
-	else:
-		game.gunner_seat_off.y = val
-	game.save_settings()
 
 func _on_inv(on: bool, a: String) -> void:
 	ctl.map[a].inv = on
@@ -456,6 +384,10 @@ func _draw() -> void:
 		var gcol := AMBER if gun_ammo > 0 else Color("ff7a5c")
 		draw_string(font, Vector2(12, vp_size.y - 48), "ПУШКА: %d / %d" % [gun_ammo, gun_cap], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, gcol)
 	draw_string(font, Vector2(vp_size.x - 220, 24), "Цели: %d / %d" % [tgt_alive, tgt_total], HORIZONTAL_ALIGNMENT_RIGHT, 208, 18, Color("ff9a6a"))
+	if game != null and game.net != null and not game.net.is_solo():
+		draw_string(font, Vector2(vp_size.x - 220, 44), "Сбито: пилот %d · стрелок %d" % [kills[0], kills[1]], HORIZONTAL_ALIGNMENT_RIGHT, 208, 14, Color("ffd08a"))
+	else:
+		draw_string(font, Vector2(vp_size.x - 220, 44), "Сбито: %d" % (int(kills[0]) + int(kills[1])), HORIZONTAL_ALIGNMENT_RIGHT, 208, 14, Color("ffd08a"))
 
 	# рамки целей
 	for m in markers:

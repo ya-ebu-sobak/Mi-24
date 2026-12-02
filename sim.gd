@@ -1,7 +1,7 @@
 extends Node
 # Авторитетная симуляция: полёт, оружие, цели. Ничего не знает про камеру,
 # HUD, звук и устройства ввода — шаг задаётся словарём действий из roles.gd
-# через net.local_actions(). В мультиплеере этот файл крутится только на хосте;
+# через net.step(). В мультиплеере этот файл крутится только на хосте;
 # клиенты получают состояние через снапшоты (см. net.gd).
 
 const Heli = preload("res://heli.gd")
@@ -16,6 +16,7 @@ const NEUTRAL_CMD := {"pit": 0.0, "rol": 0.0, "yaw": 0.0, "col_abs": -1.0, "dcol
 var heli
 var weapons
 var targets
+var kills := [0, 0]             # счёт сбитого по ролям: [пилот, стрелок]
 
 func _init() -> void:
 	heli = Heli.new()
@@ -31,14 +32,18 @@ func _init() -> void:
 func spawn(world_seed: int) -> void:
 	targets.spawn(world_seed)
 
-func _on_target_destroyed(id: int, _killer: int) -> void:
+func _on_target_destroyed(id: int, killer: int) -> void:
 	weapons._explode(targets.get_pos(id))
+	if killer >= 0 and killer < kills.size():
+		kills[killer] += 1
 
 func step(dt: float, a: Dictionary) -> void:
 	var aim: Vector2 = a["aim"]
 	if aim != Vector2.ZERO:
 		weapons.aim_gun(aim.x, aim.y)
-	weapons.step(dt, a["rocket"], a["cannon"])
+	# кто нажал гашетку: на хосте merge подставляет rocket_by/cannon_by, иначе — текущее место
+	var seat: int = a.get("seat", 0)
+	weapons.step(dt, a["rocket"], a["cannon"], a.get("rocket_by", seat), a.get("cannon_by", seat))
 	if heli.is_crashed:
 		if a["reset_pad"]:
 			heli.reset()
@@ -50,3 +55,4 @@ func reset() -> void:
 
 func respawn() -> void:
 	targets.respawn()
+	kills = [0, 0]

@@ -304,6 +304,7 @@ func update(d: float) -> void:
 	hud.fov = cam.fov
 	hud.tgt_alive = targets.alive_count()
 	hud.tgt_total = targets.total()
+	hud.kills = sim.kills
 	hud.markers = build_markers()
 	fill_audio()
 	update_reticle(pos, rot)

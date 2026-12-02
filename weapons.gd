@@ -45,6 +45,7 @@ class Bullet:
 	var vel: Vector3
 	var age := 0.0
 	var local := true
+	var shooter := 0              # место стрелка (Roles.Seat) — кто засчитывается при попадании
 	var node: MeshInstance3D
 
 class Rocket:
@@ -55,6 +56,7 @@ class Rocket:
 	var flame: MeshInstance3D
 	var trail: CPUParticles3D
 	var local := true
+	var shooter := 0
 
 var heli
 var pods := [POD_CAPACITY, POD_CAPACITY]
@@ -65,7 +67,6 @@ var locked := false             # после сброса не стреляем,
 var rearm_acc := 0.0
 var rng := RandomNumberGenerator.new()
 var targets                     # targets.gd, выставляет main
-var shooter_id := 0             # кто стреляет (для коопа)
 var gun_yaw := 0.0              # положение пушки в осях корпуса: + влево
 var gun_pitch := 0.0            # + вверх
 var gun_ammo := GUN_AMMO
@@ -187,15 +188,15 @@ func reload() -> void:
 	locked = true
 	cooldown = 0.0
 
-func step(dt: float, trigger: bool, gun_trigger: bool = false) -> void:
+func step(dt: float, trigger: bool, gun_trigger: bool = false, rocket_shooter: int = 0, gun_shooter: int = 0) -> void:
 	cooldown = maxf(0.0, cooldown - dt)
 	if not trigger:
 		locked = false
 	if trigger and not locked and cooldown <= 0.0 and not heli.is_crashed:
-		_launch()
+		_launch(rocket_shooter)
 	gun_cd = maxf(0.0, gun_cd - dt)
 	if gun_trigger and gun_cd <= 0.0 and not heli.is_crashed:
-		_fire_gun()
+		_fire_gun(gun_shooter)
 	step_visuals(dt)
 	_rearm(dt)
 	_rearm_gun(dt)
@@ -207,7 +208,7 @@ func step_visuals(dt: float) -> void:
 
 # ---------------------------------------------------------------- пуск
 
-func _launch() -> void:
+func _launch(shooter: int = 0) -> void:
 	var p: int = next_pod
 	if pods[p] <= 0:
 		p = 1 - p
@@ -226,13 +227,14 @@ func _launch() -> void:
 
 	var rp: Vector3 = heli.pos + rot * PYLONS[p]
 	var rv: Vector3 = heli.vel + dir * MUZZLE_SPEED
-	spawn_rocket(rp, rv, true)
+	spawn_rocket(rp, rv, true, shooter)
 	rocket_launched.emit(rp, rv)
 
 # Создаёт ракету. local = false для ракет, пришедших по сети (урон они не наносят).
-func spawn_rocket(rpos: Vector3, rvel: Vector3, local: bool = true) -> void:
+func spawn_rocket(rpos: Vector3, rvel: Vector3, local: bool = true, shooter: int = 0) -> void:
 	var r := Rocket.new()
 	r.local = local
+	r.shooter = shooter
 	r.pos = rpos
 	r.vel = rvel
 	r.node = Node3D.new()
@@ -299,7 +301,7 @@ func _update_rockets(dt: float) -> void:
 		if hit != null:
 			_explode(hit)
 			if r.local and targets != null:
-				targets.splash(hit, ROCKET_SPLASH, ROCKET_DMG, shooter_id)
+				targets.splash(hit, ROCKET_SPLASH, ROCKET_DMG, r.shooter)
 			_kill(i)
 			continue
 		if r.age > LIFETIME or absf(r.pos.x) > 4500.0 or absf(r.pos.z) > 4500.0:
@@ -434,7 +436,7 @@ func aim_gun(dyaw: float, dpitch: float) -> void:
 	# упёрлась пушка — упёрлась и камера: вверх не пройти дальше скоса при текущем азимуте
 	gun_pitch = clampf(p2, GUN_PITCH_MIN, gun_pitch_max())
 
-func _fire_gun() -> void:
+func _fire_gun(shooter: int = 0) -> void:
 	if gun_ammo <= 0:
 		gun_cd = 0.3
 		return
@@ -452,7 +454,7 @@ func _fire_gun() -> void:
 		flash_of.call(right)
 	_muzzle_smoke(right, muzzle)
 	var v: Vector3 = heli.vel + dir * GUN_SPEED
-	spawn_bullet(muzzle, v, true)
+	spawn_bullet(muzzle, v, true, shooter)
 	cannon_fired.emit(muzzle, v)
 
 # Прозрачная дымка на месте дула: партиклы в мировых осях остаются позади летящего вертолёта
@@ -464,11 +466,12 @@ func _muzzle_smoke(right: bool, p: Vector3) -> void:
 	s.restart()
 	s.emitting = true
 
-func spawn_bullet(p: Vector3, v: Vector3, local: bool = true) -> void:
+func spawn_bullet(p: Vector3, v: Vector3, local: bool = true, shooter: int = 0) -> void:
 	var b := Bullet.new()
 	b.pos = p
 	b.vel = v
 	b.local = local
+	b.shooter = shooter
 	tracer_n += 1
 	if tracer_n % TRACER_EVERY == 0:
 		b.node = MeshInstance3D.new()
@@ -494,7 +497,7 @@ func _update_bullets(dt: float) -> void:
 			var th: Dictionary = targets.hit_segment(prev, b.pos)
 			if not th.is_empty():
 				if b.local:
-					targets.hit(th["id"], GUN_DMG, shooter_id)
+					targets.hit(th["id"], GUN_DMG, b.shooter)
 				_spark(th["pos"])
 				dead = true
 		if not dead:
