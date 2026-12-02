@@ -23,13 +23,14 @@ const OPTIC_TURRET_PIVOT := Vector3(-0.5431, -1.7173, 4.6452)  # основан�
 const OPTIC_GUN_PIVOT := Vector3(-0.5431, -1.8011, 4.7403)     # головка камеры: своя ось рысканья + тангаж
 const OPTIC_EYE := Vector3(0.0, 0.04, 0.276)   # «глаз» — центр линзы головки в локальных осях optic_gun.obj
 const FLASH_LIFE := 0.07       # жизнь вспышки в дуле, с
-const FLASH_LAYER := 2         # слой вспышки: камера пушки его не рендерит, снаружи эффекты видны
 
 var turret_node: Node3D
 var gun_node: Node3D
 var optic_node: Node3D         # основание прицела: вращается по рысканью на месте
 var optic_cam_node: Node3D     # головка камеры: рысканье
 var optic_pitch_node: Node3D   # головка камеры: тангаж
+var optic_base_mesh: MeshInstance3D
+var optic_head_mesh: MeshInstance3D
 var gun_yaw := 0.0
 var gun_pitch := 0.0
 var flash_mesh: SphereMesh
@@ -98,11 +99,17 @@ func _build_gun(root: Node3D) -> void:
 		f.mesh = flash_mesh
 		f.position = m
 		f.visible = false
-		f.layers = FLASH_LAYER          # вспышка не видна камере пушки: свет и сфера не должны слепить стрелка
 		var l := OmniLight3D.new()
 		l.light_color = Color(1.0, 0.78, 0.42)
 		l.light_energy = 2.5
-		l.omni_range = 1.3              # светит только по стволу/подбородку у дула: до кабины стрелка (~1.4 м) не достаёт
+		l.omni_range = 1.3              # подсвет ствола у дула: до кабины стрелка (~1.4 м) не достаёт
+		var sl := SpotLight3D.new()
+		sl.light_color = l.light_color
+		sl.light_energy = 2.5
+		sl.spot_range = 7.0
+		sl.spot_angle = 60.0
+		sl.rotation.y = PI              # вперёд по стволу: подсвечивает нос/подбородок спереди, кабина стрелка позади конуса
+		f.add_child(sl)
 		f.add_child(l)
 		gun_node.add_child(f)
 		gun_flash.append(f)
@@ -123,6 +130,7 @@ func _build_optic(root: Node3D) -> void:
 	bmi.mesh = bmesh
 	optic_node.add_child(bmi)
 	_fix(bmi)
+	optic_base_mesh = bmi
 	optic_cam_node = Node3D.new()
 	optic_cam_node.position = OPTIC_GUN_PIVOT
 	root.add_child(optic_cam_node)
@@ -132,6 +140,7 @@ func _build_optic(root: Node3D) -> void:
 	cmi.mesh = cmesh
 	optic_pitch_node.add_child(cmi)
 	_fix(cmi)
+	optic_head_mesh = cmi
 	set_gun_pose(gun_yaw, gun_pitch)
 
 # yaw/pitch — те же величины, что в weapons.gd (yaw + влево, pitch + вверх)
@@ -145,6 +154,13 @@ func set_gun_pose(yaw: float, pitch: float) -> void:
 		optic_node.rotation.y = yaw
 		optic_cam_node.rotation.y = yaw
 		optic_pitch_node.rotation.x = -pitch
+
+# В режиме камеры стрелка саму модель прицела прячем — иначе головка попадает в кадр
+func set_optic_visible(v: bool) -> void:
+	if optic_base_mesh != null:
+		optic_base_mesh.visible = v
+	if optic_head_mesh != null:
+		optic_head_mesh.visible = v
 
 # Положение дула в осях корпуса вертолёта (как GUN_MOUNT в weapons.gd)
 func gun_muzzle_body(right: bool) -> Vector3:

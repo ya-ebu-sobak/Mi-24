@@ -435,6 +435,8 @@ func _process(d: float) -> void:
 	cam.fov = lerpf(cam.fov, tfov, 1.0 - exp(-d * 10.0))
 	# у камеры пушки свой состав сцены: эффекты выстрела (слой 2) в неё не попадают
 	cam.cull_mask = CULL_NO_GUN_FX if gun_cam else CULL_ALL
+	if cockpit:
+		cockpit.set_optic_visible(not gun_cam)
 	var rot: Quaternion = heli.rot
 	var pos: Vector3 = heli.pos
 	# смещение к борту и подача вперёд — только у краёв обзора, при обычном повороте головы их нет
