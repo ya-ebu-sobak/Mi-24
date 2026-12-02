@@ -273,6 +273,8 @@ func build_cockpit() -> void:
 		push_warning("Кабина не загрузилась: проверь путь к Mi-35M.obj в cockpit.gd")
 		cockpit.queue_free()
 		cockpit = null
+	else:
+		weapons.muzzle_of = cockpit.gun_muzzle_body
 
 # ---------------------------------------------------------------- ввод
 
@@ -393,6 +395,8 @@ func rocket_pressed() -> bool:
 func _physics_process(dt: float) -> void:
 	if hud.menu_open:
 		return
+	if cockpit:
+		cockpit.set_gun_pose(weapons.gun_yaw, weapons.gun_pitch)   # до step: пуля летит из дула текущей наводки
 	weapons.step(dt, rocket_pressed(), cannon_pressed())
 	if heli.is_crashed:
 		if ctl.pad_button(0):
