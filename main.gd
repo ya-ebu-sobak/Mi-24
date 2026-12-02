@@ -12,6 +12,7 @@ const Targets = preload("res://targets.gd")
 const Ballistics = preload("res://ballistics.gd")
 
 const EYE := Vector3(-0.028, 0.45, -3.5)   # глаз лётчика в осях корпуса (кресло пилота в Ми-35М)
+const GUNNER_SEAT := Vector3(0, 0.32, -4.05)   # кресло стрелка в носовой остеклённой кабине
 const SIGHT_POS := Vector3(0, 0.45, -10)   # координаты стекла прицела в осях корпуса
 const WORLD_SEED := 12345                  # общий seed: у всех клиентов мир одинаковый
 
@@ -19,6 +20,7 @@ const WORLD_SEED := 12345                  # общий seed: у всех кли
 const SHAKE := 0.1
 const SHAKE_HZ := 12.0
 
+const CFG_PATH := "user://settings.cfg"   # настройки камер/прицела из меню F1
 const NECK := Vector3(0, -0.10, 0.12)   # шея относительно глаз: голова поворачивается вокруг неё
 const HEAD_YAW := 1.5                   # макс. поворот вбок, рад (~86°)
 const HEAD_UP := 0.75
@@ -29,12 +31,18 @@ const GUN_SENS := 0.0016        # рад/пиксель при FOV пилота;
 const FOV_PILOT := 80.0
 const FOV_MIN := 8.0
 const FOV_MAX := 60.0
+const ZOOM_FOV := 30.0        # ПКМ у пилота: удержание — приближение
+const GUN_FOV0 := 35.0        # стартовый FOV камеры стрелка
 # Одиночная игра: пока ты стрелок, вертолётом управляют клавиши/джойстик.
 # В коопе: SOLO = false, и пилотское управление применяется только при seat == PILOT.
 const SOLO := true
 
 var seat: int = Seat.PILOT
-var gun_fov := 35.0
+var gun_fov := GUN_FOV0
+var pilot_fov := FOV_PILOT
+# Сдвиги камер (в осях корпуса) — меняются в меню F1, сохраняются в user://settings.cfg
+var gunner_eye_off := Vector3(0, 0, -0.6)   # сдвиг камеры из пушки (ПКМ у стрелка)
+var pilot_eye_off := Vector3.ZERO
 var targets
 var heli
 var ctl
@@ -59,6 +67,7 @@ func _ready() -> void:
 	rng.seed = WORLD_SEED
 	heli = Heli.new()
 	ctl = Ctl.new()
+	load_settings()   # сдвиги камер — до построения меню
 	build_world()
 	weapons = Weapons.new()
 	weapons.heli = heli
@@ -81,7 +90,9 @@ func _ready() -> void:
 	add_child(layer)
 	hud = Hud.new()
 	hud.ctl = ctl
+	hud.game = self
 	layer.add_child(hud)
+	load_settings()   # повторно — настройки прицела уходят в hud
 	# HUD подписывается на события вертолёта, а не наоборот
 	heli.crashed.connect(func(m: String): hud.crash_msg = m)
 	heli.reset_done.connect(func(): hud.crash_msg = "")
@@ -231,7 +242,8 @@ func build_cockpit() -> void:
 
 func _input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not hud.menu_open:
-		if seat == Seat.GUNNER:
+		# у стрелка мышью водит пушку только при зажатой ПКМ (камера из пушки), иначе — обычный обзор головы
+		if seat == Seat.GUNNER and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
 			var s: float = GUN_SENS * (cam.fov / FOV_PILOT)
 			weapons.aim_gun(-e.relative.x * s, -e.relative.y * s)
 		else:
@@ -240,9 +252,12 @@ func _input(e: InputEvent) -> void:
 			head.y = clampf(head.y - e.relative.y * 0.0022, -HEAD_DOWN, HEAD_UP)
 	elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_MIDDLE:
 		head = Vector2.ZERO
-	elif e is InputEventMouseButton and e.pressed and seat == Seat.GUNNER and (e.button_index == MOUSE_BUTTON_WHEEL_UP or e.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+	elif e is InputEventMouseButton and e.pressed and (e.button_index == MOUSE_BUTTON_WHEEL_UP or e.button_index == MOUSE_BUTTON_WHEEL_DOWN):
 		var f := 0.85 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 0.85
-		gun_fov = clampf(gun_fov * f, FOV_MIN, FOV_MAX)
+		if seat == Seat.GUNNER:
+			gun_fov = clampf(gun_fov * f, FOV_MIN, FOV_MAX)
+		else:
+			pilot_fov = clampf(pilot_fov * f, FOV_MIN, FOV_PILOT)
 	elif e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_TAB and not hud.menu_open:
 		toggle_seat()
 		get_viewport().set_input_as_handled()
@@ -256,6 +271,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if hud.menu_open else Input.MOUSE_MODE_CAPTURED
 		elif e.keycode == KEY_C:
 			head = Vector2.ZERO
+			pilot_fov = FOV_PILOT
+			gun_fov = GUN_FOV0
 		elif e.keycode == KEY_X:
 			head_min = head
 			head_max = head
@@ -285,6 +302,31 @@ func fire_pressed() -> bool:
 func toggle_seat() -> void:
 	seat = Seat.GUNNER if seat == Seat.PILOT else Seat.PILOT
 
+func save_settings() -> void:
+	var c := ConfigFile.new()
+	c.set_value("camera", "gunner_off", gunner_eye_off)
+	c.set_value("camera", "pilot_off", pilot_eye_off)
+	c.set_value("sight", "glass_off", hud.glass_off)
+	c.set_value("sight", "glass_scale", hud.glass_r_scale)
+	c.set_value("sight", "reticle_style", hud.reticle_style)
+	c.save(CFG_PATH)
+
+func load_settings() -> void:
+	var c := ConfigFile.new()
+	if c.load(CFG_PATH) != OK:
+		return
+	var g: Vector3 = c.get_value("camera", "gunner_off", gunner_eye_off)
+	gunner_eye_off = g
+	var p: Vector3 = c.get_value("camera", "pilot_off", pilot_eye_off)
+	pilot_eye_off = p
+	if hud != null:
+		var go: Vector2 = c.get_value("sight", "glass_off", hud.glass_off)
+		hud.glass_off = go
+		var gs: float = c.get_value("sight", "glass_scale", hud.glass_r_scale)
+		hud.glass_r_scale = gs
+		var st: int = c.get_value("sight", "reticle_style", hud.reticle_style)
+		hud.reticle_style = st
+
 func _on_target_destroyed(id: int, _killer: int) -> void:
 	weapons._explode(targets.get_pos(id))
 
@@ -297,7 +339,7 @@ func cannon_pressed() -> bool:
 
 func rocket_pressed() -> bool:
 	if seat == Seat.GUNNER:
-		return Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or Input.is_key_pressed(KEY_F) or ctl.pad_button(1)
+		return Input.is_key_pressed(KEY_F) or ctl.pad_button(1)   # ПКМ занята камерой пушки
 	return fire_pressed()
 
 func _physics_process(dt: float) -> void:
@@ -332,12 +374,21 @@ func _process(d: float) -> void:
 	hud.head_info = "Голова (влево +, вверх +): %+.0f° / %+.0f°   · крайние: рыскание %.0f…%.0f°, тангаж %.0f…%.0f°   · X — сбросить" % [rad_to_deg(head.x), rad_to_deg(head.y), rad_to_deg(head_min.x), rad_to_deg(head_max.x), rad_to_deg(head_min.y), rad_to_deg(head_max.y)]
 
 	var gunner := seat == Seat.GUNNER
-	var tfov: float = gun_fov if gunner else FOV_PILOT
+	var rmb := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	var gun_cam := gunner and rmb
+	hud.gun_cam = gun_cam
+	var tfov: float = gun_fov if gun_cam else (ZOOM_FOV if seat == Seat.PILOT and rmb else pilot_fov)
 	cam.fov = lerpf(cam.fov, tfov, 1.0 - exp(-d * 10.0))
 	var rot: Quaternion = heli.rot
 	var pos: Vector3 = heli.pos
 	var hb := Basis.from_euler(Vector3(head.y, head.x, 0.0))
-	var eye: Vector3 = pos + rot * weapons.GUN_MOUNT if gunner else pos + rot * (EYE + NECK) + (Basis(rot) * hb) * (-NECK)
+	var eye: Vector3
+	if gun_cam:
+		eye = pos + rot * (weapons.GUN_MOUNT + gunner_eye_off)
+	elif gunner:
+		eye = pos + rot * (GUNNER_SEAT + NECK) + (Basis(rot) * hb) * (-NECK)
+	else:
+		eye = pos + rot * (EYE + pilot_eye_off + NECK) + (Basis(rot) * hb) * (-NECK)
 	# плавная вибрация винта вместо покадрового рандома
 	shake_t += d
 	eye += Vector3(
@@ -387,7 +438,7 @@ func update_sight(pos: Vector3, rot: Quaternion) -> void:
 	hud.tof = 0.0
 	if heli.is_crashed:
 		return
-	var gunner := seat == Seat.GUNNER
+	var gunner := seat == Seat.GUNNER and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
 	if gunner:
 		var origin: Vector3 = weapons.gun_muzzle_world()
 		var dir: Vector3 = weapons.gun_dir_world()
