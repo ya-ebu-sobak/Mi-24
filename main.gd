@@ -42,11 +42,11 @@ const SOLO := true
 var seat: int = Seat.PILOT
 var gun_fov := GUN_FOV0
 var pilot_fov := FOV_PILOT
+var seat_fov := FOV_PILOT   # fov стрелка, пока он сидит в кабине (колесо мыши)
 var rmb_zoom := false     # ПКМ у пилота — переключатель зума
 var gun_cam_on := false   # ПКМ у стрелка — переключатель камеры из пушки
 # Сдвиги камер (в осях корпуса) — меняются в меню F1, сохраняются в user://settings.cfg
-var gunner_eye_off := Vector3(0, 0, -0.6)   # сдвиг камеры из пушки (ПКМ у стрелка)
-const CFG_VER := 2   # версия настроек: не совпала — сброс к дефолту
+const CFG_VER := 3   # версия настроек: не совпала — сброс к дефолту
 var gunner_seat_off := Vector3(0, -0.51, -0.70)   # кресло стрелка (дефолт по замерам игрока)
 var gunner_eye_off := Vector3(0.49, -0.89, -0.77) # камера из пушки (дефолт по замерам игрока)
 var pilot_eye_off := Vector3(0, 0.07, 0.05)       # камера пилота (дефолт по замерам игрока)
@@ -248,6 +248,23 @@ func build_cockpit() -> void:
 # ---------------------------------------------------------------- ввод
 
 func _input(e: InputEvent) -> void:
+	# калибровка стекла: обводим его мышью при открытом F1, слайдеры обновляются сами
+	if hud.calib_mode and e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+		if e.pressed:
+			hud.calib_active = true
+			hud.calib_a = e.position
+			hud.calib_b = e.position
+		elif hud.calib_active:
+			hud.calib_active = false
+			hud.calib_mode = false
+			hud.apply_calib()
+			save_settings()
+		get_viewport().set_input_as_handled()
+		return
+	if hud.calib_active and e is InputEventMouseMotion:
+		hud.calib_b = e.position
+		get_viewport().set_input_as_handled()
+		return
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not hud.menu_open:
 		# у стрелка мышью водит пушку только при зажатой ПКМ (камера из пушки), иначе — обычный обзор головы
 		if seat == Seat.GUNNER and gun_cam_on:
@@ -267,8 +284,10 @@ func _input(e: InputEvent) -> void:
 		head = Vector2.ZERO
 	elif e is InputEventMouseButton and e.pressed and not hud.menu_open and (e.button_index == MOUSE_BUTTON_WHEEL_UP or e.button_index == MOUSE_BUTTON_WHEEL_DOWN):
 		var f := 0.85 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 0.85
-		if seat == Seat.GUNNER:
+		if seat == Seat.GUNNER and gun_cam_on:
 			gun_fov = clampf(gun_fov * f, FOV_MIN, FOV_MAX)
+		elif seat == Seat.GUNNER:
+			seat_fov = clampf(seat_fov * f, FOV_MIN, FOV_PILOT)
 		else:
 			pilot_fov = clampf(pilot_fov * f, FOV_MIN, FOV_PILOT)
 	elif e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_TAB and not hud.menu_open:
@@ -285,6 +304,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		elif e.keycode == KEY_C:
 			head = Vector2.ZERO
 			pilot_fov = FOV_PILOT
+			seat_fov = FOV_PILOT
 			gun_fov = GUN_FOV0
 			rmb_zoom = false
 			gun_cam_on = false
@@ -325,9 +345,9 @@ func save_settings() -> void:
 	c.set_value("camera", "gunner_off", gunner_eye_off)
 	c.set_value("camera", "pilot_off", pilot_eye_off)
 	c.set_value("camera", "gunner_seat", gunner_seat_off)
+	c.set_value("camera", "seat_fov", seat_fov)
 	c.set_value("sight", "glass_off", hud.glass_off)
 	c.set_value("sight", "glass_scale", hud.glass_r_scale)
-	c.set_value("sight", "reticle_style", hud.reticle_style)
 	c.save(CFG_PATH)
 
 func load_settings() -> void:
@@ -342,13 +362,13 @@ func load_settings() -> void:
 	pilot_eye_off = p
 	var s: Vector3 = c.get_value("camera", "gunner_seat", gunner_seat_off)
 	gunner_seat_off = s
+	var sf: float = c.get_value("camera", "seat_fov", seat_fov)
+	seat_fov = sf
 	if hud != null:
 		var go: Vector2 = c.get_value("sight", "glass_off", hud.glass_off)
 		hud.glass_off = go
 		var gs: float = c.get_value("sight", "glass_scale", hud.glass_r_scale)
 		hud.glass_r_scale = gs
-		var st: int = c.get_value("sight", "reticle_style", hud.reticle_style)
-		hud.reticle_style = st
 
 func _on_target_destroyed(id: int, _killer: int) -> void:
 	weapons._explode(targets.get_pos(id))
@@ -399,14 +419,14 @@ func _process(d: float) -> void:
 	var gunner := seat == Seat.GUNNER
 	var gun_cam := gunner and gun_cam_on
 	hud.gun_cam = gun_cam
-	var tfov: float = gun_fov if gun_cam else (ZOOM_FOV if seat == Seat.PILOT and rmb_zoom else pilot_fov)
+	var tfov: float = gun_fov if gun_cam else (seat_fov if gunner else (ZOOM_FOV if seat == Seat.PILOT and rmb_zoom else pilot_fov))
 	cam.fov = lerpf(cam.fov, tfov, 1.0 - exp(-d * 10.0))
 	var rot: Quaternion = heli.rot
 	var pos: Vector3 = heli.pos
-	# поворот вбок: голова наклоняется и подаётся вперёд — можно заглянуть за борт
-	var lean := clampf(absf(head.x) / HEAD_YAW, 0.0, 1.0)
-	var hb := Basis.from_euler(Vector3(head.y, head.x, -head.x * HEAD_ROLL))
-	var lean_v := Vector3(0, 0, -lean * HEAD_LEAN)
+	# крен и подача вперёд — только у краёв обзора, при обычном повороте головы их нет
+	var edge := clampf((absf(head.x) - HEAD_YAW * 0.6) / (HEAD_YAW * 0.4), 0.0, 1.0)
+	var hb := Basis.from_euler(Vector3(head.y, head.x, -head.x * HEAD_ROLL * edge))
+	var lean_v := Vector3(0, 0, -edge * HEAD_LEAN)
 	var eye: Vector3
 	if gun_cam:
 		eye = pos + rot * (weapons.GUN_MOUNT + gunner_eye_off)
@@ -525,7 +545,10 @@ func build_markers() -> Array:
 	return out
 
 func update_reticle(pos: Vector3, rot: Quaternion) -> void:
-	# пилот — прицельное стекло в кабине, сидящий стрелок — носовое остекление
+	# у стрелка прицел пилота не показывается: в камере из пушки у него свой HUD
+	if seat == Seat.GUNNER:
+		hud.reticle_visible = false
+		return
 	var anchor: Vector3 = SIGHT_POS
 	var r3d := 0.22
 	if seat == Seat.GUNNER:

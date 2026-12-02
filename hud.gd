@@ -50,10 +50,15 @@ var glass_radius := 100.0
 var reticle_visible := false
 var glass_off := Vector2.ZERO     # сдвиг центра стекла (пикс), настройка в F1
 var glass_r_scale := 1.0          # множитель радиуса стекла, настройка в F1
-var reticle_style := 1            # 0 скрыть, 1 минимальное, 2 полное
+var calib_mode := false       # режим калибровки: обвести стекло мышью
+var calib_active := false
+var calib_a := Vector2.ZERO
+var calib_b := Vector2.ZERO
+var glass_scale_sl: HSlider
+var glass_x_sl: HSlider
+var glass_y_sl: HSlider
 var game                          # main.gd — для настроек камеры/стекла
 var gun_cam := false               # стрелок сейчас в камере из пушки (зажата ПКМ)
-var ret_style_opt: OptionButton
 
 var adi
 var menu: PanelContainer
@@ -203,24 +208,19 @@ func build_menu() -> void:
 		for i in 3:
 			var pv: float = -game.pilot_eye_off.z if i == 2 else game.pilot_eye_off[i]
 			add_slider(v, pilot_names[i], -2.0, 2.0, 0.01, pv, _on_pilot_off.bind(i), "%.2f м")
-		add_slider(v, "Стекло прицела: радиус ×", 0.4, 2.0, 0.01, glass_r_scale, _on_glass_scale, "×%.2f")
-		add_slider(v, "Стекло прицела: сдвиг X (пикс)", -300.0, 300.0, 1.0, glass_off.x, _on_glass_off.bind(0), "%+.0f")
-		add_slider(v, "Стекло прицела: сдвиг Y (пикс)", -300.0, 300.0, 1.0, glass_off.y, _on_glass_off.bind(1), "%+.0f")
-		var sh := HBoxContainer.new()
-		sh.add_child(lbl("Перекрестие", 14))
-		ret_style_opt = OptionButton.new()
-		ret_style_opt.add_item("Скрыть")
-		ret_style_opt.add_item("Минимальное")
-		ret_style_opt.add_item("Полное")
-		ret_style_opt.item_selected.connect(_on_style)
-		sh.add_child(ret_style_opt)
-		v.add_child(sh)
+		glass_scale_sl = add_slider(v, "Стекло прицела: радиус ×", 0.4, 2.0, 0.01, glass_r_scale, _on_glass_scale, "×%.2f")
+		glass_x_sl = add_slider(v, "Стекло прицела: сдвиг X (пикс)", -300.0, 300.0, 1.0, glass_off.x, _on_glass_off.bind(0), "%+.0f")
+		glass_y_sl = add_slider(v, "Стекло прицела: сдвиг Y (пикс)", -300.0, 300.0, 1.0, glass_off.y, _on_glass_off.bind(1), "%+.0f")
+		var calib_btn := Button.new()
+		calib_btn.text = "Обвести стекло мышью (калибровка)"
+		calib_btn.pressed.connect(_on_calib)
+		v.add_child(calib_btn)
 	var cb := Button.new()
 	cb.text = "Закрыть (F1)"
 	cb.pressed.connect(toggle_menu)
 	v.add_child(cb)
 
-func add_slider(v: VBoxContainer, title: String, lo: float, hi: float, step: float, val: float, cb: Callable, fmt: String) -> void:
+func add_slider(v: VBoxContainer, title: String, lo: float, hi: float, step: float, val: float, cb: Callable, fmt: String) -> HSlider:
 	var h := HBoxContainer.new()
 	var l := lbl(title, 14)
 	l.custom_minimum_size.x = 250
@@ -237,6 +237,7 @@ func add_slider(v: VBoxContainer, title: String, lo: float, hi: float, step: flo
 	vl.custom_minimum_size.x = 72
 	h.add_child(vl)
 	v.add_child(h)
+	return s
 
 func _on_slider_ui(x: float, s: HSlider, fmt: String, cb: Callable) -> void:
 	var vl: Label = s.get_parent().get_child(2)
@@ -290,10 +291,22 @@ func _on_glass_off(val: float, axis: int) -> void:
 	if game != null:
 		game.save_settings()
 
-func _on_style(i: int) -> void:
-	reticle_style = i
-	if game != null:
-		game.save_settings()
+func _on_calib() -> void:
+	calib_mode = not calib_mode
+	if not calib_mode:
+		calib_active = false
+
+# обводка стекла мышью: центр и радиус круга -> сдвиг и множитель радиуса
+func apply_calib() -> void:
+	var radius := calib_a.distance_to(calib_b) * 0.5
+	if radius < 10.0:
+		return
+	var center := (calib_a + calib_b) * 0.5
+	glass_off = (center - reticle_pos).clamp(Vector2(-300, -300), Vector2(300, 300))
+	glass_r_scale = clampf(radius / maxf(glass_radius, 1.0), 0.4, 2.0)
+	glass_scale_sl.value = glass_r_scale
+	glass_x_sl.value = glass_off.x
+	glass_y_sl.value = glass_off.y
 
 func _on_inv(on: bool, a: String) -> void:
 	ctl.map[a].inv = on
@@ -314,51 +327,19 @@ func toggle_menu() -> void:
 	if menu_open:
 		mode_opt.select(0 if ctl.col_abs else 1)
 		dz_slider.set_value_no_signal(ctl.dead)
-		if ret_style_opt != null:
-			ret_style_opt.select(reticle_style)
 		for a in Ctl.ORDER:
 			inv_boxes[a].set_pressed_no_signal(ctl.map[a].inv)
 
 func draw_reticle() -> void:
-	if crash_msg != "" or not reticle_visible or reticle_style == 0:
+	if crash_msg != "" or not reticle_visible or seat != 0:
 		return
-		
 	var c := reticle_pos + glass_off
 	var gr := glass_radius * glass_r_scale
-	var reticle_color := Color(0.2, 1.0, 0.2, 0.8) 
-	var thick := 1.5
-	
-	# кольцо стекла
+
+	# кольцо прицельного стекла
 	draw_arc(c, gr, 0.0, TAU, 64, Color(0.7, 1.0, 0.7, 0.45), 1.5)
-	
-	# 1. Центральная точка
-	draw_circle(c, 1.5, reticle_color)
-	
-	# 2. Малое перекрестие
-	var gap := 6.0
-	var line_len := 10.0 
-	draw_line(c + Vector2(-gap, 0), c + Vector2(-gap - line_len, 0), reticle_color, thick)
-	draw_line(c + Vector2(gap, 0), c + Vector2(gap + line_len, 0), reticle_color, thick)
-	draw_line(c + Vector2(0, -gap), c + Vector2(0, -gap - line_len), reticle_color, thick)
-	draw_line(c + Vector2(0, gap), c + Vector2(0, gap + line_len), reticle_color, thick)
-	
-	# Полный вариант: кольцо, засечки и шкала дальномера
-	if reticle_style >= 2:
-		var radius := 35.0
-		draw_arc(c, radius, 0, TAU, 32, reticle_color, thick)
-		draw_line(c + Vector2(-radius, 0), c + Vector2(-radius - 5, 0), reticle_color, thick)
-		draw_line(c + Vector2(radius, 0), c + Vector2(radius + 5, 0), reticle_color, thick)
-		draw_line(c + Vector2(0, -radius), c + Vector2(0, -radius - 5), reticle_color, thick)
-		var ladder_start := 45.0
-		var ladder_step := 8.0
-		for i in range(1, 4):
-			var y := c.y + ladder_start + (i - 1) * ladder_step
-			var w := 12.0 - i * 2.0
-			draw_line(Vector2(c.x - w, y), Vector2(c.x + w, y), reticle_color, thick)
-		draw_circle(Vector2(c.x - 15, c.y + ladder_start), 1.0, reticle_color)
-		draw_circle(Vector2(c.x + 15, c.y + ladder_start), 1.0, reticle_color)
-	
-	# CCIP-метки вычислителя — рисуются здесь, чтобы обрезаться маской стекла
+
+	# CCIP-метки вычислителя — только внутри круга стекла
 	if ball_vis and ball_pos.distance_to(c) <= gr:
 		var bc := Color(1.0, 0.85, 0.2, 0.9)
 		draw_arc(ball_pos, 6.0, 0.0, TAU, 20, bc, 1.5)
@@ -390,6 +371,11 @@ func _process(_d: float) -> void:
 
 func _draw() -> void:
 	var vp_size := get_viewport_rect().size
+	if calib_mode:
+		var cc: Vector2 = (calib_a + calib_b) * 0.5 if calib_active else reticle_pos + glass_off
+		var cr: float = calib_a.distance_to(calib_b) * 0.5 if calib_active else glass_radius * glass_r_scale
+		draw_arc(cc, maxf(cr, 5.0), 0.0, TAU, 64, Color(0.4, 0.8, 1.0, 0.9), 2.0)
+		draw_string(font, Vector2(12, 104), "Обведи прицельное стекло мышью и отпусти кнопку", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.4, 0.8, 1.0))
 	draw_reticle()
 	var x0 := vp_size.x * 0.5 - 230.0
 	var y0 := vp_size.y - 150.0

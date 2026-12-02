@@ -27,9 +27,9 @@ const GUN_SPEED := 715.0
 const GUN_SPREAD := 0.003
 const GUN_DMG := 9.0
 const GUN_LIFETIME := 2.5
-const GUN_YAW_LIM := 1.05       # ±60° по азимуту
-const GUN_PITCH_MIN := -0.70    # вниз ~40°
-const GUN_PITCH_MAX := 0.25     # вверх ~14°
+const GUN_YAW_LIM := 1.6        # ±92° по азимуту
+const GUN_PITCH_MIN := -1.05    # вниз ~60°
+const GUN_PITCH_MAX := 0.38     # вверх ~22°
 const GUN_REARM_RATE := 40.0
 const TRACER_EVERY := 3
 
