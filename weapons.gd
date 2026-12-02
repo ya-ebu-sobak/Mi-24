@@ -402,13 +402,27 @@ func _yaw_max_for_pitch(pitch: float) -> float:
 
 # Относительное смещение наводки (рад). Для коопа: вызывать от ввода стрелка, значения рассылать по сети.
 func aim_gun(dyaw: float, dpitch: float) -> void:
-	# Скошенный угол работает как физический упор: каждая ось упирается в свой предел
-	# и не тащит другую за собой. Крутим влево — уходим влево до скоса и стоим,
-	# тангаж сам не ползёт вниз; вниз ствол уходит только от собственного ввода вниз.
-	gun_yaw = clampf(gun_yaw + dyaw, -GUN_YAW_LIM, GUN_YAW_LIM)
-	gun_yaw = clampf(gun_yaw, -_yaw_max_for_pitch(gun_pitch), _yaw_max_for_pitch(gun_pitch))
+	# Скошенный угол — физический ползун: ввод, идущий в упор, проецируется на его образующую —
+	# пушка съезжает вдоль скоса (медленнее свободного хода), перпендикулярная составляющая гасится
+	# (вправо-вверх точно в угол — стоим на месте). Вниз ствол уходит только от собственного ввода вниз.
+	# сторона «наружу»: от текущего азимута, в центре — от направления ввода
+	var side := signf(gun_yaw) if gun_yaw != 0.0 else (signf(dyaw) if dyaw != 0.0 else 1.0)
+	var a := absf(gun_yaw)
+	var da := side * dyaw           # наружу, к скосу (зеркально на правый борт)
+	var s := (GUN_PITCH_AT_YAW_LIM - GUN_PITCH_UP) / (GUN_YAW_LIM - GUN_YAW_FLAT)
+	var a2 := a + da
+	var p2 := gun_pitch + dpitch
+	if da >= 0.0 and p2 > GUN_PITCH_AT_YAW_LIM and a2 > _yaw_max_for_pitch(p2) and dpitch > s * da:
+		var k := 1.0 / (1.0 + s * s)
+		var w := (da + dpitch * s) * k
+		a2 = clampf(a + w, GUN_YAW_FLAT, GUN_YAW_LIM)
+		p2 = clampf(gun_pitch + w * s, GUN_PITCH_AT_YAW_LIM, GUN_PITCH_UP)
+	else:
+		a2 = clampf(a2, 0.0, GUN_YAW_LIM)
+		p2 = clampf(p2, GUN_PITCH_MIN, GUN_PITCH_UP)
+	gun_yaw = side * a2
 	# упёрлась пушка — упёрлась и камера: вверх не пройти дальше скоса при текущем азимуте
-	gun_pitch = clampf(gun_pitch + dpitch, GUN_PITCH_MIN, gun_pitch_max())
+	gun_pitch = clampf(p2, GUN_PITCH_MIN, gun_pitch_max())
 
 func _fire_gun() -> void:
 	if gun_ammo <= 0:
