@@ -61,6 +61,9 @@ var dz_slider: HSlider
 var bind_btns := {}
 var inv_boxes := {}
 var font: Font
+var ip_edit: LineEdit
+var port_edit: LineEdit
+var net_status: Label
 
 class Adi extends Control:
 	var pitch := 0.0
@@ -183,6 +186,35 @@ func build_menu() -> void:
 	dz_slider.value_changed.connect(_on_dz)
 	dh.add_child(dz_slider)
 	v.add_child(dh)
+	if game != null and game.net != null:
+		v.add_child(HSeparator.new())
+		v.add_child(lbl("Кооп (пилот + стрелок)", 18))
+		var nh := HBoxContainer.new()
+		ip_edit = LineEdit.new()
+		ip_edit.text = "127.0.0.1"
+		ip_edit.custom_minimum_size.x = 150
+		nh.add_child(ip_edit)
+		port_edit = LineEdit.new()
+		port_edit.text = "%d" % game.net.DEFAULT_PORT
+		port_edit.custom_minimum_size.x = 70
+		nh.add_child(port_edit)
+		var hb := Button.new()
+		hb.text = "Хост (пилот)"
+		hb.pressed.connect(_on_net_host)
+		nh.add_child(hb)
+		var jb := Button.new()
+		jb.text = "Подключиться (стрелок)"
+		jb.pressed.connect(_on_net_join)
+		nh.add_child(jb)
+		v.add_child(nh)
+		var lb := Button.new()
+		lb.text = "Выйти из коопа"
+		lb.pressed.connect(_on_net_leave)
+		v.add_child(lb)
+		net_status = lbl(game.net.status_text(), 13)
+		net_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		net_status.custom_minimum_size.x = 460
+		v.add_child(net_status)
 	if game != null:
 		v.add_child(HSeparator.new())
 		v.add_child(lbl("Камера и прицел", 18))
@@ -272,6 +304,25 @@ func _on_mode(i: int) -> void:
 func _on_dz(v: float) -> void:
 	ctl.dead = v
 	ctl.save_cfg()
+
+func _net_port() -> int:
+	var p := port_edit.text.strip_edges().to_int()
+	return clampi(p, 1, 65535) if p > 0 else game.net.DEFAULT_PORT
+
+func _on_net_host() -> void:
+	if game == null or game.net == null:
+		return
+	game.net.host_game(_net_port())
+
+func _on_net_join() -> void:
+	if game == null or game.net == null:
+		return
+	game.net.join_game(ip_edit.text.strip_edges(), _net_port())
+
+func _on_net_leave() -> void:
+	if game == null or game.net == null:
+		return
+	game.net.leave()
 
 func toggle_menu() -> void:
 	menu_open = not menu_open
@@ -366,6 +417,8 @@ func _process(_d: float) -> void:
 		dev_btn.text = "Устройство: " + ctl.device_name() + "  (нажми, чтобы сменить)"
 		for a in Ctl.ORDER:
 			bind_btns[a].text = "Двигайте ось…" if ctl.binding == a else "Назначить (ось %d)" % ctl.map[a].axis
+		if net_status != null and game != null and game.net != null:
+			net_status.text = game.net.status_text()
 	queue_redraw()
 	
 

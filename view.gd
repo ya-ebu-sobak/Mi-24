@@ -70,6 +70,7 @@ const CFG_VER := 6   # версия настроек: не совпала — с
 
 var sim
 var ctl
+var net
 var hud
 var cam: Camera3D
 var cockpit
@@ -161,7 +162,11 @@ func handle_button(e: InputEventMouseButton) -> void:
 			pilot_fov = clampf(pilot_fov * f, FOV_MIN, FOV_PILOT)
 
 func toggle_seat() -> void:
-	seat = Roles.Seat.GUNNER if seat == Roles.Seat.PILOT else Roles.Seat.PILOT
+	set_seat(Roles.Seat.GUNNER if seat == Roles.Seat.PILOT else Roles.Seat.PILOT)
+
+# Смена места без сброса накопленного обзора (кооп: seat = net.role)
+func set_seat(s: int) -> void:
+	seat = s
 	rmb_zoom = false
 	gun_cam_on = false
 

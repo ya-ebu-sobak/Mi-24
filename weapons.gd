@@ -154,6 +154,12 @@ func _ready() -> void:
 func capacity() -> int:
 	return POD_CAPACITY * PYLONS.size()
 
+# Боезапас из сети (клиент коопа): разложить по блокам для HUD
+func set_ammo(total: int, gun: int) -> void:
+	var t := clampi(total, 0, capacity())
+	pods = [mini(POD_CAPACITY, t), maxi(0, t - POD_CAPACITY)]
+	gun_ammo = clampi(gun, 0, GUN_AMMO)
+
 func _muzzle_body(right: bool) -> Vector3:
 	if muzzle_of.is_valid():
 		return muzzle_of.call(right)
@@ -190,10 +196,14 @@ func step(dt: float, trigger: bool, gun_trigger: bool = false) -> void:
 	gun_cd = maxf(0.0, gun_cd - dt)
 	if gun_trigger and gun_cd <= 0.0 and not heli.is_crashed:
 		_fire_gun()
-	_update_rockets(dt)
-	_update_bullets(dt)
+	step_visuals(dt)
 	_rearm(dt)
 	_rearm_gun(dt)
+
+# Только полёт уже выпущенных снарядов (клиент коопа: стреляет хост, урон — через снапшоты)
+func step_visuals(dt: float) -> void:
+	_update_rockets(dt)
+	_update_bullets(dt)
 
 # ---------------------------------------------------------------- пуск
 
