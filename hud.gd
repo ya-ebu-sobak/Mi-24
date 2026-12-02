@@ -60,6 +60,8 @@ var ret_style_opt: OptionButton
 var adi
 var menu: PanelContainer
 var center: CenterContainer
+var menu_scroll: ScrollContainer
+var menu_v: VBoxContainer
 var dev_btn: Button
 var mode_opt: OptionButton
 var dz_slider: HSlider
@@ -135,9 +137,14 @@ func build_menu() -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	menu = PanelContainer.new()
 	center.add_child(menu)
+	# панель не влезает в окно целиком — делаем её прокручиваемой, высоту ограничивает _process
+	menu_scroll = ScrollContainer.new()
+	menu_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	menu.add_child(menu_scroll)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
-	menu.add_child(v)
+	menu_scroll.add_child(v)
+	menu_v = v
 	v.add_child(lbl("Настройка джойстика", 22))
 	dev_btn = Button.new()
 	dev_btn.custom_minimum_size.x = 460
@@ -373,6 +380,10 @@ func _process(_d: float) -> void:
 	adi.pitch = pitch
 	adi.roll = roll
 	if menu_open:
+		# панель не выше окна, иначе нижние настройки обрезаются
+		var max_h: float = maxf(center.size.y - 32.0, 200.0)
+		var need: float = menu_v.get_combined_minimum_size().y
+		menu_scroll.custom_minimum_size.y = minf(need, max_h)
 		ctl.update_bind()
 		dev_btn.text = "Устройство: " + ctl.device_name() + "  (нажми, чтобы сменить)"
 		for a in Ctl.ORDER:
