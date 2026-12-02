@@ -28,10 +28,11 @@ func _ready() -> void:
 	roles = Roles.new()
 	view = View.new()
 	add_child(view)
-	view.setup(sim, roles.ctl)
 	net = Net.new()
 	add_child(net)
 	view.net = net
+	# меню HUD строится в setup() и читает game.net — net должен существовать раньше
+	view.setup(sim, roles.ctl)
 	# HUD подписывается на события вертолёта, а не наоборот
 	sim.heli.crashed.connect(func(m: String): view.hud.crash_msg = m)
 	sim.heli.reset_done.connect(func(): view.hud.crash_msg = "")

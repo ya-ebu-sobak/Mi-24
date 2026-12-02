@@ -13,8 +13,8 @@ extends Node
 #   клиент -> хост, каждый тик физики, unreliable: словарь действий роли
 #     (rocket/cannon/aim/reset_pad; pilot не используется — пилот сидит на хосте).
 #   хост -> клиент, каждый тик физики, unreliable: снапшот
-#     {t, pos, vel, rot, ic/ip/ir/iy, cr/cm, gy/gp, am/ga, tg, ck} —
-#     вертолёт, турель, боезапас, цели (targets.snapshot()) и часы целей.
+#     {t, pos, vel, rot, ic/ip/ir/iy, cr/cm, gy/gp, am/ga, tg, ck, kl} —
+#     вертолёт, турель, боезапас, цели (targets.snapshot()), часы целей и счёт сбитого по ролям.
 #   хост -> клиент, по событию, reliable: выстрел ("r" ракета / "c" пушка, pos, vel) —
 #     у клиента спавнится визуал (local=false, урон не наносит; урон авторитетен на хосте).
 #
@@ -189,6 +189,9 @@ func _merge(a: Dictionary) -> Dictionary:
 		"pilot_active": true,
 		"rocket": a["rocket"] or remote_actions.get("rocket", false),
 		"cannon": a["cannon"] or remote_actions.get("cannon", false),
+		# чей выстрел: кто нажал гашетку в этот тик (при одновременном — приоритет у локального пилота)
+		"rocket_by": a["seat"] if a["rocket"] else int(remote_actions.get("seat", Roles.Seat.GUNNER)),
+		"cannon_by": a["seat"] if a["cannon"] else int(remote_actions.get("seat", Roles.Seat.GUNNER)),
 		"aim": remote_actions.get("aim", Vector2.ZERO),
 		"reset_pad": a["reset_pad"] or remote_actions.get("reset_pad", false),
 	}
@@ -234,6 +237,7 @@ func _send_snapshot() -> void:
 		"gy": w.gun_yaw, "gp": w.gun_pitch,
 		"am": w.ammo_total(), "ga": w.gun_ammo,
 		"tg": sim.targets.snapshot(), "ck": sim.targets.clock,
+		"kl": sim.kills.duplicate(),
 	})
 
 func _send_event(kind: String, pos: Vector3, vel: Vector3) -> void:
@@ -278,6 +282,7 @@ func _play(dt: float) -> void:
 	w.gun_yaw = lerpf(a["gy"], b["gy"], k)
 	w.gun_pitch = lerpf(a["gp"], b["gp"], k)
 	w.set_ammo(int(b["am"]), int(b["ga"]))
+	sim.kills = (b["kl"] as Array).duplicate()
 	var tg = sim.targets
 	tg.apply_snapshot(b["tg"])
 	if absf(tg.clock - float(b["ck"])) > CLOCK_EPS:
