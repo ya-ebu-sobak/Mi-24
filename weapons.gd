@@ -393,10 +393,21 @@ func gun_pitch_max() -> float:
 	var slope := (GUN_PITCH_AT_YAW_LIM - GUN_PITCH_UP) / (GUN_YAW_LIM - GUN_YAW_FLAT)
 	return clampf(GUN_PITCH_UP + (a - GUN_YAW_FLAT) * slope, GUN_PITCH_AT_YAW_LIM, GUN_PITCH_UP)
 
+# Максимальный азимут при данном тангаже: обратная сторона скошенного угла
+func _yaw_max_for_pitch(pitch: float) -> float:
+	if pitch <= GUN_PITCH_AT_YAW_LIM:
+		return GUN_YAW_LIM
+	var slope := (GUN_PITCH_AT_YAW_LIM - GUN_PITCH_UP) / (GUN_YAW_LIM - GUN_YAW_FLAT)
+	return clampf(GUN_YAW_FLAT + (pitch - GUN_PITCH_UP) / slope, GUN_YAW_FLAT, GUN_YAW_LIM)
+
 # Относительное смещение наводки (рад). Для коопа: вызывать от ввода стрелка, значения рассылать по сети.
 func aim_gun(dyaw: float, dpitch: float) -> void:
+	# Скошенный угол работает как физический упор: каждая ось упирается в свой предел
+	# и не тащит другую за собой. Крутим влево — уходим влево до скоса и стоим,
+	# тангаж сам не ползёт вниз; вниз ствол уходит только от собственного ввода вниз.
 	gun_yaw = clampf(gun_yaw + dyaw, -GUN_YAW_LIM, GUN_YAW_LIM)
-	# упёрлась пушка — уперлась камера: при уходе азимута в скос подъём срезается сам
+	gun_yaw = clampf(gun_yaw, -_yaw_max_for_pitch(gun_pitch), _yaw_max_for_pitch(gun_pitch))
+	# упёрлась пушка — упёрлась и камера: вверх не пройти дальше скоса при текущем азимуте
 	gun_pitch = clampf(gun_pitch + dpitch, GUN_PITCH_MIN, gun_pitch_max())
 
 func _fire_gun() -> void:
@@ -490,6 +501,7 @@ func _spark(p: Vector3) -> void:
 	d.scale_amount_max = 0.8
 	d.color = Color(0.5, 0.42, 0.3, 0.8)
 	d.mesh = puff_mesh
+	d.layers = 2                    # искры — на слой вспышки: камера пушки их не видит
 	add_child(d)
 	d.global_position = p
 	d.emitting = true
