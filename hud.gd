@@ -135,6 +135,8 @@ func build_menu() -> void:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# панель справа, чтобы игру было видно во время настройки
+	center.anchor_left = 0.55
 	menu = PanelContainer.new()
 	center.add_child(menu)
 	# панель не влезает в окно целиком — делаем её прокручиваемой, высоту ограничивает _process
@@ -192,17 +194,21 @@ func build_menu() -> void:
 	if game != null:
 		v.add_child(HSeparator.new())
 		v.add_child(lbl("Камера и прицел", 18))
-		var gun_names: Array[String] = ["Стрелок: вбок (м)", "Стрелок: вверх/вниз (м)", "Стрелок: вперёд (м)"]
+		var seat_names: Array[String] = ["Стрелок: сиденье вбок (м)", "Стрелок: сиденье вверх/вниз (м)", "Стрелок: сиденье вперёд (м)"]
+		for i in 3:
+			var sv: float = -game.gunner_seat_off.z if i == 2 else game.gunner_seat_off[i]
+			add_slider(v, seat_names[i], -2.0, 2.0, 0.01, sv, _on_seat_off.bind(i), "%.2f м")
+		var gun_names: Array[String] = ["Стрелок: камера вбок (м)", "Стрелок: камера вверх/вниз (м)", "Стрелок: камера вперёд (м)"]
 		for i in 3:
 			var gv: float = -game.gunner_eye_off.z if i == 2 else game.gunner_eye_off[i]
-			add_slider(v, gun_names[i], -2.0, 2.0, 0.05, gv, _on_gun_off.bind(i), "%.2f м")
-		var pilot_names: Array[String] = ["Пилот: вбок (м)", "Пилот: вверх/вниз (м)", "Пилот: вперёд (м)"]
+			add_slider(v, gun_names[i], -2.0, 2.0, 0.01, gv, _on_gun_off.bind(i), "%.2f м")
+		var pilot_names: Array[String] = ["Пилот: камера вбок (м)", "Пилот: камера вверх/вниз (м)", "Пилот: камера вперёд (м)"]
 		for i in 3:
 			var pv: float = -game.pilot_eye_off.z if i == 2 else game.pilot_eye_off[i]
-			add_slider(v, pilot_names[i], -2.0, 2.0, 0.05, pv, _on_pilot_off.bind(i), "%.2f м")
-		add_slider(v, "Стекло прицела: радиус ×", 0.4, 2.0, 0.05, glass_r_scale, _on_glass_scale, "×%.2f")
-		add_slider(v, "Стекло прицела: сдвиг X (пикс)", -300.0, 300.0, 5.0, glass_off.x, _on_glass_off.bind(0), "%+.0f")
-		add_slider(v, "Стекло прицела: сдвиг Y (пикс)", -300.0, 300.0, 5.0, glass_off.y, _on_glass_off.bind(1), "%+.0f")
+			add_slider(v, pilot_names[i], -2.0, 2.0, 0.01, pv, _on_pilot_off.bind(i), "%.2f м")
+		add_slider(v, "Стекло прицела: радиус ×", 0.4, 2.0, 0.01, glass_r_scale, _on_glass_scale, "×%.2f")
+		add_slider(v, "Стекло прицела: сдвиг X (пикс)", -300.0, 300.0, 1.0, glass_off.x, _on_glass_off.bind(0), "%+.0f")
+		add_slider(v, "Стекло прицела: сдвиг Y (пикс)", -300.0, 300.0, 1.0, glass_off.y, _on_glass_off.bind(1), "%+.0f")
 		var sh := HBoxContainer.new()
 		sh.add_child(lbl("Перекрестие", 14))
 		ret_style_opt = OptionButton.new()
@@ -240,7 +246,8 @@ func _on_slider_ui(x: float, s: HSlider, fmt: String, cb: Callable) -> void:
 	vl.text = fmt % x
 	cb.call(x)
 
-func _on_gun_off(axis: int, val: float) -> void:
+# порядок аргументов: сначала значение слайдера, потом ось (bind добавляет ось в конец)
+func _on_gun_off(val: float, axis: int) -> void:
 	if game == null:
 		return
 	if axis == 2:
@@ -251,7 +258,7 @@ func _on_gun_off(axis: int, val: float) -> void:
 		game.gunner_eye_off.y = val
 	game.save_settings()
 
-func _on_pilot_off(axis: int, val: float) -> void:
+func _on_pilot_off(val: float, axis: int) -> void:
 	if game == null:
 		return
 	if axis == 2:
@@ -262,13 +269,27 @@ func _on_pilot_off(axis: int, val: float) -> void:
 		game.pilot_eye_off.y = val
 	game.save_settings()
 
+func _on_seat_off(val: float, axis: int) -> void:
+	if game == null:
+		return
+	if axis == 2:
+		game.gunner_seat_off.z = -val
+	elif axis == 0:
+		game.gunner_seat_off.x = val
+	else:
+		game.gunner_seat_off.y = val
+	game.save_settings()
+
 func _on_glass_scale(val: float) -> void:
 	glass_r_scale = val
 	if game != null:
 		game.save_settings()
 
-func _on_glass_off(axis: int, val: float) -> void:
-	glass_off[axis] = val
+func _on_glass_off(val: float, axis: int) -> void:
+	if axis == 0:
+		glass_off.x = val
+	else:
+		glass_off.y = val
 	if game != null:
 		game.save_settings()
 

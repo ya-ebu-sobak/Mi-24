@@ -42,6 +42,7 @@ var gun_fov := GUN_FOV0
 var pilot_fov := FOV_PILOT
 # Сдвиги камер (в осях корпуса) — меняются в меню F1, сохраняются в user://settings.cfg
 var gunner_eye_off := Vector3(0, 0, -0.6)   # сдвиг камеры из пушки (ПКМ у стрелка)
+var gunner_seat_off := Vector3.ZERO          # подстройка кресла стрелка в кабине (настройка в F1)
 var pilot_eye_off := Vector3.ZERO
 var targets
 var heli
@@ -306,6 +307,7 @@ func save_settings() -> void:
 	var c := ConfigFile.new()
 	c.set_value("camera", "gunner_off", gunner_eye_off)
 	c.set_value("camera", "pilot_off", pilot_eye_off)
+	c.set_value("camera", "gunner_seat", gunner_seat_off)
 	c.set_value("sight", "glass_off", hud.glass_off)
 	c.set_value("sight", "glass_scale", hud.glass_r_scale)
 	c.set_value("sight", "reticle_style", hud.reticle_style)
@@ -319,6 +321,8 @@ func load_settings() -> void:
 	gunner_eye_off = g
 	var p: Vector3 = c.get_value("camera", "pilot_off", pilot_eye_off)
 	pilot_eye_off = p
+	var s: Vector3 = c.get_value("camera", "gunner_seat", gunner_seat_off)
+	gunner_seat_off = s
 	if hud != null:
 		var go: Vector2 = c.get_value("sight", "glass_off", hud.glass_off)
 		hud.glass_off = go
@@ -386,7 +390,7 @@ func _process(d: float) -> void:
 	if gun_cam:
 		eye = pos + rot * (weapons.GUN_MOUNT + gunner_eye_off)
 	elif gunner:
-		eye = pos + rot * (GUNNER_SEAT + NECK) + (Basis(rot) * hb) * (-NECK)
+		eye = pos + rot * (GUNNER_SEAT + gunner_seat_off + NECK) + (Basis(rot) * hb) * (-NECK)
 	else:
 		eye = pos + rot * (EYE + pilot_eye_off + NECK) + (Basis(rot) * hb) * (-NECK)
 	# плавная вибрация винта вместо покадрового рандома
@@ -397,7 +401,7 @@ func _process(d: float) -> void:
 		sin(shake_t * TAU * (SHAKE_HZ * 0.83)) * 0.4
 	) * vib
 	eye.y = maxf(eye.y, Terrain.height(eye.x, eye.z) + 0.3)     # камера не уходит под землю
-	var cb: Basis = Basis(rot) * (weapons.gun_basis() if gunner else hb)
+	var cb: Basis = Basis(rot) * (weapons.gun_basis() if gun_cam else hb)
 	cam.global_transform = Transform3D(cb, eye)
 	if cockpit:
 		cockpit.global_transform = Transform3D(Basis(rot), pos)
@@ -500,14 +504,16 @@ func build_markers() -> Array:
 	return out
 
 func update_reticle(pos: Vector3, rot: Quaternion) -> void:
+	# пилот — прицельное стекло в кабине, сидящий стрелок — носовое остекление
+	var anchor: Vector3 = SIGHT_POS
+	var r3d := 0.22
 	if seat == Seat.GUNNER:
-		hud.reticle_visible = false
-		return
-	var sight_3d := pos + rot * SIGHT_POS
+		anchor = GUNNER_SEAT + Vector3(0, 0.35, -1.6)
+		r3d = 0.3
+	var sight_3d := pos + rot * anchor
 	if not cam.is_position_behind(sight_3d):
 		hud.reticle_pos = cam.unproject_position(sight_3d)
-		var glass_r_3d := 0.22   # примерный радиус стекла, м
-		var edge_2d := cam.unproject_position(pos + rot * (SIGHT_POS + Vector3(glass_r_3d, 0, 0)))
+		var edge_2d := cam.unproject_position(pos + rot * (anchor + Vector3(r3d, 0, 0)))
 		hud.glass_radius = hud.reticle_pos.distance_to(edge_2d)
 		hud.reticle_visible = true
 	else:
