@@ -54,6 +54,7 @@ var glass_off := Vector2.ZERO     # сдвиг центра стекла (пик
 var glass_r_scale := 1.0          # множитель радиуса стекла, настройка в F1
 var reticle_style := 1            # 0 скрыть, 1 минимальное, 2 полное
 var game                          # main.gd — для настроек камеры/стекла
+var gun_cam := false               # стрелок сейчас в камере из пушки (зажата ПКМ)
 var ret_style_opt: OptionButton
 
 var adi
@@ -187,15 +188,14 @@ func build_menu() -> void:
 		var gun_names: Array[String] = ["Стрелок: вбок (м)", "Стрелок: вверх/вниз (м)", "Стрелок: вперёд (м)"]
 		for i in 3:
 			var gv: float = -game.gunner_eye_off.z if i == 2 else game.gunner_eye_off[i]
-			add_slider(v, gun_names[i], -2.0, 2.0, 0.05, gv, _on_gun_off.bind(i))
+			add_slider(v, gun_names[i], -2.0, 2.0, 0.05, gv, _on_gun_off.bind(i), "%.2f м")
 		var pilot_names: Array[String] = ["Пилот: вбок (м)", "Пилот: вверх/вниз (м)", "Пилот: вперёд (м)"]
 		for i in 3:
 			var pv: float = -game.pilot_eye_off.z if i == 2 else game.pilot_eye_off[i]
-			add_slider(v, pilot_names[i], -2.0, 2.0, 0.05, pv, _on_pilot_off.bind(i))
-		add_slider(v, "Обрезка кабины сверху (м, 0 — выкл)", 0.0, 3.0, 0.05, game.clip_h, _on_clip)
-		add_slider(v, "Стекло прицела: радиус ×", 0.4, 2.0, 0.05, glass_r_scale, _on_glass_scale)
-		add_slider(v, "Стекло прицела: сдвиг X (пикс)", -300.0, 300.0, 5.0, glass_off.x, _on_glass_off.bind(0))
-		add_slider(v, "Стекло прицела: сдвиг Y (пикс)", -300.0, 300.0, 5.0, glass_off.y, _on_glass_off.bind(1))
+			add_slider(v, pilot_names[i], -2.0, 2.0, 0.05, pv, _on_pilot_off.bind(i), "%.2f м")
+		add_slider(v, "Стекло прицела: радиус ×", 0.4, 2.0, 0.05, glass_r_scale, _on_glass_scale, "×%.2f")
+		add_slider(v, "Стекло прицела: сдвиг X (пикс)", -300.0, 300.0, 5.0, glass_off.x, _on_glass_off.bind(0), "%+.0f")
+		add_slider(v, "Стекло прицела: сдвиг Y (пикс)", -300.0, 300.0, 5.0, glass_off.y, _on_glass_off.bind(1), "%+.0f")
 		var sh := HBoxContainer.new()
 		sh.add_child(lbl("Перекрестие", 14))
 		ret_style_opt = OptionButton.new()
@@ -210,7 +210,7 @@ func build_menu() -> void:
 	cb.pressed.connect(toggle_menu)
 	v.add_child(cb)
 
-func add_slider(v: VBoxContainer, title: String, lo: float, hi: float, step: float, val: float, cb: Callable) -> void:
+func add_slider(v: VBoxContainer, title: String, lo: float, hi: float, step: float, val: float, cb: Callable, fmt: String) -> void:
 	var h := HBoxContainer.new()
 	var l := lbl(title, 14)
 	l.custom_minimum_size.x = 250
@@ -221,9 +221,17 @@ func add_slider(v: VBoxContainer, title: String, lo: float, hi: float, step: flo
 	s.step = step
 	s.custom_minimum_size.x = 200
 	s.value = val
-	s.value_changed.connect(cb)
+	s.value_changed.connect(_on_slider_ui.bind(s, fmt, cb))
 	h.add_child(s)
+	var vl := lbl(fmt % val, 14)
+	vl.custom_minimum_size.x = 72
+	h.add_child(vl)
 	v.add_child(h)
+
+func _on_slider_ui(x: float, s: HSlider, fmt: String, cb: Callable) -> void:
+	var vl: Label = s.get_parent().get_child(2)
+	vl.text = fmt % x
+	cb.call(x)
 
 func _on_gun_off(axis: int, val: float) -> void:
 	if game == null:
@@ -246,10 +254,6 @@ func _on_pilot_off(axis: int, val: float) -> void:
 	else:
 		game.pilot_eye_off.y = val
 	game.save_settings()
-
-func _on_clip(val: float) -> void:
-	if game != null:
-		game.set_clip(val)
 
 func _on_glass_scale(val: float) -> void:
 	glass_r_scale = val
@@ -426,7 +430,7 @@ func _draw() -> void:
 		draw_rect(Rect2(q.x - s, q.y + s + 3.0, s * 2.0 * hp, 3.0), tc)
 		draw_string(font, q + Vector2(s + 4.0, 4.0), "%s %d м" % [m["kind"], int(dist)], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, tc)
 
-	if seat == 1:
+	if seat == 1 and gun_cam:
 		var sc := vp_size * 0.5
 		var gc := Color(0.3, 1.0, 0.3, 0.85)
 		draw_arc(sc, 60.0, 0.0, TAU, 48, gc, 1.5)
@@ -465,7 +469,9 @@ func _draw() -> void:
 		# телеметрия вычислителя
 		if rng_valid:
 			draw_string(font, Vector2(0, 48), "Д %d м · t %.1f с" % [int(rng_dist), tof], HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, Color(0.3, 1.0, 0.3, 0.9))
-		draw_string(font, Vector2(0, vp_size.y - 24), "СТРЕЛОК · зум x%.1f · пушка: азимут %+.0f° возвышение %+.0f° · ЛКМ пушка · ПКМ/F ракеты · колесо зум · TAB к пилоту" % [80.0 / fov, rad_to_deg(gun_yaw), rad_to_deg(gun_pitch)], HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, gc)
+		draw_string(font, Vector2(0, vp_size.y - 24), "СТРЕЛОК · камера пушки · зум x%.1f · азимут %+.0f° возвышение %+.0f° · ЛКМ пушка · F ракеты · колесо зум · отпусти ПКМ — в кабину" % [80.0 / fov, rad_to_deg(gun_yaw), rad_to_deg(gun_pitch)], HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, gc)
+	elif seat == 1:
+		draw_string(font, Vector2(0, vp_size.y - 24), "СТРЕЛОК · в кабине · зажми ПКМ — камера из пушки (там наводка и огонь) · ЛКМ пушка · F ракеты · TAB к пилоту", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, Color(0.3, 1.0, 0.3, 0.85))
 		if gun_limited:
 			draw_string(font, Vector2(0, sc.y + 110.0), "ПРЕДЕЛ НАВОДКИ", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 18, Color("ffb000"))
 	elif seat == 0:
