@@ -21,7 +21,9 @@ const MUZZLE_L := Vector3(0.0535, -1.4572, 6.6987) - GUN_PIVOT
 # Пивоты физической камеры стрелка (прицела) в осях исходной модели: каждый вращается вокруг своего центра
 const OPTIC_TURRET_PIVOT := Vector3(-0.5431, -1.7173, 4.6452)  # основание: своя ось рысканья
 const OPTIC_GUN_PIVOT := Vector3(-0.5431, -1.8011, 4.7403)     # головка камеры: своя ось рысканья + тангаж
+const OPTIC_EYE := Vector3(0.0, 0.04, 0.276)   # «глаз» — центр линзы головки в локальных осях optic_gun.obj
 const FLASH_LIFE := 0.07       # жизнь вспышки в дуле, с
+const FLASH_LAYER := 2         # слой вспышки: камера пушки его не рендерит, снаружи эффекты видны
 
 var turret_node: Node3D
 var gun_node: Node3D
@@ -96,10 +98,11 @@ func _build_gun(root: Node3D) -> void:
 		f.mesh = flash_mesh
 		f.position = m
 		f.visible = false
+		f.layers = FLASH_LAYER          # вспышка не видна камере пушки: свет и сфера не должны слепить стрелка
 		var l := OmniLight3D.new()
 		l.light_color = Color(1.0, 0.78, 0.42)
 		l.light_energy = 2.5
-		l.omni_range = 7.0
+		l.omni_range = 1.3              # светит только по стволу/подбородку у дула: до кабины стрелка (~1.4 м) не достаёт
 		f.add_child(l)
 		gun_node.add_child(f)
 		gun_flash.append(f)
@@ -151,10 +154,13 @@ func gun_muzzle_body(right: bool) -> Vector3:
 	m = Basis(Vector3.UP, gun_yaw) * m
 	return Basis(Vector3.UP, PI) * (TURRET_PIVOT + m) + Vector3(0.0, -GEAR - WHEEL_BOTTOM, 0.0)
 
-# Позиция физической камеры стрелка в осях корпуса: головка вращается на месте,
-# поэтому точка постоянна; тонкая подстройка — gunner_eye_off в main.gd (меню F1)
+# Позиция «глаза» физической камеры стрелка в осях корпуса: центр линзы головки.
+# Головка крутится на своём центре (рыскание + тангаж), поэтому глаз, как глаз в голове,
+# не только поворачивается, но и физически перемещается вместе с ней;
+# тонкая подстройка — gunner_eye_off в main.gd (меню F1)
 func optic_cam_body() -> Vector3:
-	return Basis(Vector3.UP, PI) * OPTIC_GUN_PIVOT + Vector3(0.0, -GEAR - WHEEL_BOTTOM, 0.0)
+	var m: Vector3 = Basis(Vector3.UP, gun_yaw) * (Basis(Vector3.RIGHT, -gun_pitch) * OPTIC_EYE)
+	return Basis(Vector3.UP, PI) * (OPTIC_GUN_PIVOT + m) + Vector3(0.0, -GEAR - WHEEL_BOTTOM, 0.0)
 
 # Вспышка в дуле: узлы заранее висят на пушке в локальных осях, на выстрел только включаются
 func flash_muzzle(right: bool) -> void:
