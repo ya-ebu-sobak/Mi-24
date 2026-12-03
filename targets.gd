@@ -9,6 +9,8 @@ extends Node3D
 
 const Terrain = preload("res://terrain.gd")
 
+const T55_MODEL := "res://assets/opfor/t-55.glb"
+
 signal damaged(id: int, hp: float)
 signal destroyed(id: int, killer: int)
 signal damage_requested(id: int, dmg: float, killer: int)
@@ -40,6 +42,8 @@ var targets: Array = []
 var seed_used := 0
 var wreck_mat: StandardMaterial3D
 var smoke_mesh: SphereMesh
+var t55_scene: PackedScene
+var t55_checked := false
 
 func _ready() -> void:
 	wreck_mat = StandardMaterial3D.new()
@@ -100,10 +104,23 @@ func _box(parent: Node3D, size: Vector3, p: Vector3, col: Color) -> void:
 	m.material_override = mat
 	parent.add_child(m)
 
+# Модель Т-55 появляется после первого импорта ассета редактором; до тех пор — боксы.
+func _t55_scene() -> PackedScene:
+	if t55_scene == null and not t55_checked:
+		t55_checked = true
+		t55_scene = load(T55_MODEL) as PackedScene
+	return t55_scene
+
 func _make_node(kind: String, rng: RandomNumberGenerator) -> Node3D:
 	var n := Node3D.new()
 	var k := rng.randf_range(0.85, 1.1)
 	if kind == "tank":
+		var scn := _t55_scene()
+		if scn != null:
+			var inst: Node3D = scn.instantiate()
+			inst.scale = Vector3.ONE * k
+			n.add_child(inst)
+			return n
 		var g := Color(0.28 * k, 0.33 * k, 0.2 * k)
 		var d := Color(0.18 * k, 0.2 * k, 0.14 * k)
 		_box(n, Vector3(0.8, 0.9, 7.4), Vector3(-1.5, 0.45, 0), d)     # гусеницы
@@ -191,12 +208,16 @@ func splash(p: Vector3, radius: float, dmg: float, killer: int = 0) -> void:
 		if f > 0.0:
 			hit(tg.id, dmg * f, killer)
 
+func _paint_wreck(n: Node) -> void:
+	for c in n.get_children():
+		if c is MeshInstance3D:
+			c.material_override = wreck_mat
+		_paint_wreck(c)
+
 func _destroy(tg: Target) -> void:
 	tg.alive = false
 	tg.hp = 0.0
-	for c in tg.node.get_children():
-		if c is MeshInstance3D:
-			c.material_override = wreck_mat
+	_paint_wreck(tg.node)
 	var sm := CPUParticles3D.new()
 	sm.amount = 24
 	sm.lifetime = 3.0
