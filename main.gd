@@ -74,11 +74,20 @@ func _unhandled_input(e: InputEvent) -> void:
 # ---------------------------------------------------------------- шаги
 
 func _physics_process(dt: float) -> void:
-	if view.hud.menu_open:
+	# в соло меню ставит игру на паузу; в коопе игра продолжается, гасится только локальный ввод
+	if view.hud.menu_open and net.is_solo():
 		return
 	if view.cockpit:
 		view.cockpit.set_gun_pose(sim.weapons.gun_yaw, sim.weapons.gun_pitch)   # до step: пуля летит из дула текущей наводки
-	net.step(dt, roles.actions(dt, view.seat, net.is_solo()), sim)
+	var actions: Dictionary = roles.actions(dt, view.seat, net.is_solo())
+	if view.hud.menu_open and not net.is_solo():
+		# меню открыто: локальный игрок ничего не делает, но симуляция и сеть живут
+		actions["pilot_active"] = false
+		actions["rocket"] = false
+		actions["cannon"] = false
+		actions["reset_pad"] = false
+		actions["aim"] = Vector2.ZERO
+	net.step(dt, actions, sim)
 
 func _process(d: float) -> void:
 	view.update(d)
