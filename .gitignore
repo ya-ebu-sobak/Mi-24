@@ -1,5 +1,4 @@
-# Godot cache
-.godot/
-
-# Godot editor crash snapshots
-*.tmp
+# Dependencies & build output
+node_modules/
+dist/
+*.local

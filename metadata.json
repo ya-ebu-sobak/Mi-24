@@ -1,0 +1,5 @@
+{
+  "name": "Mi-24 Cockpit",
+  "description": "First-person Mi-35M / Mi-24 combat helicopter cockpit simulator with CCIP ballistics, S-8 rockets, articulated chin turret, SACLOS ATGMs, and pilot/gunner stations.",
+  "requestFramePermissions": []
+}
