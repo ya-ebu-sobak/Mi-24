@@ -339,6 +339,8 @@ func _process(_d: float) -> void:
 			bind_btns[a].text = "Двигайте ось…" if ctl.binding == a else "Назначить (ось %d)" % ctl.map[a].axis
 		if net_status != null and game != null and game.net != null:
 			net_status.text = game.net.status_text()
+			if game.net.ping_ms >= 0:
+				net_status.text += "  ·  пинг %d мс" % game.net.ping_ms
 	queue_redraw()
 	
 
@@ -380,6 +382,13 @@ func _draw() -> void:
 		draw_string(font, Vector2(vp_size.x - 220, 44), "Сбито: пилот %d · стрелок %d" % [kills[0], kills[1]], HORIZONTAL_ALIGNMENT_RIGHT, 208, 14, Color("ffd08a"))
 	else:
 		draw_string(font, Vector2(vp_size.x - 220, 44), "Сбито: %d" % (int(kills[0]) + int(kills[1])), HORIZONTAL_ALIGNMENT_RIGHT, 208, 14, Color("ffd08a"))
+	if game != null and game.net != null and not game.net.is_solo():
+		var pms: int = game.net.ping_ms
+		if pms >= 0:
+			var pc := Color("6dd06a") if pms < 80 else (Color("ffd06a") if pms < 200 else Color("ff7a5c"))
+			draw_string(font, Vector2(vp_size.x - 220, 64), "Пинг: %d мс" % pms, HORIZONTAL_ALIGNMENT_RIGHT, 208, 14, pc)
+		else:
+			draw_string(font, Vector2(vp_size.x - 220, 64), "Пинг: …", HORIZONTAL_ALIGNMENT_RIGHT, 208, 14, Color("8a9478"))
 
 	# рамки целей
 	for m in markers:
