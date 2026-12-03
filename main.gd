@@ -74,14 +74,15 @@ func _unhandled_input(e: InputEvent) -> void:
 # ---------------------------------------------------------------- шаги
 
 func _physics_process(dt: float) -> void:
-	# в соло меню ставит игру на паузу; в коопе игра продолжается, гасится только локальный ввод
-	if view.hud.menu_open and net.is_solo():
+	# в соло меню ставит игру на паузу; меню хоста в коопе паузит всех (снапшоты стоят,
+	# клиент замирает); своё меню клиента игру не останавливает — гасится только его локальный ввод
+	if view.hud.menu_open and not net.is_client():
 		return
 	if view.cockpit:
 		view.cockpit.set_gun_pose(sim.weapons.gun_yaw, sim.weapons.gun_pitch)   # до step: пуля летит из дула текущей наводки
 	var actions: Dictionary = roles.actions(dt, view.seat, net.is_solo())
-	if view.hud.menu_open and not net.is_solo():
-		# меню открыто: локальный игрок ничего не делает, но симуляция и сеть живут
+	if view.hud.menu_open and net.is_client():
+		# меню открыто: локальный игрок ничего не делает, но сеть и накат снапшотов живут
 		actions["pilot_active"] = false
 		actions["rocket"] = false
 		actions["cannon"] = false
