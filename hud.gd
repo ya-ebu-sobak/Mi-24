@@ -416,7 +416,7 @@ func _draw() -> void:
 			draw_string(font, Vector2(bx + 10, y0 + 22), "ЖИВУЧЕСТЬ УЗЛОВ", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("b79a4a"))
 			for i in dmg.cond.size():
 				var c: float = dmg.cond[i]
-				var y := y0 + 44.0 + i * 20.0
+				var y: float = y0 + 44.0 + i * 20.0
 				var pc := AMBER if c > 0.5 else (Color("ff9a6a") if c > Damage.JAM_THRESHOLD else Color("ff7a5c"))
 				draw_string(font, Vector2(bx + 10, y), Damage.PART_NAMES[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("b79a4a"))
 				draw_rect(Rect2(bx + 82, y - 9.0, 58, 9), Color("6b7a45"), false, 1.0)

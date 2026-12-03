@@ -56,7 +56,7 @@ func hit_near(local_p: Vector3, radius: float, dmg: float) -> bool:
 # Доля располагаемой мощности двигателей 0..1: суммарная живучесть двух
 # двигателей / 2; единственный оставшийся работает с аварийной форсировкой.
 func thrust_factor() -> float:
-	var c := (cond[Part.ENGINE_L] + cond[Part.ENGINE_R]) * 0.5
+	var c: float = (cond[Part.ENGINE_L] + cond[Part.ENGINE_R]) * 0.5
 	if (cond[Part.ENGINE_L] <= 0.0) != (cond[Part.ENGINE_R] <= 0.0):
 		c *= ENGINE_SURGE
 	return c
