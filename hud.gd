@@ -29,8 +29,6 @@ var tgt_alive := 0
 var tgt_total := 0
 var kills := [0, 0]             # сбито по ролям: [пилот, стрелок]
 var markers: Array = []
-var gun_mark := Vector2.ZERO
-var gun_mark_vis := false
 
 # Прицельный комплекс: баллистические марки, захват, упреждение
 var rng_valid := false
@@ -278,12 +276,6 @@ func draw_reticle() -> void:
 			draw_string(font, ball_pos + Vector2(15, -8), "С-8", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, bc)
 		_draw_clip_seg(ball_pos + Vector2(-13, 0), ball_pos + Vector2(-8, 0), bc, 1.5)
 		_draw_clip_seg(ball_pos + Vector2(8, 0), ball_pos + Vector2(13, 0), bc, 1.5)
-	if gun_mark_vis:
-		var mc := Color(1.0, 0.8, 0.3, 0.8)
-		_draw_clip_circle(gun_mark, 5.0, mc, 1.5)
-		if Geometry2D.is_point_in_polygon(gun_mark, glass_poly):
-			draw_circle(gun_mark, 1.5, mc)
-			draw_string(font, gun_mark + Vector2(9, -6), "ПУШКА", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, mc)
 
 func _clip_seg(a: Vector2, b: Vector2, poly: PackedVector2Array) -> Array:
 	# Лианг-Барски по выпуклому контуру: возвращает [p0, p1] видимой части отрезка

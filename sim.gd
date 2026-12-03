@@ -40,7 +40,12 @@ func _on_target_destroyed(id: int, killer: int) -> void:
 func step(dt: float, a: Dictionary) -> void:
 	var aim: Vector2 = a["aim"]
 	if aim != Vector2.ZERO:
-		weapons.aim_gun(aim.x, aim.y)
+		if a.get("aim_abs", false):
+			# абсолютные углы от стрелка (по сети, с prediction у клиента) — выставляем напрямую
+			weapons.gun_yaw = aim.x
+			weapons.gun_pitch = aim.y
+		else:
+			weapons.aim_gun(aim.x, aim.y)
 	# кто нажал гашетку: на хосте merge подставляет rocket_by/cannon_by, иначе — текущее место
 	var seat: int = a.get("seat", 0)
 	weapons.step(dt, a["rocket"], a["cannon"], a.get("rocket_by", seat), a.get("cannon_by", seat))
