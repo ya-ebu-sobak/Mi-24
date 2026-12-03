@@ -35,6 +35,7 @@ func _ready() -> void:
 	# меню HUD строится в setup() и читает game.net — net должен существовать раньше
 	view.setup(sim, roles.ctl)
 	# HUD подписывается на события вертолёта, а не наоборот
+	view.hud.start_selected.connect(start_mode)
 	sim.heli.crashed.connect(func(m: String): view.hud.crash_msg = m)
 	sim.heli.reset_done.connect(func(): view.hud.crash_msg = "")
 	net.state_changed.connect(func(): view.set_seat(net.role))

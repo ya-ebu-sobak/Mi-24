@@ -1,6 +1,8 @@
 extends Control
 # Приборы + экран настройки джойстика (F1).
 
+signal start_selected(hard: bool)   # нажата кнопка на стартовом экране (Аркадный/Хардкор)
+
 const Ctl = preload("res://ctl.gd")
 const Weapons = preload("res://weapons.gd")
 const AMBER := Color("ffb000")
@@ -125,7 +127,7 @@ func _ready() -> void:
 	build_menu()
 	build_start()
 
-# Стартовый экран: выбор режима полёта; игра стоит, пока режим не выбран (кнопки зовут game.start_mode)
+# Стартовый экран: выбор режима полёта; игра стоит, пока режим не выбран (кнопки шлют сигнал start_selected)
 func build_start() -> void:
 	start_center = CenterContainer.new()
 	add_child(start_center)
@@ -153,8 +155,7 @@ func build_start() -> void:
 	v.add_child(hb)
 
 func _on_start_mode(hard: bool) -> void:
-	if game != null:
-		game.start_mode(hard)
+	start_selected.emit(hard)
 
 func close_start() -> void:
 	start_open = false
@@ -353,19 +354,19 @@ func _clip_seg(a: Vector2, b: Vector2, poly: PackedVector2Array) -> Array:
 		return []
 	return [a + d * t0, a + d * t1]
 
-func _draw_clip_seg(a: Vector2, b: Vector2, col: Color, w: float) -> void:
+func _draw_clip_seg(a: Vector2, b: Vector2, color: Color, w: float) -> void:
 	var seg := _clip_seg(a, b, glass_poly)
 	if seg.size() == 2:
-		draw_line(seg[0], seg[1], col, w)
+		draw_line(seg[0], seg[1], color, w)
 
-func _draw_clip_circle(c: Vector2, r: float, col: Color, w: float) -> void:
+func _draw_clip_circle(c: Vector2, r: float, color: Color, w: float) -> void:
 	var steps := 32
 	for i in steps:
 		var a0 := TAU * float(i) / steps
 		var a1 := TAU * float(i + 1) / steps
 		var seg := _clip_seg(c + Vector2(cos(a0), sin(a0)) * r, c + Vector2(cos(a1), sin(a1)) * r, glass_poly)
 		if seg.size() == 2:
-			draw_line(seg[0], seg[1], col, w)
+			draw_line(seg[0], seg[1], color, w)
 
 func _process(_d: float) -> void:
 	adi.visible = show_panel
