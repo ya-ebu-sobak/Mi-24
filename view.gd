@@ -11,7 +11,7 @@ const Terrain = preload("res://terrain.gd")
 const Roles = preload("res://roles.gd")
 const Ballistics = preload("res://ballistics.gd")
 
-const EYE := Vector3(-0.028, 0.45, -3.5)   # глаз лётчика в осях корпуса (кресло пилота в Ми-35М)
+const EYE := Vector3(-0.028, 0.41, -3.5)   # глаз лётчика в осях корпуса (кресло пилота в Ми-35М)
 const GUNNER_SEAT := Vector3(0, 0.32, -4.05)   # кресло стрелка в носовой остеклённой кабине
 # Реальный контур прицельного стекла, снят с грани остекления Mi-35M.obj (материал 2dabbeb3),
 # в осях корпуса: X — вправо, Y — вверх, Z — вперёд. Проецируется на экран в update_reticle.
