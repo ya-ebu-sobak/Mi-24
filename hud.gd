@@ -5,6 +5,7 @@ signal start_selected(hard: bool)   # нажата кнопка на старт�
 
 const Ctl = preload("res://ctl.gd")
 const Weapons = preload("res://weapons.gd")
+const Damage = preload("res://damage.gd")
 const AMBER := Color("ffb000")
 
 var ctl
