@@ -126,6 +126,9 @@ export class Weapons {
   static readonly GUN_REARM_RATE = 40.0;
   static readonly TRACER_EVERY = 3;
 
+  static readonly SELF_SPLASH_R = 9.0;
+  static readonly SELF_SPLASH_DMG = 70.0;
+
   readonly root = new THREE.Group();
   heli!: Heli;
   targets: Targets | null = null;
@@ -255,6 +258,10 @@ export class Weapons {
   }
 
   aimGun(dyaw: number, dpitch: number): void {
+    if (this.heli.dmg.turretJammed()) return;
+    const slew = this.heli.dmg.turretFactor();
+    dyaw *= slew;
+    dpitch *= slew;
     const side =
       this.gunYaw !== 0 ? Math.sign(this.gunYaw) : dyaw !== 0 ? Math.sign(dyaw) : 1.0;
     const a = Math.abs(this.gunYaw);
@@ -358,7 +365,7 @@ export class Weapons {
   }
 
   private fireGun(shooter: number): void {
-    if (this.gunPool() <= 0) {
+    if (this.gunPool() <= 0 || this.heli.dmg.turretJammed()) {
       this.gunCd = 0.3;
       return;
     }
@@ -614,6 +621,15 @@ export class Weapons {
   }
 
   explode(p: THREE.Vector3, power = 1.0): void {
+    // Own blasts damage the airframe when they go off close to it.
+    _tmpQ.copy(this.heli.rot).invert();
+    _tmpV.copy(p).sub(this.heli.pos).applyQuaternion(_tmpQ);
+    this.heli.dmg.hitNear(
+      _tmpV,
+      Weapons.SELF_SPLASH_R * power,
+      Weapons.SELF_SPLASH_DMG * power,
+    );
+
     const group = new THREE.Group();
     group.position.set(p.x, p.y + 0.5, p.z);
     const mat = new THREE.MeshBasicMaterial({

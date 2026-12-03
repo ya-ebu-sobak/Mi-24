@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Ballistics } from '../sim/ballistics';
+import type { Damage } from '../sim/damage';
 import { Roles, Seat, type SeatType } from '../sim/roles';
 import { Sim } from '../sim/sim';
 import { clamp, heightAt } from '../sim/terrain';
@@ -116,6 +117,7 @@ export interface HudFrameState {
   glassPoly: Array<{ x: number; y: number }>;
   headDegX: number;
   headDegY: number;
+  dmg: Damage;
 }
 
 export interface UiSnapshot {
@@ -419,6 +421,9 @@ export class GameEngine {
         this.resetHeli();
       } else if (e.code === 'KeyC' && !this.menuOpen) {
         this.resetView();
+      } else if (!this.menuOpen && /^Digit[1-5]$/.test(e.code)) {
+        // Debug: damage one node (engines, rotor, tail, turret)
+        this.sim.heli.dmg.hit(Number(e.code.slice(5)) - 1, 100.0);
       }
     }
 
@@ -921,6 +926,7 @@ export class GameEngine {
       glassPoly,
       headDegX: THREE.MathUtils.radToDeg(this.headX),
       headDegY: THREE.MathUtils.radToDeg(this.headY),
+      dmg: heli.dmg,
     });
   }
 

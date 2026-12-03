@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Damage } from './damage';
 import { clamp, heightAt } from './terrain';
 
 export interface PilotCommand {
@@ -53,6 +54,7 @@ export class Heli {
   isCrashed = false;
   hardcore = false;
   crashMsg = '';
+  readonly dmg = new Damage();
 
   onCrashed?: (msg: string) => void;
   onReset?: () => void;
@@ -72,6 +74,7 @@ export class Heli {
     this.e_col = 0;
     this.isCrashed = false;
     this.crashMsg = '';
+    this.dmg.reset();
     this.onReset?.();
   }
 
@@ -164,6 +167,7 @@ export class Heli {
     if (_vb.y < -8.0 && hs < 12.0) {
       T *= Math.max(0.45, 1.0 - (-_vb.y - 8.0) * 0.07);
     }
+    T *= this.dmg.thrustFactor() * this.dmg.rotorFactor();
 
     const dx = this.hardcore ? 0.0035 : 0.012;
     const dy = this.hardcore ? 0.015 : 0.06;
@@ -186,17 +190,22 @@ export class Heli {
     const mPit = this.hardcore ? 0.6 : 1.7;
     const mRol = this.hardcore ? 0.8 : 2.4;
 
-    this.w.x += (-this.e_pit * mPit * ef - dPit * this.w.x) * dt;
-    this.w.z += (-this.e_rol * mRol * ef - dRol * this.w.z) * dt;
+    const rf = this.dmg.rotorFactor();
+    this.w.x += (-this.e_pit * mPit * ef * rf - dPit * this.w.x) * dt;
+    this.w.z += (-this.e_rol * mRol * ef * rf - dRol * this.w.z) * dt;
     if (this.hardcore) {
       this.w.x = clamp(this.w.x, -0.55, 0.55);
       this.w.z = clamp(this.w.z, -0.8, 0.8);
     }
+    // Damaged tail weakens the pedals; a destroyed tail rotor leaves the
+    // main-rotor torque uncompensated and the helicopter spins.
+    const tf = this.dmg.tailFactor();
     this.w.y +=
-      (-this.e_yaw * 1.8 -
-        (col - 0.49) * 2.5 * (1.0 - Heli.TAIL_AUTO) -
+      (-this.e_yaw * 1.8 * tf -
+        (col - 0.49) * 2.5 * (1.0 - Heli.TAIL_AUTO * tf) -
         1.1 * this.w.y -
-        0.01 * clamp(_vb.x, -30.0, 30.0)) *
+        0.01 * clamp(_vb.x, -30.0, 30.0) -
+        (1.0 - tf) * 2.2 * col) *
       dt;
 
     const ang = this.w.length() * dt;

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { GameEngine, HudFrameState } from '../engine/engine';
+import { Damage } from '../sim/damage';
 import { Seat } from '../sim/roles';
 
 interface Props {
@@ -396,11 +397,55 @@ export function HudCanvas({ engine, started, menuOpen, pointerLocked }: Props) {
         ctx.textAlign = 'left';
       }
 
+      // Node survivability panel (engines, rotor, tail, turret)
+      const dmg = f.dmg;
+      if (dmg && !dmg.intact()) {
+        const px0 = w * 0.5 - 230;
+        const py0 = h - 154;
+
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#ff7a5c';
+        ctx.font = 'bold 15px monospace';
+        ctx.fillText(`ОТКАЗ: ${dmg.failedText()}`, w * 0.5, py0 - 12);
+        ctx.textAlign = 'left';
+
+        if (f.showPanel) {
+          const bx = px0 + 470;
+          ctx.fillStyle = 'rgba(15, 19, 14, 0.86)';
+          ctx.fillRect(bx, py0, 150, 140);
+          ctx.strokeStyle = '#3b4632';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(bx, py0, 150, 140);
+          ctx.fillStyle = '#b79a4a';
+          ctx.font = '12px monospace';
+          ctx.fillText('ЖИВУЧЕСТЬ УЗЛОВ', bx + 10, py0 + 22);
+          for (let i = 0; i < dmg.cond.length; i++) {
+            const c = dmg.cond[i];
+            const ry = py0 + 44 + i * 20;
+            ctx.fillStyle = '#b79a4a';
+            ctx.font = '12px monospace';
+            ctx.fillText(Damage.PART_NAMES[i], bx + 10, ry);
+            ctx.strokeStyle = '#6b7a45';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(bx + 82, ry - 9, 58, 9);
+            if (c > 0.0) {
+              ctx.fillStyle =
+                c > 0.5
+                  ? AMBER
+                  : c > Damage.JAM_THRESHOLD
+                    ? '#ff9a6a'
+                    : '#ff7a5c';
+              ctx.fillRect(bx + 82, ry - 9, 58 * c, 9);
+            }
+          }
+        }
+      }
+
       // Top controls hint & status
       ctx.font = '13px monospace';
       ctx.fillStyle = 'rgba(220, 214, 190, 0.9)';
       ctx.fillText(
-        'F1 настройки · W/S шаг · Стрелки циклик · A/D педали · Alt обзор · TAB пилот/стрелок · ПКМ зум/прицел · F снаряд · R сброс',
+        'F1 настройки · W/S шаг · Стрелки циклик · A/D педали · Alt обзор · TAB пилот/стрелок · ПКМ зум/прицел · F снаряд · R сброс · 1—5 урон узлов',
         14,
         24,
       );
