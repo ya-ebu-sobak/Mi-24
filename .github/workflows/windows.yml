@@ -1,0 +1,55 @@
+name: Build Windows
+
+on:
+  push:
+    branches: [main, "vibe/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Godot 4.7
+        run: |
+          curl -fsSL -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.7-stable/Godot_v4.7-stable_linux.x86_64.zip
+          unzip -o /tmp/godot.zip -d /tmp/godot
+          sudo install -m 755 /tmp/godot/Godot_v4.7-stable_linux.x86_64 /usr/local/bin/godot
+          godot --version
+
+      - name: Install export templates
+        run: |
+          curl -fsSL -o /tmp/templates.tpz https://github.com/godotengine/godot/releases/download/4.7-stable/Godot_v4.7-stable_export_templates.tpz
+          unzip -o /tmp/templates.tpz -d /tmp/templates
+          mkdir -p ~/.local/share/godot/export_templates/4.7.stable
+          cp -a /tmp/templates/templates/. ~/.local/share/godot/export_templates/4.7.stable/
+          ls ~/.local/share/godot/export_templates/4.7.stable/ | head
+          test -f ~/.local/share/godot/export_templates/4.7.stable/windows_release_x86_64.exe
+
+      - name: Import assets
+        run: godot --headless --import
+
+      - name: Export Windows build
+        run: |
+          mkdir -p build
+          godot --headless --export-release "Windows Desktop" build/Mi24.exe
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mi24-windows
+          path: build/Mi24.exe
+
+      - name: Publish to release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: windows
+          name: "Ми-24 — сборка для Windows (последняя)"
+          body: "Автосборка из main. Скачай Mi24.exe и запускай — Godot не нужен."
+          files: build/Mi24.exe
+          make_latest: true
