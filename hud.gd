@@ -19,6 +19,7 @@ var crash_msg := ""
 var menu_open := false
 var show_panel := true
 var head_info := ""
+var dmg                     # damage.gd, выставляет view.setup; null — панели повреждений нет
 var ammo := 0
 var ammo_max := 0
 var seat := 0                   # 0 — пилот, 1 — стрелок
@@ -407,8 +408,28 @@ func _draw() -> void:
 		draw_rect(Rect2(x0 + 390, y0 + 114 - col * 100.0, 18, col * 100.0), AMBER)
 		draw_line(Vector2(x0 + 385, y0 + 65), Vector2(x0 + 413, y0 + 65), Color.WHITE, 2.0)
 		draw_string(font, Vector2(x0 + 372, y0 + 134), "шаг %d%%" % int(col * 100.0), HORIZONTAL_ALIGNMENT_CENTER, 54, 13, AMBER)
+		# панель живучести узлов (двигатели, ротор, хвост, турель) — рядом с основной
+		if dmg != null and not dmg.intact():
+			var bx := x0 + 470.0
+			draw_rect(Rect2(bx, y0, 150, 140), Color(0.06, 0.075, 0.055, 0.85))
+			draw_rect(Rect2(bx, y0, 150, 140), Color("3b4632"), false, 2.0)
+			draw_string(font, Vector2(bx + 10, y0 + 22), "ЖИВУЧЕСТЬ УЗЛОВ", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("b79a4a"))
+			for i in dmg.cond.size():
+				var c: float = dmg.cond[i]
+				var y := y0 + 44.0 + i * 20.0
+				var pc := AMBER if c > 0.5 else (Color("ff9a6a") if c > Damage.JAM_THRESHOLD else Color("ff7a5c"))
+				draw_string(font, Vector2(bx + 10, y), Damage.PART_NAMES[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("b79a4a"))
+				draw_rect(Rect2(bx + 82, y - 9.0, 58, 9), Color("6b7a45"), false, 1.0)
+				if c > 0.0:
+					draw_rect(Rect2(bx + 82, y - 9.0, 58.0 * c, 9), pc)
 	
-	draw_string(font, Vector2(12, 24), "F1 джойстик · мышь — управление · ЛКAlt — свободный обзор · C сброс зума · F4 HUD · R сброс · TAB стрелок/пилот · G пушка · F снаряд · F5 цели заново", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.85, 0.82, 0.7))
+	# плашка отказов — видна и при скрытой панели (F4)
+	if dmg != null and not dmg.intact():
+		var ft: String = dmg.failed_text()
+		if ft != "":
+			draw_string(font, Vector2(0, y0 - 12.0), "ОТКАЗ: " + ft, HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 16, Color("ff7a5c"))
+	
+	draw_string(font, Vector2(12, 24), "F1 джойстик · мышь — управление · ЛКAlt — свободный обзор · C сброс зума · F4 HUD · R сброс · TAB стрелок/пилот · G пушка · F снаряд · F5 цели заново · 1—5 урон узлов (соло)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.85, 0.82, 0.7))
 	if head_info != "":
 		draw_string(font, Vector2(12, 84), head_info, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("9fe0ff"))
 	if ctl.device() < 0:

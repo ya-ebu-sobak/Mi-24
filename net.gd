@@ -15,7 +15,7 @@ extends Node
 #   хост -> клиент, каждый тик физики, unreliable: снапшот PackedFloat32Array (компактный).
 #     Раскладка: [0] t; [1..3] pos; [4..6] vel; [7..10] rot xyzw; [11..14] ic/ip/ir/iy;
 #     [15] cr (0/1); [16] длина cm; затем коды символов cm; затем am, ghe, gap (пулы пушки),
-#     atm (боезапас ПТУР),
+#     atm (боезапас ПТУР), dg (5 живучестей узлов damage.gd),
 #     kl0, kl1, ck; затем число целей и их hp (targets.snapshot()). На клиенте декодируется обратно в словарь.
 #     Наводка турели: клиент — авторитет (локальное prediction + абсолютные углы в actions),
 #     хост выставляет их напрямую и стреляет по ним.
@@ -296,6 +296,7 @@ func _encode_snapshot() -> PackedFloat32Array:
 	p.append(float(w.gun_ammo))
 	p.append(float(w.gun_ammo_ap))
 	p.append(float(w.atgm_ammo))
+	p.append_array(PackedFloat32Array(sim.heli.dmg.snapshot()))
 	p.append(float(sim.kills[0]))
 	p.append(float(sim.kills[1]))
 	p.append(float(sim.targets.clock))
@@ -311,10 +312,10 @@ func _decode_snapshot(p: PackedFloat32Array) -> Dictionary:
 	for j in cm_len:
 		cm += String.chr(int(p[17 + j]))
 	var i := 17 + cm_len
-	var kl := [int(p[i + 4]), int(p[i + 5])]
-	var tg_n := int(p[i + 7])
+	var kl := [int(p[i + 9]), int(p[i + 10])]
+	var tg_n := int(p[i + 12])
 	var tg: Array = []
-	tg.assign(p.slice(i + 8, i + 8 + tg_n))
+	tg.assign(p.slice(i + 13, i + 13 + tg_n))
 	return {
 		"t": float(p[0]),
 		"pos": Vector3(p[1], p[2], p[3]),
@@ -325,7 +326,8 @@ func _decode_snapshot(p: PackedFloat32Array) -> Dictionary:
 		"cm": cm,
 		"am": int(p[i]), "ghe": int(p[i + 1]), "gap": int(p[i + 2]),
 		"atm": int(p[i + 3]),
-		"kl": kl, "ck": float(p[i + 6]), "tg": tg,
+		"dg": p.slice(i + 4, i + 9),
+		"kl": kl, "ck": float(p[i + 11]), "tg": tg,
 	}
 
 func _send_event(kind: String, pos: Vector3, vel: Vector3, dir: Vector3 = Vector3.ZERO,
@@ -385,6 +387,7 @@ func _play(dt: float) -> void:
 	# наводку турели у клиента не трогаем: клиент — авторитет aim (prediction), хост зеркалит его углы
 	w.set_ammo(int(b["am"]), int(b["ghe"]), int(b["gap"]))
 	w.atgm_ammo = int(b["atm"])
+	h.dmg.apply_snapshot(b["dg"])
 	sim.kills = (b["kl"] as Array).duplicate()
 	var tg = sim.targets
 	tg.apply_snapshot(b["tg"])
