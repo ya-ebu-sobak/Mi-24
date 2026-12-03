@@ -57,6 +57,12 @@
 - Изменения доставляются через pull request в `main`
 - Пушить можно только в ветку незакрытого (неслитого) PR либо в новую ветку; обновлять ветки уже влитых PR нельзя
 
+## Экспорт в exe (Windows)
+- Команда: `godot --headless --export-release "Windows Desktop" build/Mi24.exe` (пресет в `export_presets.cfg`; папку `build/` создать заранее)
+- Нужны export templates точной версии движка: распаковать `Godot_v4.7.2-stable_export_templates.tpz` → `templates/windows_*_x86_64*.exe` в `~/.local/share/godot/export_templates/4.7.2.stable/`
+- Результат — один `Mi24.exe` (~140 МБ, pck вшит), без Godot; для передачи через репозиторий жать в zip (~57 МБ — лимит GitHub 100 МБ на файл) и коммитить на ветку; ассеты GitHub Release из песочницы залить нельзя (uploads.github.com блокируется)
+- В собранный exe попадает только то, что влито в `main`
+
 ## Кооп (план: пилот + стрелок по сети)
 Целевой вариант выбран: **сетевой кооп на одном вертолёте**, host-authoritative (Godot High-Level Multiplayer + ENet). Split-screen не делаем.
 
