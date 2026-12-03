@@ -5,6 +5,7 @@ extends Node3D
 # Использование: weapons.heli = heli; weapons.step(dt, trigger_pressed)
 
 const Terrain = preload("res://terrain.gd")
+const Ballistics = preload("res://ballistics.gd")
 
 const PYLONS := [Vector3(-2.3, -0.35, -1.2), Vector3(2.3, -0.35, -1.2)]  # в осях корпуса: левый, правый
 const ATGM_RAILS := [Vector3(-3.4, -0.2, -1.6), Vector3(3.4, -0.2, -1.6)]  # пусковые рельсы ПТУР на внешнем крыле
@@ -39,7 +40,7 @@ const HE_DMG := 14.0
 const HE_SPLASH := 4.0          # радиус осколочного поля, м
 const AP_DMG := 26.0
 const ATGM_SPEED := 300.0       # целевая скорость ПТУР, м/с
-const ATGM_TURN := 3.5          # скорость наведения (подвода к линии прицеливания), 1/с
+const ATGM_TURN := 6.0          # скорость наведения (подвода к лазерной точке), 1/с
 const ATGM_LIFE := 12.0
 const ATGM_DMG := 190.0
 const ATGM_SPLASH := 8.0
@@ -105,6 +106,8 @@ var gun_barrel := 0             # чередование стволов (0 — �
 var shell_type := SHELL_HE      # текущий тип снаряда пушки (F — цикл; в коопе применяет sim/net)
 var atgm_ammo := ATGM_AMMO
 var atgm_acc := 0.0
+var laser_point := Vector3.ZERO  # точка падения лазера прицела (пересчитывается раз в кадр)
+var laser_valid := false
 # Поставщик дула (main отдаёт cockpit.gun_muzzle_body): Callable(right: bool) -> Vector3 в осях корпуса.
 # Если не задан (мешы турели не найдены), пули летят из GUN_MOUNT, как раньше.
 var muzzle_of: Callable = Callable()
@@ -249,8 +252,21 @@ func step(dt: float, trigger: bool, gun_trigger: bool = false, rocket_shooter: i
 
 # Только полёт уже выпущенных снарядов (клиент коопа: стреляет хост, урон — через снапшоты)
 func step_visuals(dt: float) -> void:
+	_update_laser()
 	_update_rockets(dt)
 	_update_bullets(dt)
+
+# Лазер прицела: луч из дула вдоль турели до цели/рельефа. Считается раз в кадр,
+# ПТУРы наводятся на эту точку (у клиента свой cockpit — лазер есть и там)
+func _update_laser() -> void:
+	laser_valid = false
+	if heli.is_crashed:
+		return
+	var res: Dictionary = Ballistics.ray_hit(gun_muzzle_world(), gun_dir_world(), 4500.0, targets)
+	if res.is_empty():
+		return
+	laser_point = res["pos"]
+	laser_valid = true
 
 # ---------------------------------------------------------------- пуск
 
@@ -389,13 +405,22 @@ func _update_rockets(dt: float) -> void:
 		_orient(r)
 		r.trail.global_position = r.pos
 
-# SACLOS: ракета подтягивается на луч из дула вдоль текущего направления турели
+# SACLOS: ракета летит в лазерную точку прицела; без захвата — в ближайшую точку луча турели
+# (но не ближе 30 м от дула, иначе ракета разворачивается назад и крутится у вертолёта);
+# у цели скорость снижается — ракета не проскакивает и не выписывает петлю вокруг точки
 func _guide_atgm(r: Rocket, dt: float) -> void:
 	var origin: Vector3 = gun_muzzle_world()
 	var adir: Vector3 = gun_dir_world()
-	var along: float = maxf(2.0, (r.pos - origin).dot(adir))
-	var aim: Vector3 = origin + adir * along
-	var desired: Vector3 = (aim - r.pos).normalized() * ATGM_SPEED
+	var aim: Vector3
+	if laser_valid:
+		aim = laser_point
+	else:
+		var along: float = maxf(30.0, (r.pos - origin).dot(adir))
+		aim = origin + adir * along
+	var to: Vector3 = aim - r.pos
+	var dist: float = to.length()
+	var vdes: float = clampf(dist * 3.0, 80.0, ATGM_SPEED)
+	var desired: Vector3 = to / maxf(dist, 0.001) * vdes
 	r.vel = r.vel.lerp(desired, minf(1.0, ATGM_TURN * dt))
 
 # Проверка пересечения отрезка с землёй (за кадр ракета пролетает ~5 м, берём шаг 2 м).
