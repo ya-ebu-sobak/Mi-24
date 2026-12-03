@@ -57,6 +57,12 @@
 - Изменения доставляются через pull request в `main`
 - Пушить можно только в ветку незакрытого (неслитого) PR либо в новую ветку; обновлять ветки уже влитых PR нельзя
 
+## Лаунчер
+- `launcher/` — маленький .exe-лаунчер (Go, только stdlib, WinAPI). Окно «ИГРАТЬ»: ищет игру (`Mi24.exe`) рядом с собой, в `build/` рядом и в `../build/`, запускает и закрывается; если не нашёл — сообщение об ошибке
+- Сборка: `tools/build_launcher.sh` (кросс-компиляция `GOOS=windows GOARCH=amd64`, `-H windowsgui`); готовый `launcher/Mi24-Launcher.exe` коммитится в репозиторий, чтобы можно было скачать без сборки
+- Иконка/манифест: `tools/make_launcher_icon.py` генерирует `launcher/icon.ico`, `rsrc -ico ... -manifest ...` делает `launcher/rsrc_windows_amd64.syso` (подхватывается `go build` автоматически); перегенерация нужна только при смене иконки
+- Лаунчер НЕ запускает игру сам по себе: рядом должен лежать экспортированный `build/Mi24.exe` (пресет «Windows Desktop» в `export_presets.cfg`)
+
 ## Кооп (план: пилот + стрелок по сети)
 Целевой вариант выбран: **сетевой кооп на одном вертолёте**, host-authoritative (Godot High-Level Multiplayer + ENet). Split-screen не делаем.
 

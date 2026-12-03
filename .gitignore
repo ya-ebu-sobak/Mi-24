@@ -3,3 +3,6 @@
 
 # Godot editor crash snapshots
 *.tmp
+
+# Экспорт игры (пресет «Windows Desktop»)
+build/
