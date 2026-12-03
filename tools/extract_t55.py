@@ -1,4 +1,5 @@
 # Разовый скрипт: извлекает Т-55 из FBX-пака Strike Fighters в assets/opfor/t-55.glb (текстуры запечены).
+import math
 import struct
 
 class FbxNode:
@@ -173,6 +174,11 @@ def extract(gid):
                 return (vi, ni, ui)
 
             for k in range(1, n_poly - 1):
+                a, b, c = (pos[idxs[j]] for j in (0, k, k + 1))
+                ux, uy, uz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
+                vx, vy, vz = c[0] - a[0], c[1] - a[1], c[2] - a[2]
+                if abs(uy * vz - uz * vy) + abs(uz * vx - ux * vz) + abs(ux * vy - uy * vx) < 1e-9:
+                    continue
                 tris.append((m, corner(0), corner(k), corner(k + 1)))
             poly_start = i + 1
     return pos, normals, uvs, tris
@@ -184,6 +190,24 @@ print("tris hull/turret/barrel:", len(tris_h), len(tris_t), len(tris_b))
 
 def xf(p):
     return (-SCALE * p[0], SCALE * p[1] + GROUND_Y, -SCALE * p[2])
+
+def smooth_normals(pos, tris):
+    acc = defaultdict(lambda: [0.0, 0.0, 0.0])
+    for tri in tris:
+        a, b, c = (pos[t[0]] for t in tri[1:])
+        ux, uy, uz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
+        vx, vy, vz = c[0] - a[0], c[1] - a[1], c[2] - a[2]
+        nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+        for t in tri[1:]:
+            e = acc[pos[t[0]]]
+            e[0] += nx
+            e[1] += ny
+            e[2] += nz
+    out = {}
+    for k, v in acc.items():
+        L = math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) or 1.0
+        out[k] = (-v[0] / L, v[1] / L, -v[2] / L)
+    return out
 
 from pygltflib import Buffer
 gltf = GLTF2()
@@ -233,7 +257,8 @@ gltf.materials = [mat_hull, mat_dull, mat_turret]
 
 gltf.accessors = []
 
-def prim(pos, normals, uvs, tris, mat_map):
+def prim(pos, uvs, tris, mat_map):
+    snorm = smooth_normals(pos, tris)
     groups = defaultdict(list)
     for tri in tris:
         groups[tri[0]].append(tri)
@@ -248,8 +273,8 @@ def prim(pos, normals, uvs, tris, mat_map):
                     table[key] = len(P) // 3
                     q = xf(pos[vi])
                     P += [q[0], q[1], q[2]]
-                    Nn += list(normals[ni])
-                    Uu += list(uvs[ui])
+                    Nn += list(snorm[pos[vi]])
+                    Uu += [uvs[ui][0], 1.0 - uvs[ui][1]]
                 idxs.append(table[key])
         bvp = add_view(struct.pack("<%df" % len(P), *P))
         bvn = add_view(struct.pack("<%df" % len(Nn), *Nn))
@@ -279,9 +304,9 @@ def make_acc(count, bv, typ, comp, pmin=None, pmax=None):
     return a
 
 mat_of = {0: 0, 1: 2, 2: 1}
-prims = prim(pos_h, nrm_h, uv_h, tris_h, mat_of)
-prims += prim(pos_t, nrm_t, uv_t, tris_t, {0: 2})
-prims += prim(pos_b, nrm_b, uv_b, tris_b, {0: 2})
+prims = prim(pos_h, uv_h, tris_h, mat_of)
+prims += prim(pos_t, uv_t, tris_t, {0: 2})
+prims += prim(pos_b, uv_b, tris_b, {0: 2})
 gltf.meshes = [Mesh(primitives=prims)]
 
 gltf.nodes = [Node(name="T-55", mesh=0)]
