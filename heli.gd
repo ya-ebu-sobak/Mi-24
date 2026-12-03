@@ -28,6 +28,7 @@ var i_yaw := 0.0
 var e_pit := 0.0
 var e_rol := 0.0
 var e_yaw := 0.0
+var e_col := 0.0   # раскрутка тяги: циклик меняется мгновенно, обороты винта — с инерцией
 
 var is_crashed := false
 var hardcore := false          # хардкор: сильнее инерция, слабее демпфирование и драг — вертолёт тяжелее
@@ -44,6 +45,7 @@ func reset(spawn := Vector3(0, GEAR, 0)) -> void:
 	e_pit = 0.0
 	e_rol = 0.0
 	e_yaw = 0.0
+	e_col = 0.0
 	is_crashed = false
 	reset_done.emit()
 
@@ -100,7 +102,11 @@ func _apply_cmd(dt: float, cmd: Dictionary) -> void:
 		i_col = clampf(i_col + float(cmd.get("dcol", 0.0)) * dt, 0.0, 1.0)
 
 func _integrate(dt: float) -> void:
-	var col := i_col
+	# Тяга следует за цикликом с инерцией раскрутки винта: в хардкоре двигатель тяжёлый,
+	# падение нельзя «загасить» мгновенным выбросом шага
+	var tau_col := 1.1 if hardcore else 0.15
+	e_col += (i_col - e_col) * (1.0 - exp(-dt / tau_col))
+	var col := e_col
 	# Лаг винта: в хардкоре циклик "догоняет" команды заметно дольше
 	var tau_cyc := 0.5 if hardcore else 0.15
 	var tau_ped := 0.3 if hardcore else 0.10
@@ -138,10 +144,14 @@ func _integrate(dt: float) -> void:
 	# наклонённый сам не выравнивается
 	var d_pit := 0.45 if hardcore else 1.4
 	var d_rol := 0.55 if hardcore else 1.8
-	var m_pit := 1.0 if hardcore else 1.7
-	var m_rol := 1.4 if hardcore else 2.4
+	var m_pit := 0.6 if hardcore else 1.7
+	var m_rol := 0.8 if hardcore else 2.4
 	w.x += (-e_pit * m_pit * ef - d_pit * w.x) * dt
 	w.z += (-e_rol * m_rol * ef - d_rol * w.z) * dt
+	if hardcore:
+		# потолок угловой скорости: бочку сделать нельзя, крен/тангаж нарастают медленно
+		w.x = clampf(w.x, -0.55, 0.55)
+		w.z = clampf(w.z, -0.8, 0.8)
 	w.y += (-e_yaw * 1.8 - (col - 0.49) * 2.5 * (1.0 - TAIL_AUTO) - 1.1 * w.y - 0.01 * clampf(vb.x, -30.0, 30.0)) * dt
 	var ang := w.length() * dt
 	if ang > 1e-8:
