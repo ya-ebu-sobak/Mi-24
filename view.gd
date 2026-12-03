@@ -321,7 +321,6 @@ func update_sight(pos: Vector3, rot: Quaternion) -> void:
 	hud.ball_vis = false
 	hud.lead_vis = false
 	hud.lock_vis = false
-	hud.gun_mark_vis = false
 	hud.tof = 0.0
 	if heli.is_crashed:
 		return
@@ -366,10 +365,6 @@ func update_sight(pos: Vector3, rot: Quaternion) -> void:
 			hud.ball_kind = "С-8"
 			hud.tof = rsol["tof"]
 			hud.ball_vis = true
-		var gsol := Ballistics.impact_point(weapons.gun_muzzle_world(), heli.vel + weapons.gun_dir_world() * weapons.GUN_SPEED, 0.0, 0.0, weapons.GUN_LIFETIME, targets)
-		hud.gun_mark_vis = not gsol.is_empty() and not cam.is_position_behind(gsol["pos"])
-		if hud.gun_mark_vis:
-			hud.gun_mark = cam.unproject_position(gsol["pos"])
 
 func build_markers() -> Array:
 	var targets = sim.targets

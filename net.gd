@@ -13,10 +13,10 @@ extends Node
 #   клиент -> хост, каждый тик физики, unreliable: словарь действий роли
 #     (rocket/cannon/aim/reset_pad; pilot не используется — пилот сидит на хосте).
 #   хост -> клиент, каждый тик физики, unreliable: снапшот
-#     {t, pos, vel, rot, ic/ip/ir/iy, cr/cm, gy/gp, am/ga, tg, ck, kl} —
-#     вертолёт, турель, боезапас, цели (targets.snapshot()), часы целей и счёт сбитого по ролям.
-#     Наводку турели клиент предсказывает локально (aim применяется сразу), gy/gp — только
-#     для подтяжки, когда стрелок не ведёт пушку.
+#     {t, pos, vel, rot, ic/ip/ir/iy, cr/cm, am/ga, tg, ck, kl} —
+#     вертолёт, боезапас, цели (targets.snapshot()), часы целей и счёт сбитого по ролям.
+#     Наводка турели: клиент — авторитет (локальное prediction + абсолютные углы в actions),
+#     хост выставляет их напрямую и стреляет по ним.
 #   хост -> клиент, по событию, reliable: выстрел ("r" ракета / "c" пушка, pos, vel) —
 #     у клиента спавнится визуал (local=false, урон не наносит; урон авторитетен на хосте).
 #
@@ -47,8 +47,6 @@ var host_crash_msg := ""           # текст аварии (для снапш�
 var remote_actions := {}           # последний словарь действий стрелка (на хосте)
 
 var _t := 0.0                      # сетевые часы хоста (тик физики)
-var _ct := 0.0                     # часы клиента (тик физики)
-var _last_aim_t := -10.0           # когда клиент последний раз вёл пушку (для prediction)
 var _buf: Array = []               # снапшоты клиента [{t, s}]
 var _play_t := -1.0                # отставшее время воспроизведения на клиенте
 var _last_crashed := false
@@ -170,12 +168,13 @@ func step(dt: float, actions: Dictionary, sim_ref) -> void:
 			sim.step(dt, _merge(actions))
 			_send_snapshot()
 		Mode.CLIENT:
-			_ct += dt
 			var aim: Vector2 = actions.get("aim", Vector2.ZERO)
 			if aim != Vector2.ZERO:
 				# prediction: свою наводку применяем локально сразу, не ждя снапшота
-				_last_aim_t = _ct
 				sim.weapons.aim_gun(aim.x, aim.y)
+			# хосту уходим абсолютные углы: клиент — авторитет наводки, потеря пакета не копит рассинхрон
+			actions["aim"] = Vector2(sim.weapons.gun_yaw, sim.weapons.gun_pitch)
+			actions["aim_abs"] = true
 			_send_actions(actions)
 			sim.weapons.step_visuals(dt)
 			_play(dt)
@@ -204,6 +203,7 @@ func _merge(a: Dictionary) -> Dictionary:
 		"rocket_by": a["seat"] if a["rocket"] else int(remote_actions.get("seat", Roles.Seat.GUNNER)),
 		"cannon_by": a["seat"] if a["cannon"] else int(remote_actions.get("seat", Roles.Seat.GUNNER)),
 		"aim": remote_actions.get("aim", Vector2.ZERO),
+		"aim_abs": true,
 		"reset_pad": a["reset_pad"] or remote_actions.get("reset_pad", false),
 	}
 
@@ -245,7 +245,6 @@ func _send_snapshot() -> void:
 		"pos": h.pos, "vel": h.vel, "rot": h.rot,
 		"ic": h.i_col, "ip": h.i_pit, "ir": h.i_rol, "iy": h.i_yaw,
 		"cr": h.is_crashed, "cm": host_crash_msg,
-		"gy": w.gun_yaw, "gp": w.gun_pitch,
 		"am": w.ammo_total(), "ga": w.gun_ammo,
 		"tg": sim.targets.snapshot(), "ck": sim.targets.clock,
 		"kl": sim.kills.duplicate(),
@@ -290,14 +289,7 @@ func _play(dt: float) -> void:
 		_last_crashed = b["cr"]
 		crash_msg_changed.emit(b["cm"] if b["cr"] else "")
 	var w = sim.weapons
-	var gy := lerpf(a["gy"], b["gy"], k)
-	var gp := lerpf(a["gp"], b["gp"], k)
-	if _ct - _last_aim_t > 0.4:
-		# стрелок не ведёт пушку — плавно подтягиваем к авторитетному значению из снапшота
-		var kk := minf(1.0, 4.0 * dt)
-		w.gun_yaw = lerpf(w.gun_yaw, gy, kk)
-		w.gun_pitch = lerpf(w.gun_pitch, gp, kk)
-	# пока стрелок ведёт пушку — работает локальное prediction, снапшот не перезаписывает
+	# наводку турели у клиента не трогаем: клиент — авторитет aim (prediction), хост зеркалит его углы
 	w.set_ammo(int(b["am"]), int(b["ga"]))
 	sim.kills = (b["kl"] as Array).duplicate()
 	var tg = sim.targets

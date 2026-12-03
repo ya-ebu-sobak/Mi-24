@@ -57,7 +57,8 @@ func _input(e: InputEvent) -> void:
 
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo:
-		if e.keycode == KEY_R and net.is_solo():
+		if e.keycode == KEY_R and not net.is_client():
+			# рестарт вертолёта: в соло и у пилота-хоста в коопе (клиенту состояние придёт со снапшотами)
 			sim.reset()
 		elif e.keycode == KEY_F1 or e.keycode == KEY_ESCAPE:
 			view.hud.toggle_menu()
