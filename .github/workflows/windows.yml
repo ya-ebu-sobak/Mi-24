@@ -25,9 +25,9 @@ jobs:
         run: |
           curl -fsSL -o /tmp/templates.tpz https://github.com/godotengine/godot/releases/download/4.7-stable/Godot_v4.7-stable_export_templates.tpz
           unzip -o /tmp/templates.tpz -d /tmp/templates
-          mkdir -p ~/.local/share/godot/export_templates
-          find /tmp/templates -maxdepth 3 -mindepth 1 -type d -name "*.stable" -exec cp -a {} ~/.local/share/godot/export_templates/ \;
-          ls -la ~/.local/share/godot/export_templates/ 2>/dev/null || true
+          mkdir -p ~/.local/share/godot/export_templates/4.7.stable
+          cp -a /tmp/templates/templates/. ~/.local/share/godot/export_templates/4.7.stable/
+          ls ~/.local/share/godot/export_templates/4.7.stable/ | head
           test -f ~/.local/share/godot/export_templates/4.7.stable/windows_release_x86_64.exe
 
       - name: Import assets
