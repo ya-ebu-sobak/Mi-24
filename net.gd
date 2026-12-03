@@ -12,9 +12,10 @@ extends Node
 # Что уходит по сети:
 #   клиент -> хост, каждый тик физики, unreliable: словарь действий роли
 #     (rocket/cannon/aim/reset_pad; pilot не используется — пилот сидит на хосте).
-#   хост -> клиент, каждый тик физики, unreliable: снапшот
-#     {t, pos, vel, rot, ic/ip/ir/iy, cr/cm, am/ga, tg, ck, kl} —
-#     вертолёт, боезапас, цели (targets.snapshot()), часы целей и счёт сбитого по ролям.
+#   хост -> клиент, каждый тик физики, unreliable: снапшот PackedFloat32Array (компактный).
+#     Раскладка: [0] t; [1..3] pos; [4..6] vel; [7..10] rot xyzw; [11..14] ic/ip/ir/iy;
+#     [15] cr (0/1); [16] длина cm; затем коды символов cm; затем am, ga, kl0, kl1, ck;
+#     затем число целей и их hp (targets.snapshot()). На клиенте декодируется обратно в словарь.
 #     Наводка турели: клиент — авторитет (локальное prediction + абсолютные углы в actions),
 #     хост выставляет их напрямую и стреляет по ним.
 #   хост -> клиент, по событию, reliable: выстрел ("r" ракета / "c" пушка, pos, vel) —
@@ -33,6 +34,9 @@ const MAX_CLIENTS := 1
 const INTERP_DELAY := 0.05    # отрисовка на клиенте отстаёт от снапшотов, с
 const CLOCK_EPS := 0.1        # правка часов целей только при заметном расхождении
 const SNAP_KEEP := 30         # размер буфера снапшотов
+const STARVE_TIME := 0.12     # сколько секунд без свежих снапшотов — включаем экстраполяцию
+const EXTRAP_MAX := 0.35      # максимум экстраполяции вперёд по скорости, с
+const PING_PERIOD := 0.5      # период замера пинга, с
 
 signal state_changed()
 signal crash_msg_changed(msg: String)
@@ -51,6 +55,11 @@ var _buf: Array = []               # снапшоты клиента [{t, s}]
 var _play_t := -1.0                # отставшее время воспроизведения на клиенте
 var _last_crashed := false
 var _crash_wired := false
+var ping_ms := -1                  # RTT клиент-хост (-1 — не измерен)
+var _ping_cd := 0.0
+var _since_newest := 100.0         # секунд с последнего свежего снапшота (голодание)
+var _was_starved := false
+var _corr := Vector3.ZERO          # сглаженный возврат после экстраполяции
 
 func is_solo() -> bool:
 	return mode == Mode.SOLO
@@ -110,6 +119,8 @@ func leave() -> void:
 	remote_actions = {}
 	_buf = []
 	_play_t = -1.0
+	ping_ms = -1
+	_corr = Vector3.ZERO
 	_apply_role_flags()
 	state_changed.emit()
 
@@ -177,6 +188,10 @@ func step(dt: float, actions: Dictionary, sim_ref) -> void:
 			actions["aim_abs"] = true
 			_send_actions(actions)
 			sim.weapons.step_visuals(dt)
+			_ping_cd -= dt
+			if _ping_cd <= 0.0 and not multiplayer.get_peers().is_empty():
+				_ping_cd = PING_PERIOD
+				_rpc_ping.rpc_id(1, Time.get_ticks_msec())
 			_play(dt)
 
 # Ленивая привязка событий симуляции (sim известен с первого шага)
@@ -215,12 +230,23 @@ func _rpc_actions(a: Dictionary) -> void:
 		remote_actions = a
 
 @rpc("authority", "call_remote", "unreliable")
-func _rpc_snapshot(s: Dictionary) -> void:
-	if mode != Mode.CLIENT:
+func _rpc_snapshot(p: PackedFloat32Array) -> void:
+	if mode != Mode.CLIENT or p.size() < 17:
 		return
-	_buf.append(s)
+	_buf.append(_decode_snapshot(p))
+	_since_newest = 0.0
 	while _buf.size() > SNAP_KEEP:
 		_buf.pop_front()
+
+@rpc("any_peer", "call_remote", "unreliable")
+func _rpc_ping(ms: int) -> void:
+	if mode == Mode.HOST:
+		_rpc_pong.rpc_id(multiplayer.get_remote_sender_id(), ms)
+
+@rpc("authority", "call_remote", "unreliable")
+func _rpc_pong(ms: int) -> void:
+	if mode == Mode.CLIENT:
+		ping_ms = Time.get_ticks_msec() - ms
 
 @rpc("authority", "call_remote", "reliable")
 func _rpc_event(kind: String, pos: Vector3, vel: Vector3) -> void:
@@ -238,17 +264,53 @@ func _send_actions(a: Dictionary) -> void:
 func _send_snapshot() -> void:
 	if multiplayer.get_peers().is_empty():
 		return
+	_rpc_snapshot.rpc(_encode_snapshot())
+
+# Снапшот -> компактный массив float (раскладка в шапке файла)
+func _encode_snapshot() -> PackedFloat32Array:
 	var h = sim.heli
 	var w = sim.weapons
-	_rpc_snapshot.rpc({
-		"t": _t,
-		"pos": h.pos, "vel": h.vel, "rot": h.rot,
-		"ic": h.i_col, "ip": h.i_pit, "ir": h.i_rol, "iy": h.i_yaw,
-		"cr": h.is_crashed, "cm": host_crash_msg,
-		"am": w.ammo_total(), "ga": w.gun_ammo,
-		"tg": sim.targets.snapshot(), "ck": sim.targets.clock,
-		"kl": sim.kills.duplicate(),
-	})
+	var p := PackedFloat32Array()
+	p.append(_t)
+	p.append_array(PackedFloat32Array([h.pos.x, h.pos.y, h.pos.z, h.vel.x, h.vel.y, h.vel.z]))
+	var r: Quaternion = h.rot
+	p.append_array(PackedFloat32Array([r.x, r.y, r.z, r.w, h.i_col, h.i_pit, h.i_rol, h.i_yaw]))
+	p.append(1.0 if h.is_crashed else 0.0)
+	p.append(float(host_crash_msg.length()))
+	for ch in host_crash_msg:
+		p.append(float(ch.unicode_at(0)))
+	p.append(float(w.ammo_total()))
+	p.append(float(w.gun_ammo))
+	p.append(float(sim.kills[0]))
+	p.append(float(sim.kills[1]))
+	p.append(float(sim.targets.clock))
+	var tg := PackedFloat32Array(sim.targets.snapshot())
+	p.append(float(tg.size()))
+	p.append_array(tg)
+	return p
+
+# Обратно в словарь для буфера интерполяции (формат прежний)
+func _decode_snapshot(p: PackedFloat32Array) -> Dictionary:
+	var cm := ""
+	var cm_len := int(p[16])
+	for j in cm_len:
+		cm += String.chr(int(p[17 + j]))
+	var i := 17 + cm_len
+	var kl := [int(p[i + 2]), int(p[i + 3])]
+	var tg_n := int(p[i + 5])
+	var tg: Array = []
+	tg.assign(p.slice(i + 6, i + 6 + tg_n))
+	return {
+		"t": float(p[0]),
+		"pos": Vector3(p[1], p[2], p[3]),
+		"vel": Vector3(p[4], p[5], p[6]),
+		"rot": Quaternion(p[7], p[8], p[9], p[10]),
+		"ic": p[11], "ip": p[12], "ir": p[13], "iy": p[14],
+		"cr": p[15] > 0.5,
+		"cm": cm,
+		"am": int(p[i]), "ga": int(p[i + 1]),
+		"kl": kl, "ck": float(p[i + 4]), "tg": tg,
+	}
 
 func _send_event(kind: String, pos: Vector3, vel: Vector3) -> void:
 	if mode != Mode.HOST or multiplayer.get_peers().is_empty():
@@ -260,11 +322,16 @@ func _send_event(kind: String, pos: Vector3, vel: Vector3) -> void:
 func _play(dt: float) -> void:
 	if _buf.is_empty():
 		return
+	_since_newest += dt
+	var starved := _since_newest > STARVE_TIME
+	var h = sim.heli
+	var prev_pos: Vector3 = h.pos
 	var newest: Dictionary = _buf[_buf.size() - 1]
+	var cap := float(newest["t"]) + EXTRAP_MAX if starved else float(newest["t"]) - INTERP_DELAY
 	if _play_t < 0.0 or _play_t < float(newest["t"]) - 0.5:
 		_play_t = float(newest["t"]) - INTERP_DELAY
 	else:
-		_play_t = minf(_play_t + dt, float(newest["t"]) - INTERP_DELAY)
+		_play_t = minf(_play_t + dt, cap)
 	var a: Dictionary = newest
 	var b: Dictionary = newest
 	for i in range(_buf.size() - 1, 0, -1):
@@ -276,7 +343,6 @@ func _play(dt: float) -> void:
 		_buf.pop_front()
 	var span := float(b["t"]) - float(a["t"])
 	var k := 0.0 if span <= 0.000001 else clampf((_play_t - float(a["t"])) / span, 0.0, 1.0)
-	var h = sim.heli
 	h.pos = (a["pos"] as Vector3).lerp(b["pos"], k)
 	h.vel = (a["vel"] as Vector3).lerp(b["vel"], k)
 	h.rot = (a["rot"] as Quaternion).slerp(b["rot"], k).normalized()
@@ -284,6 +350,16 @@ func _play(dt: float) -> void:
 	h.i_pit = lerpf(a["ip"], b["ip"], k)
 	h.i_rol = lerpf(a["ir"], b["ir"], k)
 	h.i_yaw = lerpf(a["iy"], b["iy"], k)
+	# голодание: тянем позицию вперёд по последней известной скорости (вращение держим)
+	if _play_t > float(b["t"]):
+		h.pos += (b["vel"] as Vector3) * (_play_t - float(b["t"]))
+	# сглаженный возврат: после возобновления снапшотов не телепортируемся, а съедаем офсет
+	if _was_starved and not starved:
+		_corr = prev_pos - h.pos
+	if _corr.length_squared() > 0.000001:
+		h.pos += _corr
+		_corr = _corr.lerp(Vector3.ZERO, minf(1.0, 6.0 * dt))
+	_was_starved = starved
 	h.is_crashed = b["cr"]
 	if b["cr"] != _last_crashed:
 		_last_crashed = b["cr"]
