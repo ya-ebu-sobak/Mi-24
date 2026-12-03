@@ -2,7 +2,7 @@ name: Build Windows
 
 on:
   push:
-    branches: [main]
+    branches: [main, "vibe/**"]
   workflow_dispatch:
 
 permissions:
