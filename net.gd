@@ -15,6 +15,8 @@ extends Node
 #   хост -> клиент, каждый тик физики, unreliable: снапшот
 #     {t, pos, vel, rot, ic/ip/ir/iy, cr/cm, gy/gp, am/ga, tg, ck, kl} —
 #     вертолёт, турель, боезапас, цели (targets.snapshot()), часы целей и счёт сбитого по ролям.
+#     Наводку турели клиент предсказывает локально (aim применяется сразу), gy/gp — только
+#     для подтяжки, когда стрелок не ведёт пушку.
 #   хост -> клиент, по событию, reliable: выстрел ("r" ракета / "c" пушка, pos, vel) —
 #     у клиента спавнится визуал (local=false, урон не наносит; урон авторитетен на хосте).
 #
@@ -45,6 +47,8 @@ var host_crash_msg := ""           # текст аварии (для снапш�
 var remote_actions := {}           # последний словарь действий стрелка (на хосте)
 
 var _t := 0.0                      # сетевые часы хоста (тик физики)
+var _ct := 0.0                     # часы клиента (тик физики)
+var _last_aim_t := -10.0           # когда клиент последний раз вёл пушку (для prediction)
 var _buf: Array = []               # снапшоты клиента [{t, s}]
 var _play_t := -1.0                # отставшее время воспроизведения на клиенте
 var _last_crashed := false
@@ -166,6 +170,12 @@ func step(dt: float, actions: Dictionary, sim_ref) -> void:
 			sim.step(dt, _merge(actions))
 			_send_snapshot()
 		Mode.CLIENT:
+			_ct += dt
+			var aim: Vector2 = actions.get("aim", Vector2.ZERO)
+			if aim != Vector2.ZERO:
+				# prediction: свою наводку применяем локально сразу, не ждя снапшота
+				_last_aim_t = _ct
+				sim.weapons.aim_gun(aim.x, aim.y)
 			_send_actions(actions)
 			sim.weapons.step_visuals(dt)
 			_play(dt)
@@ -280,8 +290,14 @@ func _play(dt: float) -> void:
 		_last_crashed = b["cr"]
 		crash_msg_changed.emit(b["cm"] if b["cr"] else "")
 	var w = sim.weapons
-	w.gun_yaw = lerpf(a["gy"], b["gy"], k)
-	w.gun_pitch = lerpf(a["gp"], b["gp"], k)
+	var gy := lerpf(a["gy"], b["gy"], k)
+	var gp := lerpf(a["gp"], b["gp"], k)
+	if _ct - _last_aim_t > 0.4:
+		# стрелок не ведёт пушку — плавно подтягиваем к авторитетному значению из снапшота
+		var kk := minf(1.0, 4.0 * dt)
+		w.gun_yaw = lerpf(w.gun_yaw, gy, kk)
+		w.gun_pitch = lerpf(w.gun_pitch, gp, kk)
+	# пока стрелок ведёт пушку — работает локальное prediction, снапшот не перезаписывает
 	w.set_ammo(int(b["am"]), int(b["ga"]))
 	sim.kills = (b["kl"] as Array).duplicate()
 	var tg = sim.targets
