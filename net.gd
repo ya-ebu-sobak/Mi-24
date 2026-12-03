@@ -14,7 +14,8 @@ extends Node
 #     (rocket/cannon/aim/reset_pad; pilot не используется — пилот сидит на хосте).
 #   хост -> клиент, каждый тик физики, unreliable: снапшот PackedFloat32Array (компактный).
 #     Раскладка: [0] t; [1..3] pos; [4..6] vel; [7..10] rot xyzw; [11..14] ic/ip/ir/iy;
-#     [15] cr (0/1); [16] длина cm; затем коды символов cm; затем am, ga, atm (боезапас ПТУР),
+#     [15] cr (0/1); [16] длина cm; затем коды символов cm; затем am, ghe, gap (пулы пушки),
+#     atm (боезапас ПТУР),
 #     kl0, kl1, ck; затем число целей и их hp (targets.snapshot()). На клиенте декодируется обратно в словарь.
 #     Наводка турели: клиент — авторитет (локальное prediction + абсолютные углы в actions),
 #     хост выставляет их напрямую и стреляет по ним.
@@ -293,6 +294,7 @@ func _encode_snapshot() -> PackedFloat32Array:
 		p.append(float(ch.unicode_at(0)))
 	p.append(float(w.ammo_total()))
 	p.append(float(w.gun_ammo))
+	p.append(float(w.gun_ammo_ap))
 	p.append(float(w.atgm_ammo))
 	p.append(float(sim.kills[0]))
 	p.append(float(sim.kills[1]))
@@ -309,10 +311,10 @@ func _decode_snapshot(p: PackedFloat32Array) -> Dictionary:
 	for j in cm_len:
 		cm += String.chr(int(p[17 + j]))
 	var i := 17 + cm_len
-	var kl := [int(p[i + 3]), int(p[i + 4])]
-	var tg_n := int(p[i + 6])
+	var kl := [int(p[i + 4]), int(p[i + 5])]
+	var tg_n := int(p[i + 7])
 	var tg: Array = []
-	tg.assign(p.slice(i + 7, i + 7 + tg_n))
+	tg.assign(p.slice(i + 8, i + 8 + tg_n))
 	return {
 		"t": float(p[0]),
 		"pos": Vector3(p[1], p[2], p[3]),
@@ -321,9 +323,9 @@ func _decode_snapshot(p: PackedFloat32Array) -> Dictionary:
 		"ic": p[11], "ip": p[12], "ir": p[13], "iy": p[14],
 		"cr": p[15] > 0.5,
 		"cm": cm,
-		"am": int(p[i]), "ga": int(p[i + 1]),
-		"atm": int(p[i + 2]),
-		"kl": kl, "ck": float(p[i + 5]), "tg": tg,
+		"am": int(p[i]), "ghe": int(p[i + 1]), "gap": int(p[i + 2]),
+		"atm": int(p[i + 3]),
+		"kl": kl, "ck": float(p[i + 6]), "tg": tg,
 	}
 
 func _send_event(kind: String, pos: Vector3, vel: Vector3, dir: Vector3 = Vector3.ZERO,
@@ -381,7 +383,7 @@ func _play(dt: float) -> void:
 		crash_msg_changed.emit(b["cm"] if b["cr"] else "")
 	var w = sim.weapons
 	# наводку турели у клиента не трогаем: клиент — авторитет aim (prediction), хост зеркалит его углы
-	w.set_ammo(int(b["am"]), int(b["ga"]))
+	w.set_ammo(int(b["am"]), int(b["ghe"]), int(b["gap"]))
 	w.atgm_ammo = int(b["atm"])
 	sim.kills = (b["kl"] as Array).duplicate()
 	var tg = sim.targets

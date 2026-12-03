@@ -30,6 +30,7 @@ var e_rol := 0.0
 var e_yaw := 0.0
 
 var is_crashed := false
+var hardcore := false          # хардкор: сильнее инерция, слабее демпфирование и драг — вертолёт тяжелее
 
 func reset(spawn := Vector3(0, GEAR, 0)) -> void:
 	pos = spawn
@@ -76,6 +77,9 @@ func speed_kmh() -> float:
 
 # --- Симуляция ---
 
+func set_hardcore(on: bool) -> void:
+	hardcore = on
+
 func step(dt: float, cmd: Dictionary) -> void:
 	if is_crashed:
 		return
@@ -83,7 +87,9 @@ func step(dt: float, cmd: Dictionary) -> void:
 	_integrate(dt)
 
 func _apply_cmd(dt: float, cmd: Dictionary) -> void:
-	var k := 1.0 - exp(-dt * (25.0 if cmd.get("snappy", false) else 4.0))
+	# В хардкоре команды отрабатываются ленивее — инерция управления
+	var rate := (8.0 if hardcore else 25.0) if cmd.get("snappy", false) else (1.6 if hardcore else 4.0)
+	var k := 1.0 - exp(-dt * rate)
 	i_pit += (float(cmd.get("pit", 0.0)) - i_pit) * k
 	i_rol += (float(cmd.get("rol", 0.0)) - i_rol) * k
 	i_yaw += (float(cmd.get("yaw", 0.0)) - i_yaw) * k
@@ -95,9 +101,12 @@ func _apply_cmd(dt: float, cmd: Dictionary) -> void:
 
 func _integrate(dt: float) -> void:
 	var col := i_col
-	e_pit += (i_pit - e_pit) * (1.0 - exp(-dt / 0.15))
-	e_rol += (i_rol - e_rol) * (1.0 - exp(-dt / 0.15))
-	e_yaw += (i_yaw - e_yaw) * (1.0 - exp(-dt / 0.10))
+	# Лаг винта: в хардкоре циклик "догоняет" команды заметно дольше
+	var tau_cyc := 0.35 if hardcore else 0.15
+	var tau_ped := 0.25 if hardcore else 0.10
+	e_pit += (i_pit - e_pit) * (1.0 - exp(-dt / tau_cyc))
+	e_rol += (i_rol - e_rol) * (1.0 - exp(-dt / tau_cyc))
+	e_yaw += (i_yaw - e_yaw) * (1.0 - exp(-dt / tau_ped))
 	var vb := rot.inverse() * vel
 	var hs := Vector2(vb.x, vb.z).length()
 	var vf := maxf(0.0, -vb.z)
@@ -107,18 +116,26 @@ func _integrate(dt: float) -> void:
 	T *= 1.0 + 0.15 * exp(-maxf(agl_m, 0.0) / 5.0)
 	if vb.y < -8.0 and hs < 12.0:
 		T *= maxf(0.45, 1.0 - (-vb.y - 8.0) * 0.07)
+	# Драг: в хардкоре заметно слабее — скорость не сбрасывается сама, нужна контр-тяга цикликом
+	var dx := 0.006 if hardcore else 0.012
+	var dy := 0.02 if hardcore else 0.06
+	var dz := 0.0006 if hardcore else 0.0012
+	var dzc := 0.01 if hardcore else 0.03
 	var ab := Vector3(
-		-(0.012 * absf(vb.x) + 0.06) * vb.x,
+		-(dx * absf(vb.x) + dy) * vb.x,
 		T + 0.0008 * vf * vf - (0.04 * absf(vb.y) + 0.08) * vb.y,
-		-(0.0012 * absf(vb.z) + 0.03) * vb.z)
+		-(dz * absf(vb.z) + dzc) * vb.z)
 	ab = rot * ab
 	ab.y -= G
 	vel += ab * dt
 	pos += vel * dt
 	# вращение: момент от циклика, демпфирование, реактивный момент, флюгерная устойчивость
 	var ef := 0.35 + 0.65 * minf(1.0, col / 0.5)
-	w.x += (-e_pit * 1.7 * ef - 1.4 * w.x) * dt
-	w.z += (-e_rol * 2.4 * ef - 1.8 * w.z) * dt
+	# Угловое демпфирование: в хардкоре слабее — наклонённый вертолёт сам не выравнивается
+	var d_pit := 0.6 if hardcore else 1.4
+	var d_rol := 0.9 if hardcore else 1.8
+	w.x += (-e_pit * 1.7 * ef - d_pit * w.x) * dt
+	w.z += (-e_rol * 2.4 * ef - d_rol * w.z) * dt
 	w.y += (-e_yaw * 1.8 - (col - 0.49) * 2.5 * (1.0 - TAIL_AUTO) - 1.1 * w.y - 0.01 * clampf(vb.x, -30.0, 30.0)) * dt
 	var ang := w.length() * dt
 	if ang > 1e-8:
