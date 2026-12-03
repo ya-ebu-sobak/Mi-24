@@ -6,6 +6,10 @@ extends RefCounted
 
 const Terrain = preload("res://terrain.gd")
 const G := 9.81
+# Доля гравитации у работающего двигателя и время выклинивания наследованной скорости —
+# должны совпадать с MOTOR_G/MOTOR_BLEND в weapons.gd (модель полёта ракеты одна на двоих)
+const MOTOR_G := 0.15
+const MOTOR_BLEND := 0.35
 
 # Луч из from по dir: первая цель (если задан targets.gd) или рельеф.
 # Шаг растёт с дальностью, у рельефа — дихотомия. Возвращает {} или {"dist", "id", "pos"}.
@@ -55,20 +59,25 @@ static func lead_point(target_pos: Vector3, target_vel: Vector3, shooter_pos: Ve
 		tof = shooter_pos.distance_to(aim) / maxf(speed, 1.0)
 	return {"pos": aim, "tof": tof}
 
-# CCIP: куда упадёт снаряд, пущенный прямо сейчас из origin со скоростью v0.
-# Тяга вдоль вектора скорости в течение motor_t, дальше — баллистика.
+# CCIP: куда упадёт снаряд, пущенный прямо сейчас из origin.
+# Модель та же, что в weapons._update_rockets: во время motor_t скорость =
+# inherit * blend + dir * (muzzle + accel * t), гравитация — долей MOTOR_G (аналитически),
+# наследованная скорость вертолёта выклинивается за MOTOR_BLEND; после мотора — баллистика.
 # Пересечение с целью (если задан targets.gd) или рельефом. Возвращает {} или {"pos", "tof"}.
-static func impact_point(origin: Vector3, v0: Vector3, accel: float, motor_t: float, lifetime: float, targets = null) -> Dictionary:
+static func impact_point(origin: Vector3, inherit: Vector3, dir: Vector3, muzzle: float,
+		accel: float, motor_t: float, lifetime: float, targets = null) -> Dictionary:
 	var p := origin
-	var vel := v0
+	var vel := Vector3.ZERO
 	var t := 0.0
 	var dt := 0.02
 	while t < lifetime:
 		var prev := p
-		var sp := vel.length()
-		if sp > 0.1 and t < motor_t:
-			vel += vel * (accel * dt / sp)
-		vel.y -= G * dt
+		if t < motor_t:
+			var blend := 1.0 - clampf(t / MOTOR_BLEND, 0.0, 1.0)
+			vel = inherit * blend + dir * (muzzle + accel * t)
+			vel.y -= G * MOTOR_G * t
+		else:
+			vel.y -= G * dt
 		p += vel * dt
 		t += dt
 		if targets != null:

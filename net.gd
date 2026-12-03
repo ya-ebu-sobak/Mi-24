@@ -14,12 +14,14 @@ extends Node
 #     (rocket/cannon/aim/reset_pad; pilot не используется — пилот сидит на хосте).
 #   хост -> клиент, каждый тик физики, unreliable: снапшот PackedFloat32Array (компактный).
 #     Раскладка: [0] t; [1..3] pos; [4..6] vel; [7..10] rot xyzw; [11..14] ic/ip/ir/iy;
-#     [15] cr (0/1); [16] длина cm; затем коды символов cm; затем am, ga, kl0, kl1, ck;
-#     затем число целей и их hp (targets.snapshot()). На клиенте декодируется обратно в словарь.
+#     [15] cr (0/1); [16] длина cm; затем коды символов cm; затем am, ga, atm (боезапас ПТУР),
+#     kl0, kl1, ck; затем число целей и их hp (targets.snapshot()). На клиенте декодируется обратно в словарь.
 #     Наводка турели: клиент — авторитет (локальное prediction + абсолютные углы в actions),
 #     хост выставляет их напрямую и стреляет по ним.
-#   хост -> клиент, по событию, reliable: выстрел ("r" ракета / "c" пушка, pos, vel) —
-#     у клиента спавнится визуал (local=false, урон не наносит; урон авторитетен на хосте).
+#   хост -> клиент, по событию, reliable: выстрел —
+#     "r" ракета С-8 (pos, vel, dir, inherit), "m" ПТУР (то же; гайдится у клиента локально —
+#     клиент авторитет aim), "c" пуля (pos, vel, shell). У клиента спавнится визуал
+#     (local=false, урон не наносит; урон авторитетен на хосте).
 #
 # Детерминизм: WORLD_SEED общий — мир и спавн целей одинаковы; движение целей —
 # функция targets.clock, он правится снапшотом только при заметном расхождении.
@@ -183,6 +185,8 @@ func step(dt: float, actions: Dictionary, sim_ref) -> void:
 			if aim != Vector2.ZERO:
 				# prediction: свою наводку применяем локально сразу, не ждя снапшота
 				sim.weapons.aim_gun(aim.x, aim.y)
+			# выбранное снаряд применяем локально сразу — иначе на клиенте отрисуется другой боеприпас до снапшота
+			sim.weapons.shell_type = int(actions.get("shell", 0))
 			# хосту уходим абсолютные углы: клиент — авторитет наводки, потеря пакета не копит рассинхрон
 			actions["aim"] = Vector2(sim.weapons.gun_yaw, sim.weapons.gun_pitch)
 			actions["aim_abs"] = true
@@ -201,8 +205,9 @@ func _wire() -> void:
 	_crash_wired = true
 	sim.heli.crashed.connect(func(m: String): host_crash_msg = m)
 	sim.heli.reset_done.connect(func(): host_crash_msg = "")
-	sim.weapons.rocket_launched.connect(func(p: Vector3, v: Vector3): _send_event("r", p, v))
-	sim.weapons.cannon_fired.connect(func(p: Vector3, v: Vector3): _send_event("c", p, v))
+	sim.weapons.rocket_launched.connect(func(p: Vector3, v: Vector3, d: Vector3, inh: Vector3): _send_event("r", p, v, d, inh))
+	sim.weapons.atgm_launched.connect(func(p: Vector3, v: Vector3, d: Vector3, inh: Vector3): _send_event("m", p, v, d, inh))
+	sim.weapons.cannon_fired.connect(func(p: Vector3, v: Vector3, sh: int): _send_event("c", p, v, Vector3.ZERO, Vector3.ZERO, sh))
 
 # Действия хоста-пилота + действия стрелка по сети в один словарь для sim.step
 func _merge(a: Dictionary) -> Dictionary:
@@ -219,6 +224,8 @@ func _merge(a: Dictionary) -> Dictionary:
 		"cannon_by": a["seat"] if a["cannon"] else int(remote_actions.get("seat", Roles.Seat.GUNNER)),
 		"aim": remote_actions.get("aim", Vector2.ZERO),
 		"aim_abs": true,
+		# тип снаряда пушки выбирает стрелок (у него и ПТУР); без удалённого — локальный выбор
+		"shell": int(remote_actions.get("shell", a.get("shell", 0))),
 		"reset_pad": a["reset_pad"] or remote_actions.get("reset_pad", false),
 	}
 
@@ -249,13 +256,18 @@ func _rpc_pong(ms: int) -> void:
 		ping_ms = Time.get_ticks_msec() - ms
 
 @rpc("authority", "call_remote", "reliable")
-func _rpc_event(kind: String, pos: Vector3, vel: Vector3) -> void:
+func _rpc_event(kind: String, pos: Vector3, vel: Vector3, dir: Vector3 = Vector3.ZERO,
+		inherit: Vector3 = Vector3.ZERO, shell: int = 0) -> void:
 	if mode != Mode.CLIENT:
 		return
-	if kind == "r":
-		sim.weapons.spawn_rocket(pos, vel, false)
-	else:
-		sim.weapons.spawn_bullet(pos, vel, false)
+	match kind:
+		"r":
+			sim.weapons.spawn_rocket(pos, vel, false, 0, dir, inherit)
+		"m":
+			# ПТУР гайдится и на клиенте: клиент — авторитет aim, линия прицеливания та же
+			sim.weapons.spawn_atgm(pos, vel, dir, inherit, false, 0)
+		"c":
+			sim.weapons.spawn_bullet(pos, vel, false, 0, shell)
 
 func _send_actions(a: Dictionary) -> void:
 	if multiplayer.has_multiplayer_peer() and not multiplayer.get_peers().is_empty():
@@ -281,6 +293,7 @@ func _encode_snapshot() -> PackedFloat32Array:
 		p.append(float(ch.unicode_at(0)))
 	p.append(float(w.ammo_total()))
 	p.append(float(w.gun_ammo))
+	p.append(float(w.atgm_ammo))
 	p.append(float(sim.kills[0]))
 	p.append(float(sim.kills[1]))
 	p.append(float(sim.targets.clock))
@@ -296,10 +309,10 @@ func _decode_snapshot(p: PackedFloat32Array) -> Dictionary:
 	for j in cm_len:
 		cm += String.chr(int(p[17 + j]))
 	var i := 17 + cm_len
-	var kl := [int(p[i + 2]), int(p[i + 3])]
-	var tg_n := int(p[i + 5])
+	var kl := [int(p[i + 3]), int(p[i + 4])]
+	var tg_n := int(p[i + 6])
 	var tg: Array = []
-	tg.assign(p.slice(i + 6, i + 6 + tg_n))
+	tg.assign(p.slice(i + 7, i + 7 + tg_n))
 	return {
 		"t": float(p[0]),
 		"pos": Vector3(p[1], p[2], p[3]),
@@ -309,13 +322,15 @@ func _decode_snapshot(p: PackedFloat32Array) -> Dictionary:
 		"cr": p[15] > 0.5,
 		"cm": cm,
 		"am": int(p[i]), "ga": int(p[i + 1]),
-		"kl": kl, "ck": float(p[i + 4]), "tg": tg,
+		"atm": int(p[i + 2]),
+		"kl": kl, "ck": float(p[i + 5]), "tg": tg,
 	}
 
-func _send_event(kind: String, pos: Vector3, vel: Vector3) -> void:
+func _send_event(kind: String, pos: Vector3, vel: Vector3, dir: Vector3 = Vector3.ZERO,
+		inherit: Vector3 = Vector3.ZERO, shell: int = 0) -> void:
 	if mode != Mode.HOST or multiplayer.get_peers().is_empty():
 		return
-	_rpc_event.rpc(kind, pos, vel)
+	_rpc_event.rpc(kind, pos, vel, dir, inherit, shell)
 
 # ---------------------------------------------------------------- клиент: воспроизведение
 
@@ -367,6 +382,7 @@ func _play(dt: float) -> void:
 	var w = sim.weapons
 	# наводку турели у клиента не трогаем: клиент — авторитет aim (prediction), хост зеркалит его углы
 	w.set_ammo(int(b["am"]), int(b["ga"]))
+	w.atgm_ammo = int(b["atm"])
 	sim.kills = (b["kl"] as Array).duplicate()
 	var tg = sim.targets
 	tg.apply_snapshot(b["tg"])

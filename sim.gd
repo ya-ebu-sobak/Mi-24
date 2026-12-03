@@ -46,6 +46,8 @@ func step(dt: float, a: Dictionary) -> void:
 			weapons.gun_pitch = aim.y
 		else:
 			weapons.aim_gun(aim.x, aim.y)
+	# тип снаряда пушки: выбор стрелка (merge), в соло — свой; применяем до weapons.step
+	weapons.shell_type = int(a.get("shell", weapons.shell_type))
 	# кто нажал гашетку: на хосте merge подставляет rocket_by/cannon_by, иначе — текущее место
 	var seat: int = a.get("seat", 0)
 	weapons.step(dt, a["rocket"], a["cannon"], a.get("rocket_by", seat), a.get("cannon_by", seat))
