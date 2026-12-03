@@ -417,8 +417,8 @@ func _kill(i: int) -> void:
 
 # ---------------------------------------------------------------- взрыв
 
-# Взрыв; scale — условная мощность (1 — ракета С-8/ПТУР, 0.55 — фугасный снаряд пушки)
-func _explode(p: Vector3, scale: float = 1.0) -> void:
+# Взрыв; power — условная мощность (1 — ракета С-8/ПТУР, 0.55 — фугасный снаряд пушки)
+func _explode(p: Vector3, power: float = 1.0) -> void:
 	# вспышка + свет
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -432,13 +432,13 @@ func _explode(p: Vector3, scale: float = 1.0) -> void:
 	flash.mesh = sm
 	var light := OmniLight3D.new()
 	light.light_color = Color(1.0, 0.65, 0.3)
-	light.light_energy = 8.0 * scale
-	light.omni_range = 40.0 * scale
+	light.light_energy = 8.0 * power
+	light.omni_range = 40.0 * power
 	flash.add_child(light)
 	add_child(flash)
 	flash.global_position = p + Vector3(0, 0.5, 0)
 	var tw := flash.create_tween().set_parallel(true)
-	tw.tween_property(flash, "scale", Vector3.ONE * 6.0 * scale, 0.45)
+	tw.tween_property(flash, "scale", Vector3.ONE * 6.0 * power, 0.45)
 	tw.tween_property(mat, "albedo_color:a", 0.0, 0.45)
 	tw.tween_property(light, "light_energy", 0.0, 0.45)
 	tw.chain().tween_callback(flash.queue_free)
@@ -450,11 +450,11 @@ func _explode(p: Vector3, scale: float = 1.0) -> void:
 	d.lifetime = 2.5
 	d.direction = Vector3.UP
 	d.spread = 70.0
-	d.initial_velocity_min = 5.0 * scale
-	d.initial_velocity_max = 14.0 * scale
+	d.initial_velocity_min = 5.0 * power
+	d.initial_velocity_max = 14.0 * power
 	d.gravity = Vector3(0, -3.0, 0)
-	d.scale_amount_min = 2.0 * scale
-	d.scale_amount_max = 5.0 * scale
+	d.scale_amount_min = 2.0 * power
+	d.scale_amount_max = 5.0 * power
 	d.color = Color(0.35, 0.3, 0.25, 0.8)
 	d.mesh = puff_mesh
 	add_child(d)

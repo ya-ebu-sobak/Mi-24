@@ -221,8 +221,9 @@ func update(d: float) -> void:
 	var heli = sim.heli
 	var weapons = sim.weapons
 	var targets = sim.targets
-	# после сворачивания/разворачивания окна система снимает захват мыши — возвращаем
-	if not hud.menu_open and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+	# после сворачивания/разворачивания окна система снимает захват мыши — возвращаем,
+	# но только когда стартовый экран с выбором режима уже закрыт (там нужен курсор)
+	if not hud.menu_open and not hud.start_open and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	var vib: float = 0.0 if heli.is_crashed else (0.003 * heli.i_col + 0.00004 * heli.vel.length()) * SHAKE
 	# голова: ограниченный поворот вокруг шеи (мышь, хэт джойстика)
