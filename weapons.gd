@@ -50,6 +50,8 @@ const ATGM_MUZZLE := 70.0       # скорость схода с пусково�
 const ATGM_REARM_RATE := 2.0    # ПТУР/с на площадке
 const ATGM_G := 0.1             # доля гравитации у управляемой ракеты
 const GUN_YAW_LIM := 1.606      # ±92° по азимуту
+const SELF_SPLASH_R := 9.0      # радиус поражения конструкции фугасным полем, м
+const SELF_SPLASH_DMG := 70.0   # урон узлам от взрыва рядом с машиной (за power)
 const GUN_PITCH_MIN := -1.05    # вниз ~60°
 # Скошенный угол: до 64° в сторону подъём до ~22°, дальше линия линейно падает до ~−7° у 92°
 const GUN_YAW_FLAT := 1.117     # 64°
@@ -486,6 +488,10 @@ func _explode(p: Vector3, power: float = 1.0) -> void:
 	d.global_position = p
 	d.emitting = true
 	get_tree().create_timer(3.0).timeout.connect(d.queue_free)
+	# взрыв рядом со своей машиной бьёт по узлам: двигатели, ротор, хвост, турель
+	if heli != null and not heli.is_crashed:
+		var lp: Vector3 = heli.rot.inverse() * (p - heli.pos)
+		heli.dmg.hit_near(lp, SELF_SPLASH_R * power, SELF_SPLASH_DMG * power)
 
 # Попадание бронебойного в грунт: фонтан земли (виден всем, слой 1)
 func _dirt(p: Vector3) -> void:
@@ -548,8 +554,23 @@ func _yaw_max_for_pitch(pitch: float) -> float:
 	var slope := (GUN_PITCH_AT_YAW_LIM - GUN_PITCH_UP) / (GUN_YAW_LIM - GUN_YAW_FLAT)
 	return clampf(GUN_YAW_FLAT + (pitch - GUN_PITCH_UP) / slope, GUN_YAW_FLAT, GUN_YAW_LIM)
 
+# Абсолютная наводка (рад, по сети от стрелка-клиента). Повреждённая турель не слушается.
+func set_gun_aim_abs(yaw: float, pitch: float) -> void:
+	if heli != null and heli.dmg.turret_jammed():
+		return
+	gun_yaw = yaw
+	gun_pitch = pitch
+
 # Относительное смещение наводки (рад). Для коопа: вызывать от ввода стрелка, значения рассылать по сети.
 func aim_gun(dyaw: float, dpitch: float) -> void:
+	# повреждённый привод турели: скорость наведения падает, разрушенный — заклинен
+	var slew := 1.0
+	if heli != null:
+		if heli.dmg.turret_jammed():
+			return
+		slew = heli.dmg.turret_factor()
+	dyaw *= slew
+	dpitch *= slew
 	# Скошенный угол — физический ползун: ввод, идущий в упор, проецируется на его образующую —
 	# пушка съезжает вдоль скоса (медленнее свободного хода), перпендикулярная составляющая гасится
 	# (вправо-вверх точно в угол — стоим на месте). Вниз ствол уходит только от собственного ввода вниз.
@@ -574,7 +595,7 @@ func aim_gun(dyaw: float, dpitch: float) -> void:
 
 func _fire_gun(shooter: int = 0) -> void:
 	var pool := gun_pool()
-	if pool <= 0:
+	if pool <= 0 or (heli != null and heli.dmg.turret_jammed()):
 		gun_cd = 0.3
 		return
 	if shell_type == SHELL_HE:

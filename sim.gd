@@ -42,8 +42,7 @@ func step(dt: float, a: Dictionary) -> void:
 	if aim != Vector2.ZERO:
 		if a.get("aim_abs", false):
 			# абсолютные углы от стрелка (по сети, с prediction у клиента) — выставляем напрямую
-			weapons.gun_yaw = aim.x
-			weapons.gun_pitch = aim.y
+			weapons.set_gun_aim_abs(aim.x, aim.y)
 		else:
 			weapons.aim_gun(aim.x, aim.y)
 	# тип снаряда пушки: выбор стрелка (merge), в соло — свой; применяем до weapons.step

@@ -128,6 +128,7 @@ func setup(sim_ref, ctl_ref) -> void:
 	hud = Hud.new()
 	hud.ctl = ctl
 	hud.game = self
+	hud.dmg = sim.heli.dmg
 	layer.add_child(hud)
 	load_settings()   # повторно — настройки прицела уходят в hud
 
