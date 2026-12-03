@@ -44,16 +44,26 @@ func _ready() -> void:
 
 func _input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not view.hud.menu_open:
-		# у стрелка мышью водит пушку только при зажатой ПКМ (камера из пушки), иначе — обычный обзор головы
+		# у стрелка мышью водит пушку только при зажатой ПКМ (камера из пушки); в свободном обзоре — голова;
+		# у пилота мышь по умолчанию управляет вертолётом (виртуальная ручка)
 		if view.is_gun_sight():
 			roles.add_gun_aim(e.relative, view.gun_sens())
+		elif view.free_look:
+			view.apply_look(e.relative)
+		elif view.seat == Roles.Seat.PILOT:
+			roles.add_pilot_stick(e.relative)
 		else:
 			view.apply_look(e.relative)
 	elif e is InputEventMouseButton and e.pressed:
 		view.handle_button(e)
-	elif e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_TAB and not view.hud.menu_open and net.is_solo():
-		view.toggle_seat()
-		get_viewport().set_input_as_handled()
+	elif e is InputEventKey and e.pressed and not e.echo:
+		# левый Alt — переключение свободного обзора (правый не трогаем: int(location) == 2)
+		if e.keycode == KEY_ALT and int(e.location) != 2:
+			view.toggle_free_look()
+			get_viewport().set_input_as_handled()
+		elif e.keycode == KEY_TAB and not view.hud.menu_open and net.is_solo():
+			view.toggle_seat()
+			get_viewport().set_input_as_handled()
 
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo:

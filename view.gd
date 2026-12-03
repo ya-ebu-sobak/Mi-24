@@ -87,6 +87,7 @@ var gunner_eye_off := Vector3(-0.053, -0.149, -0.054) # тонкая подст�
 var pilot_eye_off := Vector3(0, 0.07, 0.05)       # камера пилота (дефолт по замерам игрока)
 
 var head := Vector2.ZERO        # x — рыскание (+ влево), y — тангаж (+ вверх)
+var free_look := false          # левый Alt: мышь крутит голову, а не управляет вертолётом
 var hat_active := false
 var head_min := Vector2.ZERO
 var head_max := Vector2.ZERO
@@ -160,6 +161,12 @@ func handle_button(e: InputEventMouseButton) -> void:
 			seat_fov = clampf(seat_fov * f, FOV_MIN, FOV_PILOT)
 		else:
 			pilot_fov = clampf(pilot_fov * f, FOV_MIN, FOV_PILOT)
+
+# Свободный обзор: включаем — мышь идёт в голову; выключаем — сбрасываем накопленный обзор
+func toggle_free_look() -> void:
+	free_look = not free_look
+	if not free_look:
+		head = Vector2.ZERO
 
 func toggle_seat() -> void:
 	set_seat(Roles.Seat.GUNNER if seat == Roles.Seat.PILOT else Roles.Seat.PILOT)
@@ -284,6 +291,7 @@ func update(d: float) -> void:
 	cam.global_transform = Transform3D(cb, eye)
 	if cockpit:
 		cockpit.global_transform = Transform3D(Basis(rot), pos)
+		cockpit.update_rotors(heli.i_col, heli.is_crashed, d)
 
 	hud.pitch = heli.pitch_rad()
 	hud.roll = heli.roll_rad()
@@ -301,6 +309,10 @@ func update(d: float) -> void:
 	hud.gun_pitch = weapons.gun_pitch
 	hud.gun_limited = absf(weapons.gun_yaw) >= weapons.GUN_YAW_LIM - 0.005 \
 		or weapons.gun_pitch <= weapons.GUN_PITCH_MIN + 0.005 or weapons.gun_pitch >= weapons.gun_pitch_max() - 0.005
+	hud.shell = weapons.shell_type
+	hud.atgm = weapons.atgm_ammo
+	hud.atgm_cap = weapons.ATGM_AMMO
+	hud.free_look = free_look
 	hud.fov = cam.fov
 	hud.tgt_alive = targets.alive_count()
 	hud.tgt_total = targets.total()
@@ -359,7 +371,7 @@ func update_sight(pos: Vector3, rot: Quaternion) -> void:
 		var fwd := rot * Vector3(0, 0, -1)
 		var rdir: Vector3 = (fwd + rot * Vector3.UP * weapons.LAUNCH_ELEV).normalized()
 		var launch: Vector3 = pos + rot * (weapons.PYLONS[0] + weapons.PYLONS[1]) * 0.5
-		var rsol := Ballistics.impact_point(launch, heli.vel + rdir * weapons.MUZZLE_SPEED, weapons.MOTOR_ACCEL, weapons.MOTOR_TIME, weapons.LIFETIME, targets)
+		var rsol := Ballistics.impact_point(launch, heli.vel, rdir, weapons.MUZZLE_SPEED, weapons.MOTOR_ACCEL, weapons.MOTOR_TIME, weapons.LIFETIME, targets)
 		if not rsol.is_empty() and not cam.is_position_behind(rsol["pos"]):
 			hud.ball_pos = cam.unproject_position(rsol["pos"])
 			hud.ball_kind = "С-8"

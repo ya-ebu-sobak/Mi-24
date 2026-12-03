@@ -7,6 +7,8 @@ const TURRET_MODEL := "res://assets/mi-35m/source/turret.obj"   # вырезан
 const GUN_MODEL := "res://assets/mi-35m/source/gun.obj"
 const OPTIC_TURRET_MODEL := "res://assets/mi-35m/source/optic_turret.obj"  # основание прицела (tools/split_optic.py)
 const OPTIC_GUN_MODEL := "res://assets/mi-35m/source/optic_gun.obj"       # головка камеры стрелка
+const ROTOR_MAIN_MODEL := "res://assets/mi-35m/source/rotor_main.obj"   # несущий винт (tools/split_rotors.py)
+const ROTOR_TAIL_MODEL := "res://assets/mi-35m/source/rotor_tail.obj"   # рулевой винт (tools/split_rotors.py)
 const GEAR := 1.9              # как в main.gd
 const WHEEL_BOTTOM := -2.17    # низ основных колёс в исходной модели
 const GLASS := "2dabbeb3-a5e0-4f56-bc47-dd1bdedaf622"   # материал остекления
@@ -22,6 +24,15 @@ const MUZZLE_L := Vector3(0.0535, -1.4572, 6.6987) - GUN_PIVOT
 const OPTIC_TURRET_PIVOT := Vector3(-0.5431, -1.7173, 4.6452)  # основание: своя ось рысканья
 const OPTIC_GUN_PIVOT := Vector3(-0.5431, -1.8011, 4.7403)     # головка камеры: своя ось рысканья + тангаж
 const OPTIC_EYE := Vector3(0.0, 0.04, 0.276)   # «глаз» — центр линзы головки в локальных осях optic_gun.obj
+# Пивоты винтов в осях исходной модели (нос +Z) — центры вырезанных втулок (tools/split_rotors.py).
+# mesh'и центрированы вокруг нуля, поэтому узел ставится в пивот, а mesh лежит внутри без сдвига.
+const ROTOR_MAIN_PIVOT := Vector3(-0.186131, 1.917330, -0.733028)   # несущий: вращение вокруг Y
+const ROTOR_TAIL_PIVOT := Vector3(0.710855, 2.124516, -11.108792)   # рулевой: диск в плоскости YZ, вращение вокруг X
+# Чистая визуализация: скорость из i_col (уже в снапшоте — синхронизация автоматом), фаза локальная.
+const ROTOR_MAIN_SPIN := 9.0    # рад/с на полной тяге (визуальная, чтобы лопасти не стробировали)
+const ROTOR_TAIL_RATIO := 4.6   # рулевой крутится быстрее несущего
+const ROTOR_SPINUP := 1.6       # инерция раскрутки/остановки, 1/с
+const ROTOR_IDLE := 0.6         # рад/с на авторотации (после остановки двигателя)
 const FLASH_LIFE := 0.07       # жизнь вспышки в дуле, с
 
 var turret_node: Node3D
@@ -36,6 +47,10 @@ var gun_pitch := 0.0
 var flash_mesh: SphereMesh
 var flash_mat: StandardMaterial3D
 var gun_flash: Array = []      # по узлу на ствол, дети gun_node — двигаются вместе с пушкой без запаздывания
+var rotor_main_node: Node3D    # несущий винт: вращается вокруг локальной Y
+var rotor_tail_node: Node3D    # рулевой винт: вращается вокруг локальной X
+var rotor_speed := 0.0         # текущая угловая скорость (с инерцией раскрутки)
+var rotor_angle := 0.0         # накопленная фаза, рад
 
 func build() -> bool:
 	var res = null
@@ -60,6 +75,7 @@ func build() -> bool:
 	_fix(root)
 	_build_gun(root)
 	_build_optic(root)
+	_build_rotors(root)
 	return true
 
 # Турель (рыскание) и пушка (тангаж) отдельными мешами: иерархия узлов повторяет кинематику.
@@ -142,6 +158,39 @@ func _build_optic(root: Node3D) -> void:
 	_fix(cmi)
 	optic_head_mesh = cmi
 	set_gun_pose(gun_yaw, gun_pitch)
+
+# Винты: лопасти вырезаны из Mi-35M.obj в отдельные mesh'и (tools/split_rotors.py) и
+# собраны на узлах-пивотах — детях root (тот же разворот на 180° и посадка на колёса).
+func _build_rotors(root: Node3D) -> void:
+	var mmesh = load(ROTOR_MAIN_MODEL) if ResourceLoader.exists(ROTOR_MAIN_MODEL) else null
+	var tmesh = load(ROTOR_TAIL_MODEL) if ResourceLoader.exists(ROTOR_TAIL_MODEL) else null
+	if mmesh == null or tmesh == null:
+		push_warning("Не нашёл rotor_main.obj/rotor_tail.obj, винты не будут вращаться (cockpit.gd)")
+		return
+	rotor_main_node = Node3D.new()
+	rotor_main_node.position = ROTOR_MAIN_PIVOT
+	root.add_child(rotor_main_node)
+	var mmi := MeshInstance3D.new()
+	mmi.mesh = mmesh
+	rotor_main_node.add_child(mmi)
+	_fix(mmi)
+	rotor_tail_node = Node3D.new()
+	rotor_tail_node.position = ROTOR_TAIL_PIVOT
+	root.add_child(rotor_tail_node)
+	var tmi := MeshInstance3D.new()
+	tmi.mesh = tmesh
+	rotor_tail_node.add_child(tmi)
+	_fix(tmi)
+
+# Скорость вращения синхронизирована с тягой (col — общий шаг из снапшота, одинаков у всех клиентов).
+func update_rotors(col: float, crashed: bool, d: float) -> void:
+	if rotor_main_node == null or rotor_tail_node == null:
+		return
+	var target := 0.0 if crashed else ROTOR_IDLE + (ROTOR_MAIN_SPIN - ROTOR_IDLE) * clampf(col, 0.0, 1.0)
+	rotor_speed = lerpf(rotor_speed, target, minf(1.0, ROTOR_SPINUP * d))
+	rotor_angle = fmod(rotor_angle + rotor_speed * d, TAU)
+	rotor_main_node.rotation.y = rotor_angle
+	rotor_tail_node.rotation.x = rotor_angle * ROTOR_TAIL_RATIO
 
 # yaw/pitch — те же величины, что в weapons.gd (yaw + влево, pitch + вверх)
 func set_gun_pose(yaw: float, pitch: float) -> void:

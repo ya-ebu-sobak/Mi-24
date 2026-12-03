@@ -2,6 +2,7 @@ extends Control
 # Приборы + экран настройки джойстика (F1).
 
 const Ctl = preload("res://ctl.gd")
+const Weapons = preload("res://weapons.gd")
 const AMBER := Color("ffb000")
 
 var ctl
@@ -24,6 +25,10 @@ var gun_cap := 0
 var gun_yaw := 0.0
 var gun_pitch := 0.0
 var gun_limited := false
+var shell := 0                  # выбранный снаряд пушки (Weapons.SHELL_*)
+var atgm := 0                   # боезапас ПТУР
+var atgm_cap := 0
+var free_look := false          # активен свободный обзор (левый Alt)
 var fov := 80.0
 var tgt_alive := 0
 var tgt_total := 0
@@ -364,7 +369,7 @@ func _draw() -> void:
 		draw_line(Vector2(x0 + 385, y0 + 65), Vector2(x0 + 413, y0 + 65), Color.WHITE, 2.0)
 		draw_string(font, Vector2(x0 + 372, y0 + 134), "шаг %d%%" % int(col * 100.0), HORIZONTAL_ALIGNMENT_CENTER, 54, 13, AMBER)
 	
-	draw_string(font, Vector2(12, 24), "F1 джойстик · мышь/хэт — голова · C сброс зума · F4 HUD · R сброс · TAB стрелок/пилот · G пушка · F5 цели заново", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.85, 0.82, 0.7))
+	draw_string(font, Vector2(12, 24), "F1 джойстик · мышь — управление · ЛКAlt — свободный обзор · C сброс зума · F4 HUD · R сброс · TAB стрелок/пилот · G пушка · F снаряд · F5 цели заново", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.85, 0.82, 0.7))
 	if head_info != "":
 		draw_string(font, Vector2(12, 84), head_info, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("9fe0ff"))
 	if ctl.device() < 0:
@@ -376,7 +381,13 @@ func _draw() -> void:
 	
 	if gun_cap > 0:
 		var gcol := AMBER if gun_ammo > 0 else Color("ff7a5c")
-		draw_string(font, Vector2(12, vp_size.y - 48), "ПУШКА: %d / %d" % [gun_ammo, gun_cap], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, gcol)
+		var sname: String = Weapons.SHELL_NAMES[clampi(shell, 0, Weapons.SHELL_NAMES.size() - 1)]
+		draw_string(font, Vector2(12, vp_size.y - 48), "ПУШКА [%s]: %d / %d" % [sname, gun_ammo, gun_cap], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, gcol)
+	if atgm_cap > 0 and seat == 1:
+		var acol := AMBER if atgm > 0 else Color("ff7a5c")
+		draw_string(font, Vector2(12, vp_size.y - 76), "ПТУР: %d / %d" % [atgm, atgm_cap], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, acol)
+	if free_look:
+		draw_string(font, Vector2(0, 66), "СВОБОДНЫЙ ОБЗОР", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 16, Color("9fe0ff"))
 	draw_string(font, Vector2(vp_size.x - 220, 24), "Цели: %d / %d" % [tgt_alive, tgt_total], HORIZONTAL_ALIGNMENT_RIGHT, 208, 18, Color("ff9a6a"))
 	if game != null and game.net != null and not game.net.is_solo():
 		draw_string(font, Vector2(vp_size.x - 220, 44), "Сбито: пилот %d · стрелок %d" % [kills[0], kills[1]], HORIZONTAL_ALIGNMENT_RIGHT, 208, 14, Color("ffd08a"))
@@ -440,13 +451,13 @@ func _draw() -> void:
 		# телеметрия вычислителя
 		if rng_valid:
 			draw_string(font, Vector2(0, 48), "Д %d м · t %.1f с" % [int(rng_dist), tof], HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, Color(0.3, 1.0, 0.3, 0.9))
-		draw_string(font, Vector2(0, vp_size.y - 24), "СТРЕЛОК · камера пушки · зум x%.1f · азимут %+.0f° возвышение %+.0f° · ЛКМ пушка · F ракеты · колесо зум · ПКМ — назад в кабину" % [80.0 / fov, rad_to_deg(gun_yaw), rad_to_deg(gun_pitch)], HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, gc)
+		draw_string(font, Vector2(0, vp_size.y - 24), "СТРЕЛОК · камера пушки · зум x%.1f · азимут %+.0f° возвышение %+.0f° · ЛКМ огонь · F снаряд/ПТУР · колесо зум · ПКМ — назад в кабину" % [80.0 / fov, rad_to_deg(gun_yaw), rad_to_deg(gun_pitch)], HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, gc)
 	elif seat == 1:
-		draw_string(font, Vector2(0, vp_size.y - 24), "СТРЕЛОК · в кабине · ПКМ — камера из пушки вкл/выкл (наводка и огонь) · ЛКМ пушка · F ракеты · TAB к пилоту", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, Color(0.3, 1.0, 0.3, 0.85))
+		draw_string(font, Vector2(0, vp_size.y - 24), "СТРЕЛОК · в кабине · ПКМ — камера из пушки вкл/выкл (наводка и огонь) · ЛКМ пушка/ПТУР · F снаряд · кн. 1 джойстика — ракеты · TAB к пилоту", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, Color(0.3, 1.0, 0.3, 0.85))
 		if gun_limited:
 			draw_string(font, Vector2(0, vp_size.y * 0.5 + 110.0), "ПРЕДЕЛ НАВОДКИ", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 18, Color("ffb000"))
 	elif seat == 0:
-		draw_string(font, Vector2(0, vp_size.y - 24), "ПИЛОТ · ЛКМ/пробел ракеты · G пушка · ПКМ — зум вкл/выкл · колесо зум · C сброс зума · TAB к стрелку", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, Color(0.3, 1.0, 0.3, 0.85))
+		draw_string(font, Vector2(0, vp_size.y - 24), "ПИЛОТ · мышь — управление · ЛКAlt — свободный обзор · ЛКМ/пробел ракеты · G пушка · F снаряд · ПКМ — зум · TAB к стрелку", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, Color(0.3, 1.0, 0.3, 0.85))
 
 	# --- БЛОК АВАРИИ ---
 	if crash_msg != "":
