@@ -7,6 +7,7 @@ extends Node3D
 const Terrain = preload("res://terrain.gd")
 
 const PYLONS := [Vector3(-2.3, -0.35, -1.2), Vector3(2.3, -0.35, -1.2)]  # в осях корпуса: левый, правый
+const ATGM_RAILS := [Vector3(-3.4, -0.2, -1.6), Vector3(3.4, -0.2, -1.6)]  # пусковые рельсы ПТУР на внешнем крыле
 const POD_CAPACITY := 20
 const FIRE_INTERVAL := 0.12     # пауза между ракетами, с (серия попеременно из блоков)
 const MUZZLE_SPEED := 40.0      # скорость схода с направляющей относительно вертолёта, м/с
@@ -24,7 +25,8 @@ const PAD_RADIUS := 14.0
 const ROCKET_DMG := 90.0
 const ROCKET_SPLASH := 12.0
 const GUN_MOUNT := Vector3(0, -0.75, -4.3)   # подвижная установка под носом, в осях корпуса
-const GUN_AMMO := 300
+const GUN_AMMO := 400           # боезапас фугасных
+const GUN_AP_AMMO := 400        # боезапас бронебойных
 const GUN_INTERVAL := 0.05      # ~20 выстр/с
 const GUN_SPEED := 715.0
 const GUN_LIFETIME := 2.5
@@ -87,6 +89,7 @@ var heli
 var pods := [POD_CAPACITY, POD_CAPACITY]
 var rockets: Array = []
 var next_pod := 0
+var next_rail := 0              # чередование рельс ПТУР: левая/правая
 var cooldown := 0.0
 var locked := false             # после сброса не стреляем, пока кнопку не отпустят
 var rearm_acc := 0.0
@@ -95,6 +98,7 @@ var targets                     # targets.gd, выставляет main
 var gun_yaw := 0.0              # положение пушки в осях корпуса: + влево
 var gun_pitch := 0.0            # + вверх
 var gun_ammo := GUN_AMMO
+var gun_ammo_ap := GUN_AP_AMMO
 var gun_cd := 0.0
 var gun_acc := 0.0
 var gun_barrel := 0             # чередование стволов (0 — правый, 1 — левый)
@@ -184,10 +188,18 @@ func capacity() -> int:
 	return POD_CAPACITY * PYLONS.size()
 
 # Боезапас из сети (клиент коопа): разложить по блокам для HUD
-func set_ammo(total: int, gun: int) -> void:
+func set_ammo(total: int, gun_he: int, gun_ap: int) -> void:
 	var t := clampi(total, 0, capacity())
 	pods = [mini(POD_CAPACITY, t), maxi(0, t - POD_CAPACITY)]
-	gun_ammo = clampi(gun, 0, GUN_AMMO)
+	gun_ammo = clampi(gun_he, 0, GUN_AMMO)
+	gun_ammo_ap = clampi(gun_ap, 0, GUN_AP_AMMO)
+
+# Текущий боезапас пушки — пул выбранного на F типа снаряда (для HUD и сети)
+func gun_pool() -> int:
+	return gun_ammo if shell_type == SHELL_HE else gun_ammo_ap
+
+func gun_cap() -> int:
+	return GUN_AMMO if shell_type == SHELL_HE else GUN_AP_AMMO
 
 func _muzzle_body(right: bool) -> Vector3:
 	if muzzle_of.is_valid():
@@ -213,6 +225,7 @@ func ammo_total() -> int:
 func reload() -> void:
 	pods = [POD_CAPACITY, POD_CAPACITY]
 	gun_ammo = GUN_AMMO
+	gun_ammo_ap = GUN_AP_AMMO
 	atgm_ammo = ATGM_AMMO
 	locked = true
 	cooldown = 0.0
@@ -337,6 +350,9 @@ func _update_rockets(dt: float) -> void:
 			# ПТУР: подвод к линии прицеливания турели (SACLOS), гравитация почти не действует
 			_guide_atgm(r, dt)
 			r.vel.y -= GRAVITY * ATGM_G * dt
+			if r.age >= MOTOR_TIME and r.flame.visible:
+				r.flame.visible = false
+				r.trail.emitting = false
 		elif r.age < MOTOR_TIME:
 			# маршевая скорость вдоль фиксированной оси пуска: тяга не тянет ракету за носом
 			# вертолёта, наследованная скорость выклинивается за MOTOR_BLEND
@@ -377,8 +393,8 @@ func _update_rockets(dt: float) -> void:
 func _guide_atgm(r: Rocket, dt: float) -> void:
 	var origin: Vector3 = gun_muzzle_world()
 	var adir: Vector3 = gun_dir_world()
-	var along: float = (r.pos - origin).dot(adir)
-	var aim: Vector3 = origin + adir * maxf(10.0, along)
+	var along: float = maxf(2.0, (r.pos - origin).dot(adir))
+	var aim: Vector3 = origin + adir * along
 	var desired: Vector3 = (aim - r.pos).normalized() * ATGM_SPEED
 	r.vel = r.vel.lerp(desired, minf(1.0, ATGM_TURN * dt))
 
@@ -532,10 +548,14 @@ func aim_gun(dyaw: float, dpitch: float) -> void:
 	gun_pitch = clampf(p2, GUN_PITCH_MIN, gun_pitch_max())
 
 func _fire_gun(shooter: int = 0) -> void:
-	if gun_ammo <= 0:
+	var pool := gun_pool()
+	if pool <= 0:
 		gun_cd = 0.3
 		return
-	gun_ammo -= 1
+	if shell_type == SHELL_HE:
+		gun_ammo -= 1
+	else:
+		gun_ammo_ap -= 1
 	gun_cd = GUN_INTERVAL
 	var rot: Quaternion = heli.rot
 	var gd := gun_dir_body()
@@ -551,7 +571,7 @@ func _fire_gun(shooter: int = 0) -> void:
 	spawn_bullet(muzzle, v, true, shooter, shell_type)
 	cannon_fired.emit(muzzle, v, shell_type)
 
-# ПТУР из правого ствола: дым и вспышка как у выстрела пушки, дальше — наведение
+# ПТУР с внешней крыльевой рельсы (чуть дальше блока С-8 от борта), дальше — наведение SACLOS
 func _fire_atgm(shooter: int = 0) -> void:
 	if atgm_ammo <= 0:
 		gun_cd = 0.3
@@ -560,14 +580,11 @@ func _fire_atgm(shooter: int = 0) -> void:
 	gun_cd = ATGM_INTERVAL
 	var rot: Quaternion = heli.rot
 	var dir: Vector3 = rot * gun_dir_body()
-	var right := true
-	var muzzle: Vector3 = heli.pos + rot * _muzzle_body(right)
-	if flash_of.is_valid():
-		flash_of.call(right)
-	_muzzle_smoke(right, muzzle)
-	var v: Vector3 = heli.vel + dir * ATGM_MUZZLE
-	spawn_atgm(muzzle, v, dir, heli.vel, true, shooter)
-	atgm_launched.emit(muzzle, v, dir, heli.vel)
+	var rail: Vector3 = ATGM_RAILS[next_rail]
+	next_rail = 1 - next_rail
+	var muzzle: Vector3 = heli.pos + rot * rail
+	spawn_atgm(muzzle, heli.vel + dir * ATGM_MUZZLE, dir, heli.vel, true, shooter)
+	atgm_launched.emit(muzzle, heli.vel + dir * ATGM_MUZZLE, dir, heli.vel)
 
 # Прозрачная дымка на месте дула: партиклы в мировых осях остаются позади летящего вертолёта
 func _muzzle_smoke(right: bool, p: Vector3) -> void:
@@ -659,7 +676,7 @@ func _spark(p: Vector3) -> void:
 	get_tree().create_timer(0.8).timeout.connect(d.queue_free)
 
 func _rearm_gun(dt: float) -> void:
-	if heli.is_crashed or gun_ammo >= GUN_AMMO:
+	if heli.is_crashed or (gun_ammo >= GUN_AMMO and gun_ammo_ap >= GUN_AP_AMMO):
 		gun_acc = 0.0
 		return
 	var on_pad: bool = Vector2(heli.pos.x, heli.pos.z).length() < PAD_RADIUS \
@@ -668,9 +685,12 @@ func _rearm_gun(dt: float) -> void:
 		gun_acc = 0.0
 		return
 	gun_acc += GUN_REARM_RATE * dt
-	while gun_acc >= 1.0 and gun_ammo < GUN_AMMO:
+	while gun_acc >= 1.0 and (gun_ammo < GUN_AMMO or gun_ammo_ap < GUN_AP_AMMO):
 		gun_acc -= 1.0
-		gun_ammo += 1
+		if gun_ammo < GUN_AMMO:
+			gun_ammo += 1
+		else:
+			gun_ammo_ap += 1
 
 func _rearm_atgm(dt: float) -> void:
 	if heli.is_crashed or atgm_ammo >= ATGM_AMMO:

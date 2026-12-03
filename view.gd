@@ -303,8 +303,8 @@ func update(d: float) -> void:
 	hud.ammo = weapons.ammo_total()
 	hud.ammo_max = weapons.capacity()
 	hud.seat = seat
-	hud.gun_ammo = weapons.gun_ammo
-	hud.gun_cap = weapons.GUN_AMMO
+	hud.gun_ammo = weapons.gun_pool()
+	hud.gun_cap = weapons.gun_cap()
 	hud.gun_yaw = weapons.gun_yaw
 	hud.gun_pitch = weapons.gun_pitch
 	hud.gun_limited = absf(weapons.gun_yaw) >= weapons.GUN_YAW_LIM - 0.005 \

@@ -17,6 +17,7 @@ var world
 var roles
 var net
 var view
+var started := false               # игра стоит, пока на стартовом экране не выбран режим
 
 func _ready() -> void:
 	sim = Sim.new()
@@ -38,11 +39,23 @@ func _ready() -> void:
 	sim.heli.reset_done.connect(func(): view.hud.crash_msg = "")
 	net.state_changed.connect(func(): view.set_seat(net.role))
 	net.crash_msg_changed.connect(func(m: String): view.hud.crash_msg = m)
+	# мышь свободна, пока на стартовом экране не выбран режим
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+# Выбор режима со стартового экрана (hud.gd); режим хоста авторитетен в коопе — клиент не интегрирует heli
+func start_mode(hard: bool) -> void:
+	if started:
+		return
+	started = true
+	sim.heli.set_hardcore(hard)
+	view.hud.close_start()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 # ---------------------------------------------------------------- ввод
 
 func _input(e: InputEvent) -> void:
+	if view.hud.start_open:
+		return
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not view.hud.menu_open:
 		# у стрелка мышью водит пушку только при зажатой ПКМ (камера из пушки); в свободном обзоре — голова;
 		# у пилота мышь по умолчанию управляет вертолётом (виртуальная ручка)
@@ -66,6 +79,8 @@ func _input(e: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 
 func _unhandled_input(e: InputEvent) -> void:
+	if view.hud.start_open:
+		return
 	if e is InputEventKey and e.pressed and not e.echo:
 		if e.keycode == KEY_R and not net.is_client():
 			# рестарт вертолёта: в соло и у пилота-хоста в коопе (клиенту состояние придёт со снапшотами)
@@ -87,7 +102,7 @@ func _unhandled_input(e: InputEvent) -> void:
 func _physics_process(dt: float) -> void:
 	# в соло меню ставит игру на паузу; меню хоста в коопе паузит всех (снапшоты стоят,
 	# клиент замирает); своё меню клиента игру не останавливает — гасится только его локальный ввод
-	if view.hud.menu_open and not net.is_client():
+	if not started or (view.hud.menu_open and not net.is_client()):
 		return
 	if view.cockpit:
 		view.cockpit.set_gun_pose(sim.weapons.gun_yaw, sim.weapons.gun_pitch)   # до step: пуля летит из дула текущей наводки

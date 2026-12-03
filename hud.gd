@@ -53,6 +53,7 @@ var glass_poly := PackedVector2Array()   # экранный контур сте�
 var reticle_visible := false
 var game                          # view.gd — для коопа и статуса сети
 var gun_cam := false               # стрелок сейчас в камере из пушки (зажата ПКМ)
+var start_open := true             # стартовый экран выбора режима ещё не закрыт
 
 var adi
 var menu: PanelContainer
@@ -68,6 +69,7 @@ var font: Font
 var ip_edit: LineEdit
 var port_edit: LineEdit
 var net_status: Label
+var start_center: CenterContainer
 
 class Adi extends Control:
 	var pitch := 0.0
@@ -121,6 +123,42 @@ func _ready() -> void:
 	adi = Adi.new()
 	add_child(adi)
 	build_menu()
+	build_start()
+
+# Стартовый экран: выбор режима полёта; игра стоит, пока режим не выбран (кнопки зовут game.start_mode)
+func build_start() -> void:
+	start_center = CenterContainer.new()
+	add_child(start_center)
+	start_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var panel := PanelContainer.new()
+	start_center.add_child(panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	panel.add_child(v)
+	var t := lbl("МИ-35М", 34)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var s := lbl("Выбери режим полёта", 16)
+	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(s)
+	var ab := Button.new()
+	ab.text = "Аркадный"
+	ab.custom_minimum_size = Vector2(320, 44)
+	ab.pressed.connect(func(): _on_start_mode(false))
+	v.add_child(ab)
+	var hb := Button.new()
+	hb.text = "Хардкор (сильная инерция, реалистичный полёт)"
+	hb.custom_minimum_size = Vector2(320, 44)
+	hb.pressed.connect(func(): _on_start_mode(true))
+	v.add_child(hb)
+
+func _on_start_mode(hard: bool) -> void:
+	if game != null:
+		game.start_mode(hard)
+
+func close_start() -> void:
+	start_open = false
+	start_center.visible = false
 
 func lbl(t: String, s: int) -> Label:
 	var l := Label.new()

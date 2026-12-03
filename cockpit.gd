@@ -33,6 +33,11 @@ const ROTOR_MAIN_SPIN := 9.0    # рад/с на полной тяге (визу
 const ROTOR_TAIL_RATIO := 4.6   # рулевой крутится быстрее несущего
 const ROTOR_SPINUP := 1.6       # инерция раскрутки/остановки, 1/с
 const ROTOR_IDLE := 0.6         # рад/с на авторотации (после остановки двигателя)
+const ROTOR_BLUR_SPEED := 5.0   # порог скорости вращения, с которого включается размытие (рад/с)
+const ROTOR_BLUR_FULL := 7.0    # скорость полного размытия (рад/с)
+const ROTOR_DISC_ALPHA := 0.22  # максимальная непрозрачность диска размытия
+const ROTOR_MAIN_R := 8.2       # радиус диска несущего винта, м
+const ROTOR_TAIL_R := 1.9       # радиус диска рулевого винта, м
 const FLASH_LIFE := 0.07       # жизнь вспышки в дуле, с
 
 var turret_node: Node3D
@@ -49,6 +54,12 @@ var flash_mat: StandardMaterial3D
 var gun_flash: Array = []      # по узлу на ствол, дети gun_node — двигаются вместе с пушкой без запаздывания
 var rotor_main_node: Node3D    # несущий винт: вращается вокруг локальной Y
 var rotor_tail_node: Node3D    # рулевой винт: вращается вокруг локальной X
+var rotor_main_blades: MeshInstance3D
+var rotor_tail_blades: MeshInstance3D
+var rotor_main_disc: MeshInstance3D   # полупрозрачный диск motion blur
+var rotor_tail_disc: MeshInstance3D
+var rotor_main_disc_mat: StandardMaterial3D
+var rotor_tail_disc_mat: StandardMaterial3D
 var rotor_speed := 0.0         # текущая угловая скорость (с инерцией раскрутки)
 var rotor_angle := 0.0         # накопленная фаза, рад
 
@@ -174,6 +185,7 @@ func _build_rotors(root: Node3D) -> void:
 	mmi.mesh = mmesh
 	rotor_main_node.add_child(mmi)
 	_fix(mmi)
+	rotor_main_blades = mmi
 	rotor_tail_node = Node3D.new()
 	rotor_tail_node.position = ROTOR_TAIL_PIVOT
 	root.add_child(rotor_tail_node)
@@ -181,6 +193,11 @@ func _build_rotors(root: Node3D) -> void:
 	tmi.mesh = tmesh
 	rotor_tail_node.add_child(tmi)
 	_fix(tmi)
+	rotor_tail_blades = tmi
+	rotor_main_disc = _make_blur_disc(root, ROTOR_MAIN_PIVOT, ROTOR_MAIN_R, false)
+	rotor_main_disc_mat = rotor_main_disc.get_surface_override_material(0)
+	rotor_tail_disc = _make_blur_disc(root, ROTOR_TAIL_PIVOT, ROTOR_TAIL_R, true)
+	rotor_tail_disc_mat = rotor_tail_disc.get_surface_override_material(0)
 
 # Скорость вращения синхронизирована с тягой (col — общий шаг из снапшота, одинаков у всех клиентов).
 func update_rotors(col: float, crashed: bool, d: float) -> void:
@@ -191,6 +208,35 @@ func update_rotors(col: float, crashed: bool, d: float) -> void:
 	rotor_angle = fmod(rotor_angle + rotor_speed * d, TAU)
 	rotor_main_node.rotation.y = rotor_angle
 	rotor_tail_node.rotation.x = rotor_angle * ROTOR_TAIL_RATIO
+	# Motion blur: выше порога лопасти тают, вместо них — полупрозрачный диск, сквозь который видно
+	var b := clampf((rotor_speed - ROTOR_BLUR_SPEED) / (ROTOR_BLUR_FULL - ROTOR_BLUR_SPEED), 0.0, 1.0)
+	rotor_main_blades.transparency = b * 0.85
+	rotor_tail_blades.transparency = b * 0.85
+	rotor_main_disc.visible = b > 0.02
+	rotor_tail_disc.visible = b > 0.02
+	rotor_main_disc_mat.albedo_color.a = ROTOR_DISC_ALPHA * b
+	rotor_tail_disc_mat.albedo_color.a = ROTOR_DISC_ALPHA * b
+
+# Полупрозрачный диск размытия винта: тонкий цилиндр без теней; вертикальный (ось X) — для рулевого
+func _make_blur_disc(root: Node3D, pivot: Vector3, radius: float, vertical: bool) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var m := CylinderMesh.new()
+	m.top_radius = radius
+	m.bottom_radius = radius
+	m.height = 0.03
+	mi.mesh = m
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_color = Color(0.55, 0.58, 0.55, 0.0)
+	mi.set_surface_override_material(0, mat)
+	mi.position = pivot
+	mi.rotation.z = PI / 2.0 if vertical else 0.0
+	mi.visible = false
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mi)
+	return mi
 
 # yaw/pitch — те же величины, что в weapons.gd (yaw + влево, pitch + вверх)
 func set_gun_pose(yaw: float, pitch: float) -> void:
