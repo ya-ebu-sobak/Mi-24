@@ -61,13 +61,13 @@ func _on_mode_selected(mode: int, hard: bool, save: String) -> void:
 	match mode:
 		menu.Mode.BATTLE:
 			_begin(hard)
-			_apply_world(sim.targets.battle_specs(WORLD_SEED))
+			_apply_world(sim.targets.battle_specs(WORLD_SEED), {})
 		menu.Mode.CAMPAIGN_NEW:
 			campaign = Campaign.new()
 			campaign.new_campaign(WORLD_SEED)
 			menu.campaign_active = true
 			_begin(hard)
-			_apply_world(campaign.build_specs())
+			_apply_world(campaign.build_specs(), campaign.ammo_factors())
 			menu.set_status("Новая кампания: " + campaign.save_name() + (" · сохранена" if campaign.save() else " · НЕ сохранена"))
 		menu.Mode.CAMPAIGN_LOAD:
 			var c := Campaign.new()
@@ -77,7 +77,7 @@ func _on_mode_selected(mode: int, hard: bool, save: String) -> void:
 			campaign = c
 			menu.campaign_active = true
 			_begin(hard)
-			_apply_world(campaign.build_specs())
+			_apply_world(campaign.build_specs(), campaign.ammo_factors())
 
 func _begin(hard: bool) -> void:
 	started = true
@@ -86,9 +86,11 @@ func _begin(hard: bool) -> void:
 	menu.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
-# Переспавнить наземный мир по спекам и обновить payload события "w" для клиента
-func _apply_world(specs: Array) -> void:
+# Переспавнить наземный мир по спекам, выставить б/к полков (шаг 2) и обновить payload "w"
+func _apply_world(specs: Array, factors: Dictionary = {}) -> void:
 	sim.targets.load_world(WORLD_SEED, specs)
+	sim.opfor.ammo_factor = factors
+	sim.opfor.shots = {}
 	_update_world_info()
 
 func _update_world_info() -> void:
@@ -107,9 +109,9 @@ func _on_campaign_save() -> void:
 	if campaign == null or net.is_client():
 		menu.set_status("Итог вылета записывает хост кампании.")
 		return
-	var dead: int = campaign.record_outcome(sim.targets)
+	var dead: int = campaign.record_outcome(sim.targets, sim.opfor.take_shots())
 	var ok: bool = campaign.save()
-	menu.set_status("Итог записан: потерь %d · %s · %s" % [dead, campaign.title(), "сохранено" if ok else "НЕ сохранено"])
+	menu.set_status("Итог записан: потерь %d · %s · %s · %s" % [dead, campaign.summary(), campaign.title(), "сохранено" if ok else "НЕ сохранено"])
 
 # ---------------------------------------------------------------- ввод
 

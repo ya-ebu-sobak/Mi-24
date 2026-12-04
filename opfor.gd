@@ -113,6 +113,8 @@ var targets
 var weapons                       # weapons.gd: визуал взрывов (_explode без урона себе)
 var rng := RandomNumberGenerator.new()
 var cd := {}                      # id цели -> {ключ оружия -> {cd, left}}
+var ammo_factor := {}             # uid цели -> 0..1 остаток б/к полка (campaign.gd, шаг 2); пусто — полный
+var shots := {}                   # uid цели -> {b, r} выстрелов за вылет (только местная стрельба ИИ)
 var bullets: Array = []
 var rockets: Array = []
 var tracer_mesh: BoxMesh
@@ -166,33 +168,38 @@ func _ai(dt: float) -> void:
 	for tg in targets.targets:
 		if not tg.alive:
 			continue
+		# боезапас полка (шаг 2): темп огня растёт по мере истощения пула, пустой — молчит
+		var f: float = ammo_factor.get(tg.uid, 1.0)
+		if f <= 0.01:
+			continue
+		var tempo_k: float = 1.0 / f
 		# по вертолёту стреляет только противник; союзники воюют только на земле
 		var vs_heli: bool = heli_ok and targets.is_foe(tg.id)
 		match tg.kind:
 			"tank":
 				if vs_heli:
-					_mg_ai(tg, dt, "mg", MG_RANGE, MG_BURST, MG_TEMPO, MG_INTERVAL, MG_SPREAD, MG_SPEED, MG_DMG)
-					_cannon_ai(tg, dt)
-				_ground_mg(tg, dt, "gmg", GROUND_MG_BURST, MG_TEMPO, GROUND_MG_INTERVAL, MG_SPREAD, MG_SPEED)
-				_ground_cannon(tg, dt)
+					_mg_ai(tg, dt, "mg", MG_RANGE, MG_BURST, MG_TEMPO * tempo_k, MG_INTERVAL * tempo_k, MG_SPREAD, MG_SPEED, MG_DMG)
+					_cannon_ai(tg, dt, tempo_k)
+				_ground_mg(tg, dt, "gmg", GROUND_MG_BURST, MG_TEMPO * tempo_k, GROUND_MG_INTERVAL * tempo_k, MG_SPREAD, MG_SPEED)
+				_ground_cannon(tg, dt, tempo_k)
 			"brdm":
 				if vs_heli:
-					_mg_ai(tg, dt, "mg", MG_RANGE * 0.85, MG_BURST, MG_TEMPO, MG_INTERVAL, MG_SPREAD, MG_SPEED, MG_DMG)
-				_ground_mg(tg, dt, "gmg", GROUND_MG_BURST, MG_TEMPO, GROUND_MG_INTERVAL, MG_SPREAD, MG_SPEED)
+					_mg_ai(tg, dt, "mg", MG_RANGE * 0.85, MG_BURST, MG_TEMPO * tempo_k, MG_INTERVAL * tempo_k, MG_SPREAD, MG_SPEED, MG_DMG)
+				_ground_mg(tg, dt, "gmg", GROUND_MG_BURST, MG_TEMPO * tempo_k, GROUND_MG_INTERVAL * tempo_k, MG_SPREAD, MG_SPEED)
 			"aa":
 				if vs_heli:
-					_mg_ai(tg, dt, "ac", AC_RANGE, AC_BURST, AC_TEMPO, AC_INTERVAL, AC_SPREAD, AC_SPEED, AC_DMG)
-				_ground_mg(tg, dt, "gmg", AC_BURST, AC_TEMPO, GROUND_MG_INTERVAL, AC_SPREAD, AC_SPEED)
+					_mg_ai(tg, dt, "ac", AC_RANGE, AC_BURST, AC_TEMPO * tempo_k, AC_INTERVAL * tempo_k, AC_SPREAD, AC_SPEED, AC_DMG)
+				_ground_mg(tg, dt, "gmg", AC_BURST, AC_TEMPO * tempo_k, GROUND_MG_INTERVAL * tempo_k, AC_SPREAD, AC_SPEED)
 			"squad":
 				if not targets.is_exposed(tg):
 					continue
 				if vs_heli:
-					_mg_ai(tg, dt, "ak", AK_RANGE, AK_BURST, AK_TEMPO, AK_INTERVAL, AK_SPREAD, MG_SPEED, AK_DMG, AK_AGL_MAX)
-					_rpg_ai(tg, dt)
-				_ground_mg(tg, dt, "gak", AK_G_BURST, AK_TEMPO, AK_G_INTERVAL, AK_SPREAD, MG_SPEED)
-				_ground_rpg(tg, dt)
+					_mg_ai(tg, dt, "ak", AK_RANGE, AK_BURST, AK_TEMPO * tempo_k, AK_INTERVAL * tempo_k, AK_SPREAD, MG_SPEED, AK_DMG, AK_AGL_MAX)
+					_rpg_ai(tg, dt, tempo_k)
+				_ground_mg(tg, dt, "gak", AK_G_BURST, AK_TEMPO * tempo_k, AK_G_INTERVAL * tempo_k, AK_SPREAD, MG_SPEED)
+				_ground_rpg(tg, dt, tempo_k)
 			"arty":
-				_arty_ai(tg, dt)
+				_arty_ai(tg, dt, tempo_k)
 
 # Очередь из пулемёта/автомата/зенитки: tracers с упреждением и разбросом.
 func _mg_ai(tg, dt: float, key: String, r_max: float, burst: int, tempo: float, interval: float,
@@ -213,24 +220,26 @@ func _mg_ai(tg, dt: float, key: String, r_max: float, burst: int, tempo: float, 
 	var vel := dir * speed
 	spawn_bullet(muzzle, vel, true, dmg)
 	fired_bullet.emit(muzzle, vel)
+	_count(tg)
 	st["left"] -= 1
 	st["cd"] = tempo if st["left"] > 0 else interval * rng.randf_range(0.8, 1.3)
 
 # Пушка танка: одиночный бронебойный снаряд с упреждением.
-func _cannon_ai(tg, dt: float) -> void:
+func _cannon_ai(tg, dt: float, tempo_k: float = 1.0) -> void:
 	var st := _slot(tg, "cn")
 	st["cd"] -= dt
 	var to_heli: Vector3 = heli.pos - tg.pos
 	if to_heli.length() > CANNON_RANGE or st["cd"] > 0.0:
 		return
-	st["cd"] = CANNON_INTERVAL * rng.randf_range(0.85, 1.2)
+	st["cd"] = CANNON_INTERVAL * tempo_k * rng.randf_range(0.85, 1.2)
 	var muzzle: Vector3 = tg.pos + Vector3(0, 2.4, 0)
 	var dir: Vector3 = (heli.pos + heli.vel * (to_heli.length() / CANNON_SPEED) - muzzle).normalized()
 	spawn_rocket(muzzle, dir * CANNON_SPEED, true, CANNON_DMG, CANNON_R)
 	fired_rocket.emit(muzzle, dir * CANNON_SPEED, dir, 1.2)
+	_count(tg, true)
 
 # РПГ пехоты: только спешившийся отряд, по медленному и низко летящему вертолёту.
-func _rpg_ai(tg, dt: float) -> void:
+func _rpg_ai(tg, dt: float, tempo_k: float = 1.0) -> void:
 	var st := _slot(tg, "rpg")
 	st["cd"] -= dt
 	var to_heli: Vector3 = heli.pos - tg.pos
@@ -238,11 +247,12 @@ func _rpg_ai(tg, dt: float) -> void:
 		return
 	if heli.vel.length() > RPG_VEL_MAX or heli.agl() > RPG_AGL_MAX:
 		return
-	st["cd"] = RPG_INTERVAL * rng.randf_range(0.8, 1.3)
+	st["cd"] = RPG_INTERVAL * tempo_k * rng.randf_range(0.8, 1.3)
 	var muzzle: Vector3 = tg.pos + Vector3(0, 1.5, 0)
 	var dir: Vector3 = (heli.pos + heli.vel * (to_heli.length() / RPG_SPEED) - muzzle).normalized()
 	spawn_rocket(muzzle, dir * RPG_SPEED, true, RPG_DMG, RPG_R)
 	fired_rocket.emit(muzzle, dir * RPG_SPEED, dir, 0.9)
+	_count(tg, true)
 
 # Ближайшая открытая наземная цель противника (пехота в кузове и орудия на буксире не считаются).
 func _pick_ground(tg, r_max: float):
@@ -280,11 +290,12 @@ func _ground_mg(tg, dt: float, key: String, burst: int, tempo: float, interval: 
 	var b := spawn_bullet(muzzle, vel, true, GROUND_DMG, victim.id)
 	b.friendly = not targets.is_foe(tg.id)
 	fired_bullet.emit(muzzle, vel)
+	_count(tg)
 	st["left"] -= 1
 	st["cd"] = tempo if st["left"] > 0 else interval * rng.randf_range(0.8, 1.3)
 
 # Пушка танка по наземной броне: бронебойный снаряд с упреждением; осколки у воронки.
-func _ground_cannon(tg, dt: float) -> void:
+func _ground_cannon(tg, dt: float, tempo_k: float = 1.0) -> void:
 	var st := _slot(tg, "gcn")
 	st["cd"] -= dt
 	if st["cd"] > 0.0:
@@ -293,7 +304,7 @@ func _ground_cannon(tg, dt: float) -> void:
 	if victim == null or victim.armor == targets.Armor.SOFT:
 		st["cd"] = 0.5
 		return
-	st["cd"] = CANNON_INTERVAL * rng.randf_range(0.85, 1.2)
+	st["cd"] = CANNON_INTERVAL * tempo_k * rng.randf_range(0.85, 1.2)
 	var muzzle: Vector3 = tg.pos + Vector3(0, 2.4, 0)
 	var lead: Vector3 = victim.pos + targets.target_vel(victim.id) * (muzzle.distance_to(victim.pos) / CANNON_SPEED)
 	var dir: Vector3 = (lead - muzzle).normalized()
@@ -302,9 +313,10 @@ func _ground_cannon(tg, dt: float) -> void:
 	rk.g_weapon = targets.Weapon.AP
 	rk.friendly = not targets.is_foe(tg.id)
 	fired_rocket.emit(muzzle, dir * CANNON_SPEED, dir, 1.2)
+	_count(tg, true)
 
 # РПГ спешившейся пехоты по наземной броне.
-func _ground_rpg(tg, dt: float) -> void:
+func _ground_rpg(tg, dt: float, tempo_k: float = 1.0) -> void:
 	var st := _slot(tg, "grpg")
 	st["cd"] -= dt
 	if st["cd"] > 0.0:
@@ -313,7 +325,7 @@ func _ground_rpg(tg, dt: float) -> void:
 	if victim == null or victim.armor == targets.Armor.SOFT:
 		st["cd"] = 0.5
 		return
-	st["cd"] = RPG_G_INTERVAL * rng.randf_range(0.8, 1.3)
+	st["cd"] = RPG_G_INTERVAL * tempo_k * rng.randf_range(0.8, 1.3)
 	var muzzle: Vector3 = tg.pos + Vector3(0, 1.5, 0)
 	var lead: Vector3 = victim.pos + targets.target_vel(victim.id) * (muzzle.distance_to(victim.pos) / RPG_SPEED)
 	var dir: Vector3 = (lead - muzzle).normalized()
@@ -322,10 +334,11 @@ func _ground_rpg(tg, dt: float) -> void:
 	rk.g_weapon = targets.Weapon.RPG
 	rk.friendly = not targets.is_foe(tg.id)
 	fired_rocket.emit(muzzle, dir * RPG_SPEED, dir, 0.9)
+	_count(tg, true)
 
 # Артиллерия: стоит на позиции (targets.is_deployed), навесом по якорю вражеского полка
 # с большим рассеиванием; редко (ARTY_INTERVAL) и только на средней дистанции.
-func _arty_ai(tg, dt: float) -> void:
+func _arty_ai(tg, dt: float, tempo_k: float = 1.0) -> void:
 	if not targets.is_deployed(tg):
 		return
 	var st := _slot(tg, "how")
@@ -339,7 +352,7 @@ func _arty_ai(tg, dt: float) -> void:
 	if d > ARTY_RANGE or d < ARTY_MIN:
 		st["cd"] = 2.0
 		return
-	st["cd"] = ARTY_INTERVAL * rng.randf_range(0.85, 1.2)
+	st["cd"] = ARTY_INTERVAL * tempo_k * rng.randf_range(0.85, 1.2)
 	var aim: Vector2 = ereg.apos + Vector2.from_angle(rng.randf() * TAU) \
 			* absf(rng.randfn(0.0, ARTY_CEP * 0.85))
 	var muzzle: Vector3 = tg.pos + Vector3(0, 2.2, 0)
@@ -357,6 +370,19 @@ func _arty_ai(tg, dt: float) -> void:
 	rk.life = 60.0
 	rk.bound = 9000.0
 	fired_rocket.emit(muzzle, vel, vel.normalized(), 2.5)
+	_count(tg, true)
+
+# Счётчик выстрелов полка (шаг 2): только местная стрельба ИИ; хост отдаст в record_outcome.
+func _count(tg, rocket := false) -> void:
+	var s: Dictionary = shots.get_or_add(tg.uid, {"b": 0, "r": 0})
+	s["r"] += 1 if rocket else 0
+	s["b"] += 0 if rocket else 1
+
+# Отдать и обнулить счётчики выстрелов за вылет (хост перед record_outcome).
+func take_shots() -> Dictionary:
+	var out := shots
+	shots = {}
+	return out
 
 func _slot(tg, key: String) -> Dictionary:
 	var m: Dictionary = cd.get_or_add(tg.id, {})

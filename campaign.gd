@@ -15,12 +15,24 @@ extends RefCounted
 #   seed     — общий seed мира (WORLD_SEED)
 #   created  — unix-время создания (часть имени файла)
 #   sorties  — число записанных вылетов
-#   regiments: [{uid, side, type, center: [x, y], units: [{uid, kind, alive}]}]
+#   ledger   — журнал истощения: последние LEDGER_MAX записей вылетов
+#              [{n, losses: {opfor, ally}, spent: {opfor, ally}}]
+#   regiments: [{uid, side, type, center: [x, y], ammo: 0..1, losses: int,
+#                units: [{uid, kind, alive}]}]
+#
+# Боезапас (шаг 2): у каждого полка пул б/к ammo (1.0 — полный боекомплект). Хост считает
+# выстрелы полка за вылет (opfor.take_shots(), только местная стрельба ИИ) и record_outcome
+# списывает из пула; пустой пул — полк молчит (opfor.ammo_factor). Восполнение — базовый
+# RESUPPLY за вылет, логистика депо/конвоев (шаг 3) заменит его.
 
 const Targets = preload("res://targets.gd")
 
 const SAVE_DIR := "user://campaigns"
-const VERSION := 1
+const VERSION := 2
+const POOL_BULLET := 1500.0     # полный б/к полка: столько пуль списывают 1.0 пула
+const POOL_ROCKET := 90.0       # ... столько снарядов/РПГ/снарядов арты
+const RESUPPLY := 0.15          # базовое восполнение б/к за записанный вылет (до шага 3)
+const LEDGER_MAX := 20
 
 var state := {}
 
@@ -34,8 +46,33 @@ func new_campaign(seed: int) -> void:
 				units.append({"uid": uid, "kind": comp[0], "alive": true})
 				uid += 1
 		var c: Vector2 = entry[2]
-		regs.append({"uid": regs.size(), "side": entry[0], "type": entry[1], "center": [c.x, c.y], "units": units})
-	state = {"version": VERSION, "seed": seed, "created": Time.get_unix_time_from_system(), "sorties": 0, "regiments": regs}
+		regs.append({"uid": regs.size(), "side": entry[0], "type": entry[1], "center": [c.x, c.y],
+			"ammo": 1.0, "losses": 0, "units": units})
+	state = {"version": VERSION, "seed": seed, "created": Time.get_unix_time_from_system(),
+		"sorties": 0, "ledger": [], "regiments": regs}
+
+# Миграция старых сейвов: v1 (без б/к и журнала) — v2
+func _migrate() -> void:
+	if int(state.get("version", 0)) >= VERSION:
+		return
+	for reg in state.get("regiments", []):
+		if not reg.has("ammo"):
+			reg["ammo"] = 1.0
+		if not reg.has("losses"):
+			reg["losses"] = 0
+	if not state.has("ledger"):
+		state["ledger"] = []
+	state["version"] = VERSION
+
+# Фактор б/к для opfor.ammo_factor: {uid юнита: 0..1} — темп огня полка от остатка пула
+func ammo_factors() -> Dictionary:
+	var out := {}
+	for reg in state.get("regiments", []):
+		var a: float = clampf(float(reg.get("ammo", 1.0)), 0.0, 1.0)
+		for u in reg["units"]:
+			if bool(u["alive"]):
+				out[int(u["uid"])] = a
+	return out
 
 # Спеки для targets.spawn(): только живые юниты; полк без живых не спавнится вовсе
 func build_specs() -> Array:
@@ -50,23 +87,56 @@ func build_specs() -> Array:
 		specs.append({"side": int(reg["side"]), "type": str(reg["type"]), "center": reg["center"], "units": units})
 	return specs
 
-# Записать итог вылета: сверить uid'ы выживших на поле с состоянием. Возвращает потери.
-func record_outcome(tg) -> int:
+# Записать итог вылета: сверить uid'ы выживших на поле с состоянием, списать б/к по счётчику
+# выстрелов opfor (shots: {uid: {b, r}}). Возвращает суммарные потери обеих сторон.
+func record_outcome(tg, shots: Dictionary = {}) -> int:
 	var alive := {}
 	for t in tg.targets:
 		alive[int(t.uid)] = bool(t.alive)
-	var dead := 0
+	var losses := {"opfor": 0, "ally": 0}
+	var spent := {"opfor": 0.0, "ally": 0.0}
 	for reg in state.get("regiments", []):
+		var side: String = "opfor" if int(reg["side"]) == Targets.Side.OPFOR else "ally"
 		for u in reg["units"]:
-			var now: bool = alive.get(int(u["uid"]), false)
+			var uid := int(u["uid"])
+			var now: bool = alive.get(uid, false)
 			if bool(u["alive"]) and not now:
-				dead += 1
+				reg["losses"] = int(reg.get("losses", 0)) + 1
+				losses[side] += 1
 			u["alive"] = now
+		var f: float = 0.0
+		for u2 in reg["units"]:
+			var s: Dictionary = shots.get(int(u2["uid"]), {})
+			f += float(s.get("b", 0)) / POOL_BULLET + float(s.get("r", 0)) / POOL_ROCKET
+		spent[side] += f
+		reg["ammo"] = clampf(float(reg.get("ammo", 1.0)) - f + RESUPPLY, 0.0, 1.0)
 	state["sorties"] = int(state.get("sorties", 0)) + 1
-	return dead
+	var ledger: Array = state.get("ledger", [])
+	ledger.append({"n": int(state["sorties"]), "losses": losses, "spent": spent})
+	while ledger.size() > LEDGER_MAX:
+		ledger.pop_front()
+	state["ledger"] = ledger
+	return int(losses["opfor"]) + int(losses["ally"])
 
 func title() -> String:
 	return "вылетов: %d · живых юнитов: %d" % [int(state.get("sorties", 0)), _alive_count()]
+
+# Сводка для меню: потери по сторонам и худший остаток б/к среди живых полков
+func summary() -> String:
+	var lo := 0
+	var la := 0
+	var min_a := 1.0
+	for reg in state.get("regiments", []):
+		var alive_any := false
+		for u in reg["units"]:
+			if bool(u["alive"]):
+				alive_any = true
+				break
+		if alive_any:
+			min_a = minf(min_a, float(reg.get("ammo", 1.0)))
+		lo += int(reg.get("losses", 0)) if int(reg["side"]) == Targets.Side.OPFOR else 0
+		la += int(reg.get("losses", 0)) if int(reg["side"]) == Targets.Side.ALLY else 0
+	return "потерь враг/свои: %d/%d · худший б/к: %d%%" % [lo, la, roundi(min_a * 100.0)]
 
 func _alive_count() -> int:
 	var n := 0
@@ -100,7 +170,10 @@ func load_save(sname: String) -> bool:
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return false
 	state = parsed
-	return int(state.get("version", 0)) == VERSION
+	if int(state.get("version", 0)) > VERSION:
+		return false
+	_migrate()
+	return true
 
 static func list_saves() -> Array:
 	var out: Array = []
