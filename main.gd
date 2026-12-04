@@ -111,7 +111,8 @@ func _update_world_info() -> void:
 			specs.append(sp)   # депо/завод/конвой уже JSON-совместимы
 		else:
 			specs.append({"side": int(sp["side"]), "type": str(sp["type"]), "center": _spec_xy(sp["center"]),
-				"units": sp.get("units", []), "uid": int(sp.get("uid", -1)), "fuel": float(sp.get("fuel", 1.0))})
+				"units": sp.get("units", []), "uid": int(sp.get("uid", -1)), "fuel": float(sp.get("fuel", 1.0)),
+				"morale": float(sp.get("morale", 1.0)), "fatigue": float(sp.get("fatigue", 0.0))})
 	net.world_info = JSON.stringify({"seed": int(sim.targets.seed_used), "specs": specs})
 
 func _spec_xy(c) -> Array:

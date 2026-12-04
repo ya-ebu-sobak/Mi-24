@@ -78,6 +78,8 @@ const REG_LAYOUT := [
 const REG_RADIUS := {"line": 420.0, "arty": 260.0, "aa": 450.0}
 const ENGAGE := {"line": 2400.0, "arty": 5200.0, "aa": 3000.0}
 const REG_SPEED := 8.5            # скорость якоря полка, м/с
+const ROUTE_MORALE := 0.3         # ниже — полк сломлен: отступает (кампания, шаг 4)
+const FATIGUE_SLOW := 0.4         # измотанный полк медленнее до этой доли (кампания, шаг 4)
 const COL_SPACING := 30.0         # шаг колонны на марше, м
 const COL_WIDTH := 12.0           # ширина колонны (две машины в ряд), м
 const BLEND := 800.0              # плавность перехода марш<->бой по дистанции, м
@@ -91,6 +93,8 @@ class Regiment:
 	var type := "line"
 	var uid := -1                # uid полка в кампании (-1 — вне кампании)
 	var fuel := 1.0              # топливо на начало вылета: 0..1, меньше — медленнее манёвр
+	var morale := 1.0            # боевой дух полка: 0..1, ниже ROUTE_MORALE — отступает
+	var fatigue := 0.0           # усталость полка: 0..1, выше — медленнее
 	var marched := 0.0           # пройденный якорем путь за вылет (м) — расход топлива
 	var center := Vector2.ZERO
 	var r_path := 0.0
@@ -206,7 +210,8 @@ func spawn(world_seed: int, specs: Array = []) -> void:
 					_spawn_structure(sp, str(sp["kind"]), rng)
 			else:
 				_spawn_regiment(int(sp["side"]), str(sp["type"]), _spec_center(sp), rng, sp.get("units", []),
-						int(sp.get("uid", -1)), float(sp.get("fuel", 1.0)))
+						int(sp.get("uid", -1)), float(sp.get("fuel", 1.0)),
+						float(sp.get("morale", 1.0)), float(sp.get("fatigue", 0.0)))
 	_link_tractor()
 	_update_regiments(0.0)
 	for tg in targets:
@@ -268,18 +273,21 @@ func _spec_xy2(c) -> Vector2:
 	return Vector2(float(c[0]), float(c[1]))
 
 func _spawn_regiment(side: int, type: String, center: Vector2, rng: RandomNumberGenerator, units: Array = [],
-		reg_uid: int = -1, fuel: float = 1.0) -> void:
+		reg_uid: int = -1, fuel: float = 1.0, morale: float = 1.0, fatigue: float = 0.0) -> void:
 	var reg := Regiment.new()
 	reg.side = side
 	reg.type = type
 	reg.center = center
 	reg.uid = reg_uid
 	reg.fuel = clampf(fuel, 0.0, 1.0)
+	reg.morale = clampf(morale, 0.0, 1.0)
+	reg.fatigue = clampf(fatigue, 0.0, 1.0)
 	reg.r_path = REG_RADIUS[type]
 	reg.engage = ENGAGE[type]
 	reg.phase = rng.randf() * TAU
-	# мало топлива — полк маневрирует медленнее (детерминированно у всех клиентов)
-	reg.omega = REG_SPEED / reg.r_path * (1.0 if rng.randf() < 0.5 else -1.0) * (0.35 + 0.65 * reg.fuel)
+	# мало топлива и усталость — полк маневрирует медленнее (детерминировано у всех клиентов)
+	reg.omega = REG_SPEED / reg.r_path * (1.0 if rng.randf() < 0.5 else -1.0) \
+		* (0.35 + 0.65 * reg.fuel) * (1.0 - FATIGUE_SLOW * reg.fatigue)
 	reg.fdir = Vector2.from_angle(reg.phase)
 	reg.mdir = reg.fdir
 	regiments.append(reg)
@@ -547,6 +555,11 @@ func _update_regiments(dt: float) -> void:
 				reg.fdir = (reg.enemy.apos - reg.apos) / best
 		else:
 			reg.st = 0.0
+		# сломленный полк (дух ниже ROUTE_MORALE) отступает: спиной к врагу, колонной,
+		# пехота садится в грузовики; боевой порядок возвращается вместе с духом
+		if reg.morale < ROUTE_MORALE and reg.enemy != null:
+			reg.st = 0.0
+			reg.fdir = -reg.fdir
 		reg.rdir = Vector2(-reg.fdir.y, reg.fdir.x)
 
 func _reg_alive(reg: Regiment) -> bool:

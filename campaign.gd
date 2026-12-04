@@ -17,8 +17,8 @@ extends RefCounted
 #   sorties  — число записанных вылетов
 #   ledger   — журнал истощения: последние LEDGER_MAX записей вылетов
 #              [{n, losses: {opfor, ally}, spent: {opfor, ally}}]
-#   regiments: [{uid, side, type, center: [x, y], ammo: 0..1, fuel: 0..1, losses: int,
-#                units: [{uid, kind, alive}]}]
+#   regiments: [{uid, side, type, center: [x, y], ammo: 0..1, fuel: 0..1, morale: 0..1,
+#                fatigue: 0..1, losses: int, units: [{uid, kind, alive}]}]
 #   structures: [{uid, side, kind: depot|factory, center: [x, y], alive, stock}]
 #   convoys   — конвои текущего вылета (транзиентно, строится в build_specs)
 #
@@ -32,11 +32,18 @@ extends RefCounted
 # прибытия конвоя (targets.supply_arrived): deliver_depot/deliver_regiment. Сбитый конвой =
 # груз потерян. Топливо полка: расход по пройденному пути (FUEL_PER_M), меньше топлива —
 # полк медленнее маневрирует; пополняется конвоями вместе с б/к.
+#
+# Мораль и усталость (шаг 4): мораль падает за потери вылета (MORALE_PER_LOSS),
+# восстанавливается за вылет (MORALE_REST), подвоз б/к поднимает (MORALE_SUPPLY);
+# ниже ROUTE полк сломлен — отступает (targets.ROUTE_MORALE), темп огня ниже
+# (ammo_factors). Усталость копится от маршей (FATIGUE_PER_M), отдыхает за вылет
+# (FATIGUE_REST); усталый полк медленнее (targets.FATIGUE_SLOW) и слабее огонь
+# (FATIGUE_FIRE). Оба параметра едут в спеках — детерминировано у всех клиентов.
 
 const Targets = preload("res://targets.gd")
 
 const SAVE_DIR := "user://campaigns"
-const VERSION := 3
+const VERSION := 4
 const POOL_BULLET := 1500.0     # полный б/к полка: столько пуль списывают 1.0 пула
 const POOL_ROCKET := 90.0       # ... столько снарядов/РПГ/снарядов арты
 const LEDGER_MAX := 20
@@ -54,6 +61,16 @@ const REG_FUEL := 0.25          # ... и топливо едет вместе с
 const CONVOY_T0 := 25.0         # первый конвой выезжает через 25 с после старта вылета
 const CONVOY_GAP := 20.0        # интервал выезда конвоев
 const FUEL_PER_M := 1.0 / 30000.0   # полный бак ≈ 30 км марша
+# Мораль (шаг 4): 1.0 — боевой дух, 0.0 — разбит
+const MORALE_PER_LOSS := 0.04   # падение духа за потерю юнита за вылет
+const MORALE_REST := 0.05       # восстановление духа за вылет (отдых)
+const MORALE_SUPPLY := 0.10     # подъём духа от прибывшего конвоя с б/к
+const ROUTE := 0.3              # ниже — полк сломлен: отступает (см. targets.ROUTE_MORALE)
+const MORALE_FIRE := 0.6        # нижняя граница темпа огня от духа (0.6 при духе 0)
+# Усталость (шаг 4): 0.0 — свежие, 1.0 — измотаны
+const FATIGUE_PER_M := 1.0 / 60000.0   # марш 30 км → усталость 0.5
+const FATIGUE_REST := 0.2       # отдых за вылет
+const FATIGUE_FIRE := 0.5       # макс. штраф темпа огня от усталости
 
 var state := {}
 
@@ -68,7 +85,7 @@ func new_campaign(seed: int) -> void:
 				uid += 1
 		var c: Vector2 = entry[2]
 		regs.append({"uid": regs.size(), "side": entry[0], "type": entry[1], "center": [c.x, c.y],
-			"ammo": 1.0, "fuel": 1.0, "losses": 0, "units": units})
+			"ammo": 1.0, "fuel": 1.0, "morale": 1.0, "fatigue": 0.0, "losses": 0, "units": units})
 	state = {"version": VERSION, "seed": seed, "created": Time.get_unix_time_from_system(),
 		"sorties": 0, "ledger": [], "regiments": regs, "structures": _default_structures(), "convoys": []}
 
@@ -97,6 +114,10 @@ func _migrate() -> void:
 			reg["losses"] = 0
 		if not reg.has("fuel"):
 			reg["fuel"] = 1.0
+		if not reg.has("morale"):
+			reg["morale"] = 1.0
+		if not reg.has("fatigue"):
+			reg["fatigue"] = 0.0
 	if not state.has("ledger"):
 		state["ledger"] = []
 	if not state.has("structures") or (state["structures"] as Array).is_empty():
@@ -106,10 +127,14 @@ func _migrate() -> void:
 	state["version"] = VERSION
 
 # Фактор б/к для opfor.ammo_factor: {uid юнита: 0..1} — темп огня полка от остатка пула
+# Темп огня юнита: остаток б/к полка × дух (шаг 4: MORALE_FIRE..1) × усталость
+# (1 - FATIGUE_FIRE·усталость). Клиенту фактор приходит со спеками/доставками.
 func ammo_factors() -> Dictionary:
 	var out := {}
 	for reg in state.get("regiments", []):
 		var a: float = clampf(float(reg.get("ammo", 1.0)), 0.0, 1.0)
+		a *= MORALE_FIRE + (1.0 - MORALE_FIRE) * float(reg.get("morale", 1.0))
+		a *= 1.0 - FATIGUE_FIRE * float(reg.get("fatigue", 0.0))
 		for u in reg["units"]:
 			if bool(u["alive"]):
 				out[int(u["uid"])] = a
@@ -128,7 +153,8 @@ func build_specs() -> Array:
 		if units.is_empty():
 			continue
 		specs.append({"side": int(reg["side"]), "type": str(reg["type"]), "center": reg["center"],
-			"units": units, "uid": int(reg["uid"]), "fuel": float(reg.get("fuel", 1.0))})
+			"units": units, "uid": int(reg["uid"]), "fuel": float(reg.get("fuel", 1.0)),
+			"morale": float(reg.get("morale", 1.0)), "fatigue": float(reg.get("fatigue", 0.0))})
 	# производство: завод за вылет делает новую продукцию
 	for st in state.get("structures", []):
 		if str(st["kind"]) == "factory" and bool(st["alive"]):
@@ -188,12 +214,15 @@ func deliver_depot(uid: int, ammo: float) -> void:
 			st["stock"] = minf(float(st.get("stock", 0.0)) + ammo, DEPOT_CAP)
 			return
 
-# Доставка конвоя в полк (только хост); б/к и топливо — в пулы полка
+# Доставка конвоя в полк (только хост); б/к и топливо — в пулы полка, подвоз поднимает дух
 func deliver_regiment(uid: int, ammo: float, fuel: float) -> void:
 	for reg in state.get("regiments", []):
 		if int(reg["uid"]) == uid:
 			reg["ammo"] = clampf(float(reg.get("ammo", 0.0)) + ammo, 0.0, 1.0)
 			reg["fuel"] = clampf(float(reg.get("fuel", 0.0)) + fuel, 0.0, 1.0)
+			if ammo > 0.0:
+				reg["morale"] = clampf(float(reg.get("morale", 1.0)) + MORALE_SUPPLY, 0.0, 1.0)
+				reg["fatigue"] = clampf(float(reg.get("fatigue", 0.0)) - MORALE_SUPPLY * 0.5, 0.0, 1.0)
 			return
 
 # Записать итог вылета: сверить uid'ы выживших на поле с состоянием, списать б/к по счётчику
@@ -208,15 +237,17 @@ func record_outcome(tg, shots: Dictionary = {}) -> int:
 	var marched := {}
 	for r in tg.regiments:
 		if int(r.uid) >= 0:
-			marched[int(r.uid)] = float(r.marched) * FUEL_PER_M
+			marched[int(r.uid)] = float(r.marched)   # метры — топливо и усталость от пути
 	for reg in state.get("regiments", []):
 		var side: String = "opfor" if int(reg["side"]) == Targets.Side.OPFOR else "ally"
+		var lost := 0
 		for u in reg["units"]:
 			var uid := int(u["uid"])
 			var now: bool = alive.get(uid, false)
 			if bool(u["alive"]) and not now:
 				reg["losses"] = int(reg.get("losses", 0)) + 1
 				losses[side] += 1
+				lost += 1
 			u["alive"] = now
 		var f: float = 0.0
 		for u2 in reg["units"]:
@@ -224,7 +255,11 @@ func record_outcome(tg, shots: Dictionary = {}) -> int:
 			f += float(s.get("b", 0)) / POOL_BULLET + float(s.get("r", 0)) / POOL_ROCKET
 		spent[side] += f
 		reg["ammo"] = clampf(float(reg.get("ammo", 1.0)) - f, 0.0, 1.0)
-		reg["fuel"] = clampf(float(reg.get("fuel", 1.0)) - float(marched.get(int(reg["uid"]), 0.0)), 0.0, 1.0)
+		var m: float = float(marched.get(int(reg["uid"]), 0.0))
+		reg["fuel"] = clampf(float(reg.get("fuel", 1.0)) - m * FUEL_PER_M, 0.0, 1.0)
+		# мораль и усталость (шаг 4): потери ломают дух, марши изматывают; между вылетами отдых
+		reg["morale"] = clampf(float(reg.get("morale", 1.0)) - MORALE_PER_LOSS * lost + MORALE_REST, 0.0, 1.0)
+		reg["fatigue"] = clampf(float(reg.get("fatigue", 0.0)) + m * FATIGUE_PER_M - FATIGUE_REST, 0.0, 1.0)
 	for st in state.get("structures", []):
 		st["alive"] = bool(alive.get(int(st["uid"]), bool(st["alive"])))
 	var conv_lost := 0
@@ -248,6 +283,8 @@ func summary() -> String:
 	var la := 0
 	var min_a := 1.0
 	var min_f := 1.0
+	var min_m := 1.0
+	var max_t := 0.0
 	for reg in state.get("regiments", []):
 		var alive_any := false
 		for u in reg["units"]:
@@ -257,6 +294,8 @@ func summary() -> String:
 		if alive_any:
 			min_a = minf(min_a, float(reg.get("ammo", 1.0)))
 			min_f = minf(min_f, float(reg.get("fuel", 1.0)))
+			min_m = minf(min_m, float(reg.get("morale", 1.0)))
+			max_t = maxf(max_t, float(reg.get("fatigue", 0.0)))
 		lo += int(reg.get("losses", 0)) if int(reg["side"]) == Targets.Side.OPFOR else 0
 		la += int(reg.get("losses", 0)) if int(reg["side"]) == Targets.Side.ALLY else 0
 	var f_ok := 0
@@ -268,8 +307,8 @@ func summary() -> String:
 			f_ok += 1
 		else:
 			d_ok += 1
-	return "потерь враг/свои: %d/%d · худший б/к: %d%% · топливо: %d%% · заводы %d/2 · депо %d/2" \
-		% [lo, la, roundi(min_a * 100.0), roundi(min_f * 100.0), f_ok, d_ok]
+	return "потерь враг/свои: %d/%d · худший б/к: %d%% · топливо: %d%% · дух: %d%% · усталость: %d%% · заводы %d/2 · депо %d/2" \
+		% [lo, la, roundi(min_a * 100.0), roundi(min_f * 100.0), roundi(min_m * 100.0), roundi(max_t * 100.0), f_ok, d_ok]
 
 func _alive_count() -> int:
 	var n := 0
