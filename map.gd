@@ -1,0 +1,134 @@
+extends Control
+# Стратегическая 2D-карта кампании (шаг 5): вся война с высоты — полки обеих сторон
+# (состав, б/к, дух, усталость), депо/заводы со складами, маршруты конвоев, линия фронта.
+# Модуль только читает state из campaign.gd и рисует; игровой логики не содержит и в
+# кооп-синхронизацию не входит (кампания вне пер-тикового снапшота, карта — локальный UI).
+# Владельцы: menu.gd (карта сохранения со стартового экрана) и hud.gd (живая карта в меню
+# F1 во время вылета — данные туда пушит main.gd только для хоста кампании).
+
+const Campaign = preload("res://campaign.gd")
+const Targets = preload("res://targets.gd")
+
+const EXT_X := 8200.0            # половина ширины карты, м (завод стоит на ±7600)
+const EXT_Y := 3400.0            # половина высоты карты, м
+const COL_GRID := Color(1, 1, 1, 0.05)
+const COL_FRONT := Color(1, 1, 1, 0.35)
+const COL_TEXT := Color(0.75, 0.8, 0.7)
+const COL_DEAD := Color(0.45, 0.45, 0.45)
+const COL_OPFOR := Color(0.92, 0.32, 0.26)
+const COL_ALLY := Color(0.35, 0.58, 0.95)
+const COL_AMMO := Color(0.95, 0.8, 0.2)
+const COL_MORALE := Color(0.3, 0.85, 0.35)
+const COL_FATIG := Color(1.0, 0.55, 0.15)
+const REG_TAG := {"line": "Т", "arty": "А", "aa": "В"}
+
+var state := {}
+var info := ""
+
+func _ready() -> void:
+	resized.connect(queue_redraw)
+
+func set_state(st: Dictionary, info_text: String) -> void:
+	state = st
+	info = info_text
+	queue_redraw()
+
+func side_col(side: int) -> Color:
+	return COL_OPFOR if side == Targets.Side.OPFOR else COL_ALLY
+
+func _v2(c) -> Vector2:
+	if c is Vector2:
+		return c
+	return Vector2(float(c[0]), float(c[1]))
+
+func _px(w: Vector2, sc: float, off: Vector2) -> Vector2:
+	return off + Vector2(w.x * sc, -w.y * sc)
+
+func _draw() -> void:
+	var f := ThemeDB.fallback_font
+	if state.is_empty() or not state.has("regiments"):
+		draw_string(f, Vector2(24, 44), "Карта войны недоступна: кампания не ведётся.", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, COL_TEXT)
+		if info != "":
+			draw_string(f, Vector2(24, 68), info, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
+		return
+	var m := 26.0
+	var legend_h := 36.0
+	var avail := size - Vector2(m * 2.0, m * 2.0 + legend_h)
+	var sc := minf(avail.x / (2.0 * EXT_X), maxf(0.1, avail.y) / (2.0 * EXT_Y))
+	var off := Vector2(size.x / 2.0, (size.y - legend_h) / 2.0)
+	for gx in range(-4, 5):
+		var wx := gx * 2000.0
+		draw_line(_px(Vector2(wx, -EXT_Y), sc, off), _px(Vector2(wx, EXT_Y), sc, off), COL_GRID, 1.0)
+	for gy in range(-1, 2):
+		var wy := gy * 2000.0
+		draw_line(_px(Vector2(-EXT_X, wy), sc, off), _px(Vector2(EXT_X, wy), sc, off), COL_GRID, 1.0)
+	draw_line(_px(Vector2(0, -EXT_Y), sc, off), _px(Vector2(0, EXT_Y), sc, off), COL_FRONT, 2.0)
+	draw_string(f, _px(Vector2(200, -EXT_Y + 260), sc, off), "ПРОТИВНИК", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, COL_OPFOR)
+	draw_string(f, _px(Vector2(-2300, -EXT_Y + 260), sc, off), "СОЮЗНИКИ", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, COL_ALLY)
+	# маршруты конвоев текущего вылета (state.convoys — план последнего build_specs)
+	for cv in state.get("convoys", []):
+		var a := _v2(cv["from"])
+		var b := _v2(cv["to"])
+		draw_dashed_line(_px(a, sc, off), _px(b, sc, off), Color(side_col(int(cv["side"])), 0.5), 1.5, 7.0)
+		draw_circle(_px(a.lerp(b, 0.4), sc, off), 3.0, side_col(int(cv["side"])))
+	for st in state.get("structures", []):
+		_draw_structure(f, st, sc, off)
+	for reg in state.get("regiments", []):
+		_draw_regiment(f, reg, sc, off)
+	var ly := size.y - legend_h + 16.0
+	draw_string(f, Vector2(m, ly), "Полк: Т — танковый, А — артиллерия, В — ПВО; крест — уничтожен, серый обод — сломлен (отступает).", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
+	draw_string(f, Vector2(m, ly + 17.0), "Д — депо, З — завод (заливка — склад); пунктир — маршрут конвоя. Полосы под полком: б/к · дух · усталость.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
+
+func _draw_structure(f: Font, st: Dictionary, sc: float, off: Vector2) -> void:
+	var p := _px(_v2(st["center"]), sc, off)
+	var kind := str(st["kind"])
+	var s := 10.0 if kind == "depot" else 14.0
+	var col := side_col(int(st["side"]))
+	if not bool(st.get("alive", true)):
+		draw_rect(Rect2(p - Vector2(s, s), Vector2(s, s) * 2.0), Color(COL_DEAD, 0.35))
+		draw_line(p + Vector2(-s, -s), p + Vector2(s, s), COL_DEAD, 2.0)
+		draw_line(p + Vector2(-s, s), p + Vector2(s, -s), COL_DEAD, 2.0)
+		return
+	var cap: float = Campaign.DEPOT_CAP if kind == "depot" else Campaign.FACTORY_CAP
+	var fill: float = clampf(float(st.get("stock", 0.0)) / cap, 0.0, 1.0)
+	draw_rect(Rect2(p - Vector2(s, s), Vector2(s, s) * 2.0), Color(col, 0.2))
+	if fill > 0.01:
+		draw_rect(Rect2(p.x - s, p.y + s - 2.0 * s * fill, 2.0 * s, 2.0 * s * fill), Color(col, 0.75))
+	draw_rect(Rect2(p - Vector2(s, s), Vector2(s, s) * 2.0), col, false, 1.5)
+	draw_string(f, p + Vector2(-4.0, 4.0), "Д" if kind == "depot" else "З", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.85))
+
+func _draw_regiment(f: Font, reg: Dictionary, sc: float, off: Vector2) -> void:
+	var alive := 0
+	for u in reg.get("units", []):
+		if bool(u.get("alive", true)):
+			alive += 1
+	var p := _px(_v2(reg["center"]), sc, off)
+	var col := side_col(int(reg["side"]))
+	if alive == 0:
+		draw_circle(p, 8.0, Color(COL_DEAD, 0.4))
+		draw_line(p + Vector2(-5, -5), p + Vector2(5, 5), COL_DEAD, 2.0)
+		draw_line(p + Vector2(-5, 5), p + Vector2(5, -5), COL_DEAD, 2.0)
+		return
+	var r := 9.0 + minf(float(alive), 24.0) * 0.5
+	var broken: bool = float(reg.get("morale", 1.0)) < Campaign.ROUTE
+	draw_circle(p, r, Color(col, 0.22))
+	draw_arc(p, r, 0.0, TAU, 40, Color(COL_DEAD, 0.9) if broken else col, 2.0)
+	draw_string(f, p + Vector2(-5.0, 5.0), str(REG_TAG.get(str(reg["type"]), "?")), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 1, 1, 0.95))
+	if broken:
+		var sx := 1.0 if int(reg["side"]) == Targets.Side.OPFOR else -1.0
+		var a := p + Vector2((r + 3.0) * sx, 0.0)
+		var b := a + Vector2(14.0 * sx, 0.0)
+		draw_line(a, b, Color(COL_DEAD, 0.9), 2.0)
+		draw_polyline(PackedVector2Array([b - Vector2(5.0 * sx, -4.0), b, b - Vector2(5.0 * sx, 4.0)]), Color(COL_DEAD, 0.9), 2.0)
+	var bw := 30.0
+	var bx := p.x - bw / 2.0
+	var by := p.y + r + 4.0
+	_bar(bx, by, bw, float(reg.get("ammo", 1.0)), COL_AMMO)
+	_bar(bx, by + 5.0, bw, float(reg.get("morale", 1.0)), COL_MORALE)
+	_bar(bx, by + 10.0, bw, float(reg.get("fatigue", 0.0)), COL_FATIG)
+
+func _bar(x: float, y: float, w: float, v: float, col: Color) -> void:
+	draw_rect(Rect2(x, y, w, 3.0), Color(0, 0, 0, 0.55))
+	var vv := clampf(v, 0.0, 1.0)
+	if vv > 0.01:
+		draw_rect(Rect2(x, y, w * vv, 3.0), col)

@@ -1,10 +1,11 @@
 extends Control
-# Приборы + экран настройки джойстика (F1).
+# Приборы + экран настройки джойстика (F1) + живая карта войны кампании (map.gd, хост).
 
 
 const Ctl = preload("res://ctl.gd")
 const Weapons = preload("res://weapons.gd")
 const Damage = preload("res://damage.gd")
+const StratMap = preload("res://map.gd")
 const AMBER := Color("ffb000")
 
 var ctl
@@ -72,6 +73,9 @@ var font: Font
 var ip_edit: LineEdit
 var port_edit: LineEdit
 var net_status: Label
+var map_overlay: Control              # полноэкранный оверлей карты войны (шаг 5)
+var map_info: Label
+var strat_map                         # map.gd
 
 class Adi extends Control:
 	var pitch := 0.0
@@ -125,6 +129,7 @@ func _ready() -> void:
 	adi = Adi.new()
 	add_child(adi)
 	build_menu()
+	build_map_overlay()
 
 # Стартовый экран переехал в menu.gd (главное меню); здесь только флаг для гейтов ввода
 func close_start() -> void:
@@ -227,6 +232,12 @@ func build_menu() -> void:
 		net_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		net_status.custom_minimum_size.x = 460
 		v.add_child(net_status)
+	v.add_child(HSeparator.new())
+	var mb := Button.new()
+	mb.text = "Карта войны"
+	mb.custom_minimum_size.x = 460
+	mb.pressed.connect(toggle_map)
+	v.add_child(mb)
 	var cb := Button.new()
 	cb.text = "Закрыть (F1)"
 	cb.pressed.connect(toggle_menu)
@@ -263,9 +274,53 @@ func _on_net_leave() -> void:
 		return
 	game.net.leave()
 
+# Живая карта войны (шаг 5): данные пушит main.gd каждый кадр открытого меню F1 —
+# только хост кампании; всем остальным map.gd рисует сообщение о недоступности.
+func build_map_overlay() -> void:
+	map_overlay = Control.new()
+	map_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	map_overlay.visible = false
+	add_child(map_overlay)
+	var bg := ColorRect.new()
+	bg.color = Color(0.03, 0.04, 0.03, 0.9)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	map_overlay.add_child(bg)
+	var cc := CenterContainer.new()
+	cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	map_overlay.add_child(cc)
+	var panel := PanelContainer.new()
+	cc.add_child(panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	panel.add_child(v)
+	v.add_child(lbl("Карта войны", 24))
+	map_info = lbl("", 13)
+	map_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	map_info.custom_minimum_size = Vector2(900, 0)
+	v.add_child(map_info)
+	strat_map = StratMap.new()
+	strat_map.custom_minimum_size = Vector2(940, 540)
+	v.add_child(strat_map)
+	var cb := Button.new()
+	cb.text = "Закрыть карту"
+	cb.pressed.connect(toggle_map)
+	v.add_child(cb)
+
+func toggle_map() -> void:
+	if map_overlay != null:
+		map_overlay.visible = not map_overlay.visible
+		strat_map.queue_redraw()
+
+func set_map_data(st: Dictionary, info: String) -> void:
+	if map_overlay != null and map_overlay.visible:
+		strat_map.set_state(st, info)
+		map_info.text = info
+
 func toggle_menu() -> void:
 	menu_open = not menu_open
 	center.visible = menu_open
+	if map_overlay != null:
+		map_overlay.visible = false
 	ctl.binding = ""
 	if menu_open:
 		mode_opt.select(0 if ctl.col_abs else 1)

@@ -1,6 +1,7 @@
 extends Control
 # Главное меню (стартовый экран): случайная битва, кампания (новая/продолжить/запись итога),
-# настройки управления, выход. Сборка кодом в стиле hud.gd; игровую логику не содержит —
+# карта войны по сохранению (шаг 5, рисует map.gd), настройки управления, выход.
+# Сборка кодом в стиле hud.gd; игровую логику не содержит —
 # выбор режима уходит сигналом в main.gd (точка сборки). Заменяет прежние две кнопки
 # «Аркадный/Хардкор»: хардкор теперь флажок рядом с режимом.
 
@@ -11,6 +12,7 @@ enum Mode { BATTLE, CAMPAIGN_NEW, CAMPAIGN_LOAD }
 
 const Bindings = preload("res://bindings.gd")
 const Campaign = preload("res://campaign.gd")
+const Map = preload("res://map.gd")
 
 var bindings                    # bindings.gd, выставляет main
 var campaign_active := false    # хост ведёт кампанию — показать кнопку записи итога
@@ -20,6 +22,8 @@ var _bind_btns := {}
 var _save_list: VBoxContainer
 var _save_btn: Button
 var _status: Label
+var _map_info: Label
+var strat_map                 # map.gd — карта войны (страница "map")
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -37,6 +41,7 @@ func _ready() -> void:
 	panel.add_child(root)
 	root.add_child(_build_main())
 	root.add_child(_build_campaign())
+	root.add_child(_build_map())
 	root.add_child(_build_controls())
 	_show("main")
 
@@ -68,7 +73,7 @@ func _build_campaign() -> VBoxContainer:
 	_pages["camp"] = v
 	v.add_child(lbl("Кампания", 26))
 	v.add_child(btn("Новая кампания", func(): _select(Mode.CAMPAIGN_NEW, "")))
-	v.add_child(lbl("Продолжить:", 16))
+	v.add_child(lbl("Продолжить / посмотреть на карте:", 16))
 	_save_list = VBoxContainer.new()
 	_save_list.add_theme_constant_override("separation", 4)
 	v.add_child(_save_list)
@@ -119,18 +124,53 @@ func _show(which: String) -> void:
 	if which == "camp":
 		_save_btn.visible = campaign_active
 		_refresh_saves()
+	if which == "map" and strat_map != null:
+		strat_map.queue_redraw()
 
 func _refresh_saves() -> void:
 	for c in _save_list.get_children():
 		_save_list.remove_child(c)
 		c.free()
 	for sname in Campaign.list_saves():
-		_save_list.add_child(btn(sname.replace("campaign_", "Кампания "), _load_save.bind(sname)))
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 4)
+		_save_list.add_child(h)
+		var b := btn(sname.replace("campaign_", "Кампания "), _load_save.bind(sname))
+		b.custom_minimum_size = Vector2(250, 40)
+		h.add_child(b)
+		var m := btn("Карта", _open_map.bind(sname))
+		m.custom_minimum_size = Vector2(110, 40)
+		h.add_child(m)
 	if _save_list.get_child_count() == 0:
 		_save_list.add_child(lbl("Пока нет сохранений.", 13))
 
 func _load_save(sname: String) -> void:
 	_select(Mode.CAMPAIGN_LOAD, sname)
+
+# Карта сохранённой войны (шаг 5): читаем сейв во временную кампанию, игру не начинаем
+func _open_map(sname: String) -> void:
+	var c = Campaign.new()
+	if not c.load_save(sname):
+		set_status("Не удалось открыть: " + sname)
+		return
+	_map_info.text = "%s · вылетов: %d · %s" % [sname.replace("campaign_", "Кампания "), int(c.state.get("sorties", 0)), c.summary()]
+	strat_map.set_state(c.state, "")
+	_show("map")
+
+func _build_map() -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	_pages["map"] = v
+	v.add_child(lbl("Карта войны", 26))
+	_map_info = lbl("", 14)
+	_map_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_map_info.custom_minimum_size = Vector2(700, 0)
+	v.add_child(_map_info)
+	strat_map = Map.new()
+	strat_map.custom_minimum_size = Vector2(860, 520)
+	v.add_child(strat_map)
+	v.add_child(btn("Назад", func(): _show("camp")))
+	return v
 
 func _select(mode: int, save: String) -> void:
 	mode_selected.emit(mode, _hard.button_pressed, save)

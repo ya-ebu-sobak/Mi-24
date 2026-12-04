@@ -203,3 +203,9 @@ func _physics_process(dt: float) -> void:
 
 func _process(d: float) -> void:
 	view.update(d)
+	# живая карта войны в меню F1 (шаг 5): только хост кампании, данные читаются из campaign.state
+	if view.hud.menu_open:
+		if campaign != null and not net.is_client():
+			view.hud.set_map_data(campaign.state, campaign.summary())
+		else:
+			view.hud.set_map_data({}, "Кампания не ведётся — карта войны доступна хосту кампании.")
