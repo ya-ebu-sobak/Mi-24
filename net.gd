@@ -16,12 +16,13 @@ extends Node
 #     Раскладка: [0] t; [1..3] pos; [4..6] vel; [7..10] rot xyzw; [11..14] ic/ip/ir/iy;
 #     [15] cr (0/1); [16] длина cm; затем коды символов cm; затем am, ghe, gap (пулы пушки),
 #     atm (боезапас ПТУР), dg (5 живучестей узлов damage.gd),
-#     kl0, kl1, ck; затем число целей и их hp (targets.snapshot()). На клиенте декодируется обратно в словарь.
+#     kl0, kl1, ck; затем число целей и их состояние (targets.snapshot(): пары [hp, aux]). На клиенте декодируется обратно в словарь.
 #     Наводка турели: клиент — авторитет (локальное prediction + абсолютные углы в actions),
 #     хост выставляет их напрямую и стреляет по ним.
 #   хост -> клиент, по событию, reliable: выстрел —
 #     "r" ракета С-8 (pos, vel, dir, inherit), "m" ПТУР (то же; гайдится у клиента локально —
 #     клиент авторитет aim), "c" пуля (pos, vel, shell). У клиента спавнится визуал
+#     "g" пуля противника (pos, vel), "o" снаряд/граната противника (pos, vel, dir).
 #     (local=false, урон не наносит; урон авторитетен на хосте).
 #
 # Детерминизм: WORLD_SEED общий — мир и спавн целей одинаковы; движение целей —
@@ -193,6 +194,7 @@ func step(dt: float, actions: Dictionary, sim_ref) -> void:
 			actions["aim_abs"] = true
 			_send_actions(actions)
 			sim.weapons.step_visuals(dt)
+			sim.opfor.step_visuals(dt)   # визуальный полёт вражеских пуль/снарядов; урон — в снапшоте
 			_ping_cd -= dt
 			if _ping_cd <= 0.0 and not multiplayer.get_peers().is_empty():
 				_ping_cd = PING_PERIOD
@@ -209,6 +211,8 @@ func _wire() -> void:
 	sim.weapons.rocket_launched.connect(func(p: Vector3, v: Vector3, d: Vector3, inh: Vector3): _send_event("r", p, v, d, inh))
 	sim.weapons.atgm_launched.connect(func(p: Vector3, v: Vector3, d: Vector3, inh: Vector3): _send_event("m", p, v, d, inh))
 	sim.weapons.cannon_fired.connect(func(p: Vector3, v: Vector3, sh: int): _send_event("c", p, v, Vector3.ZERO, Vector3.ZERO, sh))
+	sim.opfor.fired_bullet.connect(func(p: Vector3, v: Vector3): _send_event("g", p, v))
+	sim.opfor.fired_rocket.connect(func(p: Vector3, v: Vector3, d: Vector3): _send_event("o", p, v, d))
 
 # Действия хоста-пилота + действия стрелка по сети в один словарь для sim.step
 func _merge(a: Dictionary) -> Dictionary:
@@ -269,6 +273,10 @@ func _rpc_event(kind: String, pos: Vector3, vel: Vector3, dir: Vector3 = Vector3
 			sim.weapons.spawn_atgm(pos, vel, dir, inherit, false, 0)
 		"c":
 			sim.weapons.spawn_bullet(pos, vel, false, 0, shell)
+		"g":
+			sim.opfor.spawn_bullet(pos, vel, false)
+		"o":
+			sim.opfor.spawn_rocket(pos, vel, false)
 
 func _send_actions(a: Dictionary) -> void:
 	if multiplayer.has_multiplayer_peer() and not multiplayer.get_peers().is_empty():

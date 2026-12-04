@@ -6,6 +6,7 @@ extends Node3D
 
 const Terrain = preload("res://terrain.gd")
 const Ballistics = preload("res://ballistics.gd")
+const TargetsDef = preload("res://targets.gd")
 
 const PYLONS := [Vector3(-2.3, -0.35, -1.2), Vector3(2.3, -0.35, -1.2)]  # в осях корпуса: левый, правый
 const ATGM_RAILS := [Vector3(-3.4, -0.2, -1.6), Vector3(3.4, -0.2, -1.6)]  # пусковые рельсы ПТУР на внешнем крыле
@@ -395,9 +396,9 @@ func _update_rockets(dt: float) -> void:
 			_explode(hit, 1.2 if r.guided else 1.0)
 			if r.local and targets != null:
 				if r.guided:
-					targets.splash(hit, ATGM_SPLASH, ATGM_DMG, r.shooter)
+					targets.splash(hit, ATGM_SPLASH, ATGM_DMG, r.shooter, TargetsDef.Weapon.ATGM)
 				else:
-					targets.splash(hit, ROCKET_SPLASH, ROCKET_DMG, r.shooter)
+					targets.splash(hit, ROCKET_SPLASH, ROCKET_DMG, r.shooter, TargetsDef.Weapon.HE)
 			_kill(i)
 			continue
 		var life := ATGM_LIFE if r.guided else LIFETIME
@@ -444,8 +445,9 @@ func _kill(i: int) -> void:
 
 # ---------------------------------------------------------------- взрыв
 
-# Взрыв; power — условная мощность (1 — ракета С-8/ПТУР, 0.55 — фугасный снаряд пушки)
-func _explode(p: Vector3, power: float = 1.0) -> void:
+# Взрыв; power — условная мощность (1 — ракета С-8/ПТУР, 0.55 — фугасный снаряд пушки);
+# hurt_self = false — только визуал (взрывы вражеских снарядов, урон вертолёту считает opfor.gd)
+func _explode(p: Vector3, power: float = 1.0, hurt_self: bool = true) -> void:
 	# вспышка + свет
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -489,7 +491,7 @@ func _explode(p: Vector3, power: float = 1.0) -> void:
 	d.emitting = true
 	get_tree().create_timer(3.0).timeout.connect(d.queue_free)
 	# взрыв рядом со своей машиной бьёт по узлам: двигатели, ротор, хвост, турель
-	if heli != null and not heli.is_crashed:
+	if hurt_self and heli != null and not heli.is_crashed:
 		var lp: Vector3 = heli.rot.inverse() * (p - heli.pos)
 		heli.dmg.hit_near(lp, SELF_SPLASH_R * power, SELF_SPLASH_DMG * power)
 
@@ -674,9 +676,9 @@ func _update_bullets(dt: float) -> void:
 			if not th.is_empty():
 				if b.local:
 					if b.shell == SHELL_HE:
-						targets.splash(th["pos"], HE_SPLASH, HE_DMG, b.shooter)
+						targets.splash(th["pos"], HE_SPLASH, HE_DMG, b.shooter, TargetsDef.Weapon.HE)
 					else:
-						targets.hit(th["id"], AP_DMG, b.shooter)
+						targets.hit(th["id"], AP_DMG, b.shooter, TargetsDef.Weapon.AP)
 				if b.shell == SHELL_HE:
 					_explode(th["pos"], 0.55)
 				else:

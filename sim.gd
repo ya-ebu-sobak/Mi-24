@@ -7,6 +7,7 @@ extends Node
 const Heli = preload("res://heli.gd")
 const Weapons = preload("res://weapons.gd")
 const Targets = preload("res://targets.gd")
+const Opfor = preload("res://opfor.gd")
 const Roles = preload("res://roles.gd")
 
 # Команда «управления нет» (шаг/тяга держатся на месте) — для случая, когда
@@ -16,6 +17,7 @@ const NEUTRAL_CMD := {"pit": 0.0, "rol": 0.0, "yaw": 0.0, "col_abs": -1.0, "dcol
 var heli
 var weapons
 var targets
+var opfor
 var kills := [0, 0]             # счёт сбитого по ролям: [пилот, стрелок]
 
 func _init() -> void:
@@ -28,6 +30,12 @@ func _init() -> void:
 	add_child(targets)
 	weapons.targets = targets
 	targets.destroyed.connect(_on_target_destroyed)
+	opfor = Opfor.new()
+	opfor.heli = heli
+	opfor.targets = targets
+	opfor.weapons = weapons
+	add_child(opfor)
+	targets.heli = heli
 
 func spawn(world_seed: int) -> void:
 	targets.spawn(world_seed)
@@ -50,6 +58,7 @@ func step(dt: float, a: Dictionary) -> void:
 	# кто нажал гашетку: на хосте merge подставляет rocket_by/cannon_by, иначе — текущее место
 	var seat: int = a.get("seat", 0)
 	weapons.step(dt, a["rocket"], a["cannon"], a.get("rocket_by", seat), a.get("cannon_by", seat))
+	opfor.step(dt)   # огонь врагов — только на авторитете; клиент получает визуал по событиям net.gd
 	if heli.is_crashed:
 		if a["reset_pad"]:
 			heli.reset()
