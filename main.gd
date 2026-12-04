@@ -50,6 +50,8 @@ func _ready() -> void:
 	sim.heli.reset_done.connect(func(): view.hud.crash_msg = "")
 	net.state_changed.connect(func(): view.set_seat(net.role))
 	net.crash_msg_changed.connect(func(m: String): view.hud.crash_msg = m)
+	# доставки конвоев (шаг 3): хост записывает груз в кампанию и обновляет б/к полков
+	sim.targets.supply_arrived.connect(_on_supply_arrived)
 	# мышь свободна, пока на стартовом экране не выбран режим
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
@@ -86,7 +88,16 @@ func _begin(hard: bool) -> void:
 	menu.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
-# Переспавнить наземный мир по спекам, выставить б/к полков (шаг 2) и обновить payload "w"
+# Доставка конвоя (шаг 3): груз в депо или полк; б/к полка обновляем сразу.
+# На клиенте и вне кампании — только визуал конвоя, груза нет.
+func _on_supply_arrived(ammo: float, fuel: float, dest_reg: int, dest_depot: int) -> void:
+	if campaign == null or net.is_client():
+		return
+	if dest_depot >= 0:
+		campaign.deliver_depot(dest_depot, ammo)
+	if dest_reg >= 0:
+		campaign.deliver_regiment(dest_reg, ammo, fuel)
+		sim.opfor.ammo_factor = campaign.ammo_factors()
 func _apply_world(specs: Array, factors: Dictionary = {}) -> void:
 	sim.targets.load_world(WORLD_SEED, specs)
 	sim.opfor.ammo_factor = factors
@@ -96,7 +107,11 @@ func _apply_world(specs: Array, factors: Dictionary = {}) -> void:
 func _update_world_info() -> void:
 	var specs: Array = []
 	for sp in sim.targets.specs_used:
-		specs.append({"side": int(sp["side"]), "type": str(sp["type"]), "center": _spec_xy(sp["center"]), "units": sp.get("units", [])})
+		if sp.has("kind"):
+			specs.append(sp)   # депо/завод/конвой уже JSON-совместимы
+		else:
+			specs.append({"side": int(sp["side"]), "type": str(sp["type"]), "center": _spec_xy(sp["center"]),
+				"units": sp.get("units", []), "uid": int(sp.get("uid", -1)), "fuel": float(sp.get("fuel", 1.0))})
 	net.world_info = JSON.stringify({"seed": int(sim.targets.seed_used), "specs": specs})
 
 func _spec_xy(c) -> Array:

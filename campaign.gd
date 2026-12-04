@@ -17,22 +17,43 @@ extends RefCounted
 #   sorties  — число записанных вылетов
 #   ledger   — журнал истощения: последние LEDGER_MAX записей вылетов
 #              [{n, losses: {opfor, ally}, spent: {opfor, ally}}]
-#   regiments: [{uid, side, type, center: [x, y], ammo: 0..1, losses: int,
+#   regiments: [{uid, side, type, center: [x, y], ammo: 0..1, fuel: 0..1, losses: int,
 #                units: [{uid, kind, alive}]}]
+#   structures: [{uid, side, kind: depot|factory, center: [x, y], alive, stock}]
+#   convoys   — конвои текущего вылета (транзиентно, строится в build_specs)
 #
 # Боезапас (шаг 2): у каждого полка пул б/к ammo (1.0 — полный боекомплект). Хост считает
 # выстрелы полка за вылет (opfor.take_shots(), только местная стрельба ИИ) и record_outcome
-# списывает из пула; пустой пул — полк молчит (opfor.ammo_factor). Восполнение — базовый
-# RESUPPLY за вылет, логистика депо/конвоев (шаг 3) заменит его.
+# списывает из пула; пустой пул — полк молчит (opfor.ammo_factor).
+#
+# Логистика (шаг 3): цепочка завод → (конвой) → депо → (конвой) → полки, всё уничтожаемо.
+# Завод производит PRODUCTION за вылет, депо хранит склад; build_specs() (только хост)
+# планирует конвои на вылет и списывает груз со складов при отправке; доставка — в момент
+# прибытия конвоя (targets.supply_arrived): deliver_depot/deliver_regiment. Сбитый конвой =
+# груз потерян. Топливо полка: расход по пройденному пути (FUEL_PER_M), меньше топлива —
+# полк медленнее маневрирует; пополняется конвоями вместе с б/к.
 
 const Targets = preload("res://targets.gd")
 
 const SAVE_DIR := "user://campaigns"
-const VERSION := 2
+const VERSION := 3
 const POOL_BULLET := 1500.0     # полный б/к полка: столько пуль списывают 1.0 пула
 const POOL_ROCKET := 90.0       # ... столько снарядов/РПГ/снарядов арты
-const RESUPPLY := 0.15          # базовое восполнение б/к за записанный вылет (до шага 3)
 const LEDGER_MAX := 20
+# Логистика (шаг 3): завод → (конвой) → депо → (конвой) → полки; всё уничтожаемо
+const DEPOT_CENTER := Vector2(3300, -1300)    # депо в тылу (зеркалится для другой стороны)
+const FACTORY_CENTER := Vector2(7600, -2600)  # завод очень далеко в глубоком тылу
+const DEPOT_START := 1.5        # склад депо на начало войны (в пулах б/к полка)
+const DEPOT_CAP := 3.0
+const FACTORY_START := 1.0
+const FACTORY_CAP := 5.0
+const PRODUCTION := 0.6         # завод производит за вылет
+const CONVOY_CARGO := 0.5       # завод → депо за рейс
+const REG_DELIVERY := 0.3       # депо → полк за рейс (б/к)
+const REG_FUEL := 0.25          # ... и топливо едет вместе с б/к
+const CONVOY_T0 := 25.0         # первый конвой выезжает через 25 с после старта вылета
+const CONVOY_GAP := 20.0        # интервал выезда конвоев
+const FUEL_PER_M := 1.0 / 30000.0   # полный бак ≈ 30 км марша
 
 var state := {}
 
@@ -47,11 +68,25 @@ func new_campaign(seed: int) -> void:
 				uid += 1
 		var c: Vector2 = entry[2]
 		regs.append({"uid": regs.size(), "side": entry[0], "type": entry[1], "center": [c.x, c.y],
-			"ammo": 1.0, "losses": 0, "units": units})
+			"ammo": 1.0, "fuel": 1.0, "losses": 0, "units": units})
 	state = {"version": VERSION, "seed": seed, "created": Time.get_unix_time_from_system(),
-		"sorties": 0, "ledger": [], "regiments": regs}
+		"sorties": 0, "ledger": [], "regiments": regs, "structures": _default_structures(), "convoys": []}
 
-# Миграция старых сейвов: v1 (без б/к и журнала) — v2
+# Структуры логистики на начало войны: у каждой стороны депо в тылу и далёкий завод
+func _default_structures() -> Array:
+	var out: Array = []
+	var uid := 8000
+	for side in [Targets.Side.OPFOR, Targets.Side.ALLY]:
+		var sx := 1.0 if side == Targets.Side.OPFOR else -1.0
+		out.append({"uid": uid, "side": side, "kind": "depot",
+			"center": [DEPOT_CENTER.x * sx, DEPOT_CENTER.y * sx], "alive": true, "stock": DEPOT_START})
+		uid += 1
+		out.append({"uid": uid, "side": side, "kind": "factory",
+			"center": [FACTORY_CENTER.x * sx, FACTORY_CENTER.y * sx], "alive": true, "stock": FACTORY_START})
+		uid += 1
+	return out
+
+# Миграция старых сейвов: v1 (без б/к и журнала) и v2 (без логистики) — v3
 func _migrate() -> void:
 	if int(state.get("version", 0)) >= VERSION:
 		return
@@ -60,8 +95,14 @@ func _migrate() -> void:
 			reg["ammo"] = 1.0
 		if not reg.has("losses"):
 			reg["losses"] = 0
+		if not reg.has("fuel"):
+			reg["fuel"] = 1.0
 	if not state.has("ledger"):
 		state["ledger"] = []
+	if not state.has("structures") or (state["structures"] as Array).is_empty():
+		state["structures"] = _default_structures()
+	if not state.has("convoys"):
+		state["convoys"] = []
 	state["version"] = VERSION
 
 # Фактор б/к для opfor.ammo_factor: {uid юнита: 0..1} — темп огня полка от остатка пула
@@ -74,7 +115,9 @@ func ammo_factors() -> Dictionary:
 				out[int(u["uid"])] = a
 	return out
 
-# Спеки для targets.spawn(): только живые юниты; полк без живых не спавнится вовсе
+# Спеки для targets.spawn(): только живые юниты; полк без живых не спавнится вовсе.
+# Только хост: планирует конвои на вылет и списывает груз со складов при отправке;
+# клиент получает готовые спеки событием "w".
 func build_specs() -> Array:
 	var specs: Array = []
 	for reg in state.get("regiments", []):
@@ -84,17 +127,88 @@ func build_specs() -> Array:
 				units.append({"uid": int(u["uid"]), "kind": str(u["kind"])})
 		if units.is_empty():
 			continue
-		specs.append({"side": int(reg["side"]), "type": str(reg["type"]), "center": reg["center"], "units": units})
+		specs.append({"side": int(reg["side"]), "type": str(reg["type"]), "center": reg["center"],
+			"units": units, "uid": int(reg["uid"]), "fuel": float(reg.get("fuel", 1.0))})
+	# производство: завод за вылет делает новую продукцию
+	for st in state.get("structures", []):
+		if str(st["kind"]) == "factory" and bool(st["alive"]):
+			st["stock"] = minf(float(st.get("stock", 0.0)) + PRODUCTION, FACTORY_CAP)
+	# конвои на вылет: завод → депо, затем депо → живые полки; груз списывается при отправке
+	var convoys: Array = []
+	var ci := 0
+	for st in state.get("structures", []):
+		if str(st["kind"]) != "factory" or not bool(st["alive"]):
+			continue
+		var depot = _find_structure(int(st["side"]), "depot")
+		if depot == null or not bool(depot["alive"]) or float(st.get("stock", 0.0)) < 0.1:
+			continue
+		var cargo: float = minf(float(st["stock"]), CONVOY_CARGO)
+		st["stock"] = float(st["stock"]) - cargo
+		convoys.append({"uid": 9000 + ci, "side": int(st["side"]), "kind": "convoy",
+			"from": st["center"], "to": depot["center"], "t0": CONVOY_T0 + CONVOY_GAP * ci,
+			"ammo": cargo, "fuel": 0.0, "dest_reg": -1, "dest_depot": int(depot["uid"])})
+		ci += 1
+	for st in state.get("structures", []):
+		if str(st["kind"]) != "depot" or not bool(st["alive"]):
+			continue
+		var avail: float = float(st.get("stock", 0.0))
+		for reg2 in state.get("regiments", []):
+			if avail < 0.1 or int(reg2["side"]) != int(st["side"]) or not _reg_has_alive(reg2):
+				continue
+			var cargo2: float = minf(avail, REG_DELIVERY)
+			avail -= cargo2
+			st["stock"] = avail
+			convoys.append({"uid": 9000 + ci, "side": int(st["side"]), "kind": "convoy",
+				"from": st["center"], "to": reg2["center"], "t0": CONVOY_T0 + CONVOY_GAP * ci,
+				"ammo": cargo2, "fuel": REG_FUEL, "dest_reg": int(reg2["uid"]), "dest_depot": -1})
+			ci += 1
+	state["convoys"] = convoys
+	specs.append_array(convoys)
+	for st in state.get("structures", []):
+		if bool(st["alive"]):
+			specs.append({"uid": int(st["uid"]), "side": int(st["side"]), "kind": str(st["kind"]), "center": st["center"]})
 	return specs
 
+func _find_structure(side: int, kind: String):
+	for st in state.get("structures", []):
+		if int(st["side"]) == side and str(st["kind"]) == kind:
+			return st
+	return null
+
+func _reg_has_alive(reg: Dictionary) -> bool:
+	for u in reg["units"]:
+		if bool(u["alive"]):
+			return true
+	return false
+
+# Доставка конвоя в депо (сигнал targets.supply_arrived, только хост)
+func deliver_depot(uid: int, ammo: float) -> void:
+	for st in state.get("structures", []):
+		if int(st["uid"]) == uid and bool(st["alive"]) and str(st["kind"]) == "depot":
+			st["stock"] = minf(float(st.get("stock", 0.0)) + ammo, DEPOT_CAP)
+			return
+
+# Доставка конвоя в полк (только хост); б/к и топливо — в пулы полка
+func deliver_regiment(uid: int, ammo: float, fuel: float) -> void:
+	for reg in state.get("regiments", []):
+		if int(reg["uid"]) == uid:
+			reg["ammo"] = clampf(float(reg.get("ammo", 0.0)) + ammo, 0.0, 1.0)
+			reg["fuel"] = clampf(float(reg.get("fuel", 0.0)) + fuel, 0.0, 1.0)
+			return
+
 # Записать итог вылета: сверить uid'ы выживших на поле с состоянием, списать б/к по счётчику
-# выстрелов opfor (shots: {uid: {b, r}}). Возвращает суммарные потери обеих сторон.
+# выстрелов opfor (shots: {uid: {b, r}}), топливо — по пройденному пути, живучесть депо/заводов
+# и потерянные конвои — с поля. Возвращает суммарные потери обеих сторон (юниты полков).
 func record_outcome(tg, shots: Dictionary = {}) -> int:
 	var alive := {}
 	for t in tg.targets:
 		alive[int(t.uid)] = bool(t.alive)
 	var losses := {"opfor": 0, "ally": 0}
 	var spent := {"opfor": 0.0, "ally": 0.0}
+	var marched := {}
+	for r in tg.regiments:
+		if int(r.uid) >= 0:
+			marched[int(r.uid)] = float(r.marched) * FUEL_PER_M
 	for reg in state.get("regiments", []):
 		var side: String = "opfor" if int(reg["side"]) == Targets.Side.OPFOR else "ally"
 		for u in reg["units"]:
@@ -109,10 +223,17 @@ func record_outcome(tg, shots: Dictionary = {}) -> int:
 			var s: Dictionary = shots.get(int(u2["uid"]), {})
 			f += float(s.get("b", 0)) / POOL_BULLET + float(s.get("r", 0)) / POOL_ROCKET
 		spent[side] += f
-		reg["ammo"] = clampf(float(reg.get("ammo", 1.0)) - f + RESUPPLY, 0.0, 1.0)
+		reg["ammo"] = clampf(float(reg.get("ammo", 1.0)) - f, 0.0, 1.0)
+		reg["fuel"] = clampf(float(reg.get("fuel", 1.0)) - float(marched.get(int(reg["uid"]), 0.0)), 0.0, 1.0)
+	for st in state.get("structures", []):
+		st["alive"] = bool(alive.get(int(st["uid"]), bool(st["alive"])))
+	var conv_lost := 0
+	for cv in state.get("convoys", []):
+		if not bool(alive.get(int(cv["uid"]), true)):
+			conv_lost += 1
 	state["sorties"] = int(state.get("sorties", 0)) + 1
 	var ledger: Array = state.get("ledger", [])
-	ledger.append({"n": int(state["sorties"]), "losses": losses, "spent": spent})
+	ledger.append({"n": int(state["sorties"]), "losses": losses, "spent": spent, "convoys": conv_lost})
 	while ledger.size() > LEDGER_MAX:
 		ledger.pop_front()
 	state["ledger"] = ledger
@@ -121,11 +242,12 @@ func record_outcome(tg, shots: Dictionary = {}) -> int:
 func title() -> String:
 	return "вылетов: %d · живых юнитов: %d" % [int(state.get("sorties", 0)), _alive_count()]
 
-# Сводка для меню: потери по сторонам и худший остаток б/к среди живых полков
+# Сводка для меню: потери по сторонам, худший б/к и топливо живых полков, целость логистики
 func summary() -> String:
 	var lo := 0
 	var la := 0
 	var min_a := 1.0
+	var min_f := 1.0
 	for reg in state.get("regiments", []):
 		var alive_any := false
 		for u in reg["units"]:
@@ -134,9 +256,20 @@ func summary() -> String:
 				break
 		if alive_any:
 			min_a = minf(min_a, float(reg.get("ammo", 1.0)))
+			min_f = minf(min_f, float(reg.get("fuel", 1.0)))
 		lo += int(reg.get("losses", 0)) if int(reg["side"]) == Targets.Side.OPFOR else 0
 		la += int(reg.get("losses", 0)) if int(reg["side"]) == Targets.Side.ALLY else 0
-	return "потерь враг/свои: %d/%d · худший б/к: %d%%" % [lo, la, roundi(min_a * 100.0)]
+	var f_ok := 0
+	var d_ok := 0
+	for st in state.get("structures", []):
+		if not bool(st["alive"]):
+			continue
+		if str(st["kind"]) == "factory":
+			f_ok += 1
+		else:
+			d_ok += 1
+	return "потерь враг/свои: %d/%d · худший б/к: %d%% · топливо: %d%% · заводы %d/2 · депо %d/2" \
+		% [lo, la, roundi(min_a * 100.0), roundi(min_f * 100.0), f_ok, d_ok]
 
 func _alive_count() -> int:
 	var n := 0

@@ -52,6 +52,10 @@ const KINDS := {
 	"truck": {"hp": 60.0, "radius": 2.6, "speed": 9.0, "armor": Armor.LIGHT, "title": "ГРУЗОВИК"},
 	"squad": {"hp": 40.0, "radius": 2.2, "speed": 5.5, "armor": Armor.SOFT, "title": "ПЕХОТА"},
 	"arty": {"hp": 50.0, "radius": 2.8, "speed": 5.5, "armor": Armor.LIGHT, "title": "АРТИЛЛЕРИЯ"},
+	# логистика (шаг 3): депо и завод — стационарные склады, конвой — грузовик на маршруте
+	"depot": {"hp": 220.0, "radius": 10.0, "speed": 0.0, "armor": Armor.LIGHT, "title": "ДЕПО"},
+	"factory": {"hp": 320.0, "radius": 16.0, "speed": 0.0, "armor": Armor.HEAVY, "title": "ЗАВОД"},
+	"convoy": {"hp": 60.0, "radius": 2.6, "speed": 11.0, "armor": Armor.LIGHT, "title": "КОНВОЙ"},
 }
 
 # Составы полков: линейный, артиллерийский и ПВО (одинаковы для обеих сторон).
@@ -85,6 +89,9 @@ const SEP_MAX := 8.0              # максимальный сдвиг от р�
 class Regiment:
 	var side := Side.OPFOR
 	var type := "line"
+	var uid := -1                # uid полка в кампании (-1 — вне кампании)
+	var fuel := 1.0              # топливо на начало вылета: 0..1, меньше — медленнее манёвр
+	var marched := 0.0           # пройденный якорем путь за вылет (м) — расход топлива
 	var center := Vector2.ZERO
 	var r_path := 0.0
 	var phase := 0.0
@@ -127,6 +134,18 @@ class Target:
 	var off_combat := Vector2.ZERO   # слот в рассыпном строю
 	var sep := Vector2.ZERO      # сглаженный сдвиг от расталкивания
 	var sep2 := Vector2.ZERO     # целевой сдвиг (пересчитывается периодически)
+	# конвой (шаг 3): маршрут from→to, выезд в t0, груз и получатель
+	var c_from := Vector2.ZERO
+	var c_to := Vector2(0, 1)
+	var c_t0 := 0.0
+	var c_t1 := 0.0
+	var c_ammo := 0.0            # б/к в пулах полка
+	var c_fuel := 0.0            # топливо (едет вместе с б/к)
+	var c_dest_reg := -1         # uid полка-получателя (-1 — не полк)
+	var c_dest_depot := -1       # uid депо-получателя (-1 — не депо)
+	var arrived := false         # доехал (скрыт, груз доставлен)
+
+signal supply_arrived(ammo: float, fuel: float, dest_reg: int, dest_depot: int)
 
 var authority := true
 var clock := 0.0
@@ -179,28 +198,88 @@ func spawn(world_seed: int, specs: Array = []) -> void:
 			_spawn_regiment(entry[0], entry[1], entry[2], rng, [])
 	else:
 		for sp in specs:
-			_spawn_regiment(int(sp["side"]), str(sp["type"]), _spec_center(sp), rng, sp.get("units", []))
+			if sp.has("kind"):
+				# логистика (шаг 3): депо/завод/конвой — отдельные объекты без полка
+				if str(sp["kind"]) == "convoy":
+					_spawn_convoy(sp, rng)
+				else:
+					_spawn_structure(sp, str(sp["kind"]), rng)
+			else:
+				_spawn_regiment(int(sp["side"]), str(sp["type"]), _spec_center(sp), rng, sp.get("units", []),
+						int(sp.get("uid", -1)), float(sp.get("fuel", 1.0)))
 	_link_tractor()
-	_update_regiments()
+	_update_regiments(0.0)
 	for tg in targets:
 		if tg.alive:
 			_place(tg)
 
+# Депо/завод (шаг 3): стационарная структура без полка, смотрит в сторону центра карты.
+func _spawn_structure(sp: Dictionary, kind: String, rng: RandomNumberGenerator) -> void:
+	var cfg: Dictionary = KINDS[kind]
+	var tg := Target.new()
+	tg.id = targets.size()
+	tg.uid = int(sp.get("uid", tg.id))
+	tg.kind = kind
+	tg.title = cfg["title"]
+	tg.armor = cfg["armor"]
+	tg.side = int(sp.get("side", Side.OPFOR))
+	tg.max_hp = cfg["hp"]
+	tg.hp = tg.max_hp
+	tg.radius = cfg["radius"]
+	tg.node = _make_node(kind, rng)
+	add_child(tg.node)
+	var c := _spec_center(sp)
+	_set_ground(tg, c, -c)
+	targets.append(tg)
+
+# Конвой (шаг 3): грузовик с грузом едет from→to, выезжает в t0; доехал — доставил (сигнал).
+func _spawn_convoy(sp: Dictionary, rng: RandomNumberGenerator) -> void:
+	var cfg: Dictionary = KINDS["convoy"]
+	var tg := Target.new()
+	tg.id = targets.size()
+	tg.uid = int(sp.get("uid", tg.id))
+	tg.kind = "convoy"
+	tg.title = cfg["title"]
+	tg.armor = cfg["armor"]
+	tg.side = int(sp.get("side", Side.OPFOR))
+	tg.max_hp = cfg["hp"]
+	tg.hp = tg.max_hp
+	tg.radius = cfg["radius"]
+	tg.node = _make_node("truck", rng)   # визуально — обычный грузовик
+	add_child(tg.node)
+	tg.c_from = _spec_xy2(sp["from"])
+	tg.c_to = _spec_xy2(sp["to"])
+	tg.c_t0 = float(sp.get("t0", 0.0))
+	tg.c_ammo = float(sp.get("ammo", 0.0))
+	tg.c_fuel = float(sp.get("fuel", 0.0))
+	tg.c_dest_reg = int(sp.get("dest_reg", -1))
+	tg.c_dest_depot = int(sp.get("dest_depot", -1))
+	tg.c_t1 = tg.c_t0 + tg.c_from.distance_to(tg.c_to) / float(cfg["speed"])
+	tg.node.visible = false
+	tg.pos = Vector3(tg.c_from.x, 0.0, tg.c_from.y)
+	targets.append(tg)
+
 func _spec_center(sp: Dictionary) -> Vector2:
-	var c = sp["center"]
+	return _spec_xy2(sp["center"])
+
+func _spec_xy2(c) -> Vector2:
 	if c is Vector2:
 		return c
 	return Vector2(float(c[0]), float(c[1]))
 
-func _spawn_regiment(side: int, type: String, center: Vector2, rng: RandomNumberGenerator, units: Array = []) -> void:
+func _spawn_regiment(side: int, type: String, center: Vector2, rng: RandomNumberGenerator, units: Array = [],
+		reg_uid: int = -1, fuel: float = 1.0) -> void:
 	var reg := Regiment.new()
 	reg.side = side
 	reg.type = type
 	reg.center = center
+	reg.uid = reg_uid
+	reg.fuel = clampf(fuel, 0.0, 1.0)
 	reg.r_path = REG_RADIUS[type]
 	reg.engage = ENGAGE[type]
 	reg.phase = rng.randf() * TAU
-	reg.omega = REG_SPEED / reg.r_path * (1.0 if rng.randf() < 0.5 else -1.0)
+	# мало топлива — полк маневрирует медленнее (детерминированно у всех клиентов)
+	reg.omega = REG_SPEED / reg.r_path * (1.0 if rng.randf() < 0.5 else -1.0) * (0.35 + 0.65 * reg.fuel)
 	reg.fdir = Vector2.from_angle(reg.phase)
 	reg.mdir = reg.fdir
 	regiments.append(reg)
@@ -383,6 +462,25 @@ func _make_node(kind: String, rng: RandomNumberGenerator) -> Node3D:
 				s.mesh = soldier_mesh
 				s.position = off + Vector3(0, 0.75, 0)
 				n.add_child(s)
+		"depot":
+			# склад: два ангарa, штабеля ящиков, цистерны
+			var gd := Color(0.30 * k, 0.30 * k, 0.26 * k)
+			var gd2 := Color(0.22 * k, 0.20 * k, 0.15 * k)
+			_box(n, Vector3(14, 5, 8), Vector3(-8, 2.5, -4), gd)     # ангар
+			_box(n, Vector3(14, 5, 8), Vector3(8, 2.5, -4), gd)      # ангар
+			_box(n, Vector3(10, 3, 6), Vector3(0, 1.5, 6), gd2)      # навес
+			for off in [Vector3(-11, 1, 5), Vector3(-8, 1, 5), Vector3(-5, 1, 5), Vector3(-11, 1, 8), Vector3(-8, 1, 8), Vector3(-5, 1, 8)]:
+				_box(n, Vector3(2, 2, 2), off, gd2)                  # ящики
+			_box(n, Vector3(4, 5, 4), Vector3(14, 2.5, 5), gd)       # цистерна
+		"factory":
+			# завод: главный цех, корпус, трубы, склад готового
+			var gf := Color(0.36 * k, 0.35 * k, 0.33 * k)
+			var gf2 := Color(0.20 * k, 0.20 * k, 0.20 * k)
+			_box(n, Vector3(30, 9, 16), Vector3(0, 4.5, 0), gf)      # главный цех
+			_box(n, Vector3(14, 6, 12), Vector3(-20, 3.0, 10), gf)   # корпус
+			_box(n, Vector3(3, 22, 3), Vector3(12, 11, -6), gf2)     # труба
+			_box(n, Vector3(3, 18, 3), Vector3(18, 9, -6), gf2)      # труба
+			_box(n, Vector3(8, 3, 8), Vector3(20, 1.5, 8), gf2)      # склад
 		"arty":
 			# буксируемое орудие: лафет, щит, ствол, сошники, колёса
 			var g5 := Color(0.34 * k, 0.36 * k, 0.25 * k)
@@ -408,7 +506,7 @@ func _make_node(kind: String, rng: RandomNumberGenerator) -> Node3D:
 
 func _physics_process(dt: float) -> void:
 	clock += dt
-	_update_regiments()
+	_update_regiments(dt)
 	for tg in targets:
 		if tg.alive:
 			_place(tg)
@@ -424,11 +522,12 @@ func set_clock(v: float) -> void:
 
 # Общий шаг полков: якоря по окружности, стойка (марш/бой) по дистанции до ближайшего
 # вражеского полка, направления — на врага и по касательной (марш). Один раз на полк.
-func _update_regiments() -> void:
+func _update_regiments(dt: float) -> void:
 	for reg in regiments:
 		var a: float = reg.phase + reg.omega * clock
 		reg.apos = reg.center + Vector2(cos(a), sin(a)) * reg.r_path
 		reg.vel = Vector2(-sin(a), cos(a)) * reg.omega * reg.r_path
+		reg.marched += reg.vel.length() * dt   # расход топлива — по пройденному пути
 		if reg.vel.length_squared() > 0.0001:
 			reg.mdir = reg.vel.normalized()
 		reg.mrdir = Vector2(-reg.mdir.y, reg.mdir.x)
@@ -475,8 +574,30 @@ func _place(tg: Target) -> void:
 			_place_squad(tg)
 		"arty":
 			_place_arty(tg)
+		"depot", "factory":
+			pass   # стационарные: стоят где заспавнены
+		"convoy":
+			_place_convoy(tg)
 		_:
 			_place_vehicle(tg)
+
+# Конвой: до выезда скрыт, едет по маршруту, доехал — скрылся и отдал груз
+# (сигнал только на авторитете: хост записывает доставку в кампанию).
+func _place_convoy(tg: Target) -> void:
+	if not tg.alive or tg.arrived:
+		return
+	if clock < tg.c_t0:
+		tg.node.visible = false
+		return
+	var t := (clock - tg.c_t0) / maxf(0.1, tg.c_t1 - tg.c_t0)
+	if t >= 1.0:
+		tg.arrived = true
+		tg.node.visible = false
+		if authority:
+			supply_arrived.emit(tg.c_ammo, tg.c_fuel, tg.c_dest_reg, tg.c_dest_depot)
+		return
+	tg.node.visible = true
+	_set_ground(tg, tg.c_from.lerp(tg.c_to, t), (tg.c_to - tg.c_from).normalized())
 
 func _place_vehicle(tg: Target) -> void:
 	var reg: Regiment = tg.reg
@@ -582,6 +703,8 @@ func _separate() -> void:
 			movers.append(tg)
 		elif tg.kind == "arty" and tg.deployed:
 			obstacles.append(tg)
+		elif (tg.kind == "depot" or tg.kind == "factory") and tg.alive:
+			obstacles.append(tg)   # техника не заезжает в депо/завод
 	for i in movers.size():
 		var a: Target = movers[i]
 		var pa := Vector2(a.pos.x, a.pos.z) - a.sep
@@ -611,6 +734,10 @@ func _separate() -> void:
 func _is_mover(tg: Target) -> bool:
 	if not tg.alive:
 		return false
+	if tg.kind == "depot" or tg.kind == "factory":
+		return false
+	if tg.kind == "convoy":
+		return not tg.arrived
 	if tg.kind == "squad":
 		return tg.aux >= 0.0 or tg.dismount_t >= 0.0
 	if tg.kind == "arty":
@@ -756,6 +883,13 @@ func target_vel(id: int) -> Vector3:
 	var tg: Target = targets[id]
 	if not tg.alive:
 		return Vector3.ZERO
+	if tg.kind == "depot" or tg.kind == "factory":
+		return Vector3.ZERO
+	if tg.kind == "convoy":
+		if tg.arrived:
+			return Vector3.ZERO
+		var cv: Vector2 = (tg.c_to - tg.c_from) / maxf(0.1, tg.c_t1 - tg.c_t0)
+		return Vector3(cv.x, 0.0, cv.y)
 	if tg.kind == "squad":
 		if tg.aux < 0.0 and tg.dismount_t < 0.0:
 			return Vector3.ZERO
