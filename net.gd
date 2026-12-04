@@ -26,6 +26,9 @@ extends Node
 #     (local=false, урон не наносит; урон авторитетен на хосте). "g" — пули наземного боя
 #     (обе стороны), "o" — снаряды наземного боя; в shell передаётся мощность взрыва ×10
 #     (значение ≥ 20 — тяжёлый артиллерийский снаряд, у клиента длиннее время жизни/дальность).
+#     "w" — мир для подключившегося клиента (JSON: seed + спеки полков из кампании/случайной
+#     битвы); хост шлёт при peer_connected, клиент переспавнивает targets — иначе пары
+#     [hp, aux] снапшота по индексам не сойдутся. Кампания в снапшот не входит.
 #
 # Детерминизм: WORLD_SEED общий — мир и спавн целей одинаковы; движение целей —
 # функция targets.clock, он правится снапшотом только при заметном расхождении.
@@ -53,6 +56,7 @@ var state := State.OFF
 var status := "Кооп: одиночная игра"
 var sim                            # sim.gd, выставляет net.step
 var host_crash_msg := ""           # текст аварии (для снапшота)
+var world_info := ""               # JSON {seed, specs} последнего спавна; шлётся клиенту событием "w"
 
 var remote_actions := {}           # последний словарь действий стрелка (на хосте)
 
@@ -139,11 +143,14 @@ func _apply_role_flags() -> void:
 	if sim != null:
 		sim.targets.authority = not is_client()
 
-func _on_peer_connected(_id: int) -> void:
+func _on_peer_connected(id: int) -> void:
 	if mode != Mode.HOST:
 		return
 	state = State.IN_GAME
 	status = "Кооп: стрелок на борту"
+	# мир (расстановка полков/кампания) должен прийти до снапшотов: пары [hp, aux] по индексам
+	if world_info != "":
+		_rpc_event.rpc_id(id, "w", Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, 0, world_info)
 	state_changed.emit()
 
 func _on_peer_disconnected(_id: int) -> void:
@@ -264,7 +271,7 @@ func _rpc_pong(ms: int) -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _rpc_event(kind: String, pos: Vector3, vel: Vector3, dir: Vector3 = Vector3.ZERO,
-		inherit: Vector3 = Vector3.ZERO, shell: int = 0) -> void:
+		inherit: Vector3 = Vector3.ZERO, shell: int = 0, data: String = "") -> void:
 	if mode != Mode.CLIENT:
 		return
 	match kind:
@@ -283,6 +290,10 @@ func _rpc_event(kind: String, pos: Vector3, vel: Vector3, dir: Vector3 = Vector3
 			if rk.power >= 2.0:
 				rk.life = 60.0
 				rk.bound = 9000.0
+		"w":
+			var parsed = JSON.parse_string(data)
+			if typeof(parsed) == TYPE_DICTIONARY:
+				sim.targets.load_world(int(parsed.get("seed", 0)), parsed.get("specs", []))
 
 func _send_actions(a: Dictionary) -> void:
 	if multiplayer.has_multiplayer_peer() and not multiplayer.get_peers().is_empty():
@@ -345,10 +356,10 @@ func _decode_snapshot(p: PackedFloat32Array) -> Dictionary:
 	}
 
 func _send_event(kind: String, pos: Vector3, vel: Vector3, dir: Vector3 = Vector3.ZERO,
-		inherit: Vector3 = Vector3.ZERO, shell: int = 0) -> void:
+		inherit: Vector3 = Vector3.ZERO, shell: int = 0, data: String = "") -> void:
 	if mode != Mode.HOST or multiplayer.get_peers().is_empty():
 		return
-	_rpc_event.rpc(kind, pos, vel, dir, inherit, shell)
+	_rpc_event.rpc(kind, pos, vel, dir, inherit, shell, data)
 
 # ---------------------------------------------------------------- клиент: воспроизведение
 

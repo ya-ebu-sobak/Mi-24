@@ -103,6 +103,7 @@ class Regiment:
 
 class Target:
 	var id := 0
+	var uid := 0                 # постоянный id (кампания): переживает вылеты, из сейва; в бою == id
 	var kind := "tank"
 	var title := ""
 	var armor := 0
@@ -162,19 +163,36 @@ func _ready() -> void:
 
 # ---------------------------------------------------------------- спавн
 
-func spawn(world_seed: int) -> void:
+# specs — спеки полков [{side, type, center: Vector2|[x, y], units: [{uid, kind}]}];
+# пустые спеки — стандартная расстановка REG_LAYOUT (старое поведение). Спеки приходят
+# из кампании (только живые юниты, постоянные uid) или из battle_specs() (случайная битва);
+# хост раздаёт их клиенту событием "w" (net.gd), поэтому спавн у обоих одинаковый.
+var specs_used: Array = []     # спеки последнего спавна — для payload'а события "w"
+
+func spawn(world_seed: int, specs: Array = []) -> void:
 	seed_used = world_seed
+	specs_used = specs.duplicate(true)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = world_seed + 777
-	for entry in REG_LAYOUT:
-		_spawn_regiment(entry[0], entry[1], entry[2], rng)
+	if specs.is_empty():
+		for entry in REG_LAYOUT:
+			_spawn_regiment(entry[0], entry[1], entry[2], rng, [])
+	else:
+		for sp in specs:
+			_spawn_regiment(int(sp["side"]), str(sp["type"]), _spec_center(sp), rng, sp.get("units", []))
 	_link_tractor()
 	_update_regiments()
 	for tg in targets:
 		if tg.alive:
 			_place(tg)
 
-func _spawn_regiment(side: int, type: String, center: Vector2, rng: RandomNumberGenerator) -> void:
+func _spec_center(sp: Dictionary) -> Vector2:
+	var c = sp["center"]
+	if c is Vector2:
+		return c
+	return Vector2(float(c[0]), float(c[1]))
+
+func _spawn_regiment(side: int, type: String, center: Vector2, rng: RandomNumberGenerator, units: Array = []) -> void:
 	var reg := Regiment.new()
 	reg.side = side
 	reg.type = type
@@ -186,24 +204,30 @@ func _spawn_regiment(side: int, type: String, center: Vector2, rng: RandomNumber
 	reg.fdir = Vector2.from_angle(reg.phase)
 	reg.mdir = reg.fdir
 	regiments.append(reg)
-	for comp in REG_COMPOSITION[type]:
-		var kind: String = comp[0]
+	# units — список выживших юнитов из кампании (с постоянными uid); пусто — полный состав полка
+	var list: Array = units
+	if list.is_empty():
+		for comp in REG_COMPOSITION[type]:
+			for k in int(comp[1]):
+				list.append({"kind": comp[0], "uid": -1})
+	for u in list:
+		var kind: String = u["kind"]
 		var cfg: Dictionary = KINDS[kind]
-		for k in int(comp[1]):
-			var tg := Target.new()
-			tg.id = targets.size()
-			tg.kind = kind
-			tg.title = cfg["title"]
-			tg.armor = cfg["armor"]
-			tg.side = side
-			tg.max_hp = cfg["hp"]
-			tg.hp = tg.max_hp
-			tg.radius = cfg["radius"]
-			tg.reg = reg
-			tg.node = _make_node(kind, rng)
-			add_child(tg.node)
-			targets.append(tg)
-			reg.units.append(tg)
+		var tg := Target.new()
+		tg.id = targets.size()
+		tg.uid = int(u["uid"]) if int(u["uid"]) >= 0 else tg.id
+		tg.kind = kind
+		tg.title = cfg["title"]
+		tg.armor = cfg["armor"]
+		tg.side = side
+		tg.max_hp = cfg["hp"]
+		tg.hp = tg.max_hp
+		tg.radius = cfg["radius"]
+		tg.reg = reg
+		tg.node = _make_node(kind, rng)
+		add_child(tg.node)
+		targets.append(tg)
+		reg.units.append(tg)
 	_assign_slots(reg)
 
 # Слоты построения: на марше — двухфайловая колонна за якорем (танки впереди, техника
@@ -261,14 +285,40 @@ func _link_tractor() -> void:
 			if i < trucks.size():
 				guns[i].truck_id = trucks[i].id
 
+# Случайная битва (доработанный полигон): seed-детерминированная расстановка полков —
+# 2–3 линейных + артполк + ПВО-полк у каждой стороны. Возвращает спеки для spawn();
+# хост отдаёт их клиенту событием "w", чтобы спавн совпал.
+func battle_specs(world_seed: int) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = world_seed + 4242
+	var specs: Array = []
+	for side in [Side.OPFOR, Side.ALLY]:
+		var sx := 1.0 if side == Side.OPFOR else -1.0
+		var n_line := 2 + (1 if rng.randf() < 0.4 else 0)
+		for i in n_line:
+			var y := (float(i) - float(n_line - 1) * 0.5) * 1300.0 + rng.randf_range(-150.0, 150.0)
+			specs.append({"side": side, "type": "line", "center": Vector2(sx * rng.randf_range(1050.0, 1750.0), y)})
+		specs.append({"side": side, "type": "arty", "center": Vector2(sx * rng.randf_range(2300.0, 2800.0), rng.randf_range(-350.0, 350.0))})
+		specs.append({"side": side, "type": "aa", "center": Vector2(sx * rng.randf_range(1450.0, 2000.0), sx * rng.randf_range(1000.0, 1500.0))})
+	return specs
+
 func respawn() -> void:
+	_clear_world()
+	spawn(seed_used)
+
+# Полная замена мира по спекам (кампания или случайная битва): очистка + спавн.
+func load_world(world_seed: int, specs: Array = []) -> void:
+	_clear_world()
+	spawn(world_seed, specs)
+
+func _clear_world() -> void:
 	for tg in targets:
 		tg.node.queue_free()
 	targets.clear()
 	regiments.clear()
 	clock = 0.0
 	_sep_t = 0.0
-	spawn(seed_used)
+	specs_used = []
 
 func _box(parent: Node3D, size: Vector3, p: Vector3, col: Color) -> void:
 	var m := MeshInstance3D.new()
@@ -741,6 +791,10 @@ func snapshot() -> Array:
 	return a
 
 func apply_snapshot(a: Array) -> void:
+	# размер должен совпадать 1:1 (спавн по одним спекам): на время перехода на мир
+	# хоста (событие "w") чужие снапшоты пропускаем, иначе индексы пар поплывут
+	if a.size() != targets.size() * 2:
+		return
 	var n := mini(a.size() / 2, targets.size())
 	for i in n:
 		var tg: Target = targets[i]

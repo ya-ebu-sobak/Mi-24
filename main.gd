@@ -9,6 +9,8 @@ const Net = preload("res://net.gd")
 const Sim = preload("res://sim.gd")
 const World = preload("res://world.gd")
 const View = preload("res://view.gd")
+const Menu = preload("res://menu.gd")
+const Campaign = preload("res://campaign.gd")
 
 const WORLD_SEED := 12345                  # общий seed: у всех клиентов мир одинаковый
 
@@ -17,7 +19,9 @@ var world
 var roles
 var net
 var view
-var started := false               # игра стоит, пока на стартовом экране не выбран режим
+var menu                           # menu.gd — главное меню (стартовый экран)
+var campaign                       # campaign.gd — активная кампания; null вне кампании
+var started := false               # игра стоит, пока в главном меню не выбран режим
 
 func _ready() -> void:
 	sim = Sim.new()
@@ -34,8 +38,14 @@ func _ready() -> void:
 	view.net = net
 	# меню HUD строится в setup() и читает game.net — net должен существовать раньше
 	view.setup(sim, roles.ctl)
-	# HUD подписывается на события вертолёта, а не наоборот
-	view.hud.start_selected.connect(start_mode)
+	# главное меню (стартовый экран): выбор режима, кампания, настройки управления
+	menu = Menu.new()
+	menu.bindings = roles.bindings
+	view.hud.add_child(menu)
+	menu.mode_selected.connect(_on_mode_selected)
+	menu.save_requested.connect(_on_campaign_save)
+	# мир до выбора режима — стандартная расстановка; клиент получит мир хоста событием "w"
+	_update_world_info()
 	sim.heli.crashed.connect(func(m: String): view.hud.crash_msg = m)
 	sim.heli.reset_done.connect(func(): view.hud.crash_msg = "")
 	net.state_changed.connect(func(): view.set_seat(net.role))
@@ -43,18 +53,71 @@ func _ready() -> void:
 	# мышь свободна, пока на стартовом экране не выбран режим
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
-# Выбор режима со стартового экрана (hud.gd); режим хоста авторитетен в коопе — клиент не интегрирует heli
-func start_mode(hard: bool) -> void:
+# Выбор режима из главного меню (menu.gd); режим хоста авторитетен в коопе — клиент не интегрирует heli.
+# Клиент может выбрать что угодно: мир (полки/кампанию) он получит от хоста событием "w" (net.gd).
+func _on_mode_selected(mode: int, hard: bool, save: String) -> void:
 	if started:
 		return
+	match mode:
+		menu.Mode.BATTLE:
+			_begin(hard)
+			_apply_world(sim.targets.battle_specs(WORLD_SEED))
+		menu.Mode.CAMPAIGN_NEW:
+			campaign = Campaign.new()
+			campaign.new_campaign(WORLD_SEED)
+			menu.campaign_active = true
+			_begin(hard)
+			_apply_world(campaign.build_specs())
+			menu.set_status("Новая кампания: " + campaign.save_name() + (" · сохранена" if campaign.save() else " · НЕ сохранена"))
+		menu.Mode.CAMPAIGN_LOAD:
+			var c := Campaign.new()
+			if not c.load_save(save):
+				menu.set_status("Не удалось загрузить: " + save)
+				return
+			campaign = c
+			menu.campaign_active = true
+			_begin(hard)
+			_apply_world(campaign.build_specs())
+
+func _begin(hard: bool) -> void:
 	started = true
 	sim.heli.set_hardcore(hard)
 	view.hud.close_start()
+	menu.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+# Переспавнить наземный мир по спекам и обновить payload события "w" для клиента
+func _apply_world(specs: Array) -> void:
+	sim.targets.load_world(WORLD_SEED, specs)
+	_update_world_info()
+
+func _update_world_info() -> void:
+	var specs: Array = []
+	for sp in sim.targets.specs_used:
+		specs.append({"side": int(sp["side"]), "type": str(sp["type"]), "center": _spec_xy(sp["center"]), "units": sp.get("units", [])})
+	net.world_info = JSON.stringify({"seed": int(sim.targets.seed_used), "specs": specs})
+
+func _spec_xy(c) -> Array:
+	if c is Vector2:
+		return [c.x, c.y]
+	return [c[0], c[1]]
+
+# Итог вылета кампании (кнопка в меню): считает только хост — клиент авторитетен снапшотами
+func _on_campaign_save() -> void:
+	if campaign == null or net.is_client():
+		menu.set_status("Итог вылета записывает хост кампании.")
+		return
+	var dead: int = campaign.record_outcome(sim.targets)
+	var ok: bool = campaign.save()
+	menu.set_status("Итог записан: потерь %d · %s · %s" % [dead, campaign.title(), "сохранено" if ok else "НЕ сохранено"])
 
 # ---------------------------------------------------------------- ввод
 
 func _input(e: InputEvent) -> void:
+	# режим перепривязки клавиши в главном меню: глотаем клавиши, чтобы не дёргать игру
+	if e is InputEventKey and roles.bindings.feed(e):
+		get_viewport().set_input_as_handled()
+		return
 	if view.hud.start_open:
 		return
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not view.hud.menu_open:
