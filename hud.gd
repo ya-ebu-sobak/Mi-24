@@ -75,6 +75,8 @@ var port_edit: LineEdit
 var net_status: Label
 var map_overlay: Control              # полноэкранный оверлей карты войны (шаг 5)
 var map_info: Label
+var log_overlay: Control              # полноэкранный оверлей журнала войны (шаг 6)
+var log_box: Label                    # текст журнала (пушит main.gd, только хост кампании)
 var strat_map                         # map.gd
 
 class Adi extends Control:
@@ -130,6 +132,7 @@ func _ready() -> void:
 	add_child(adi)
 	build_menu()
 	build_map_overlay()
+	build_log_overlay()
 
 # Стартовый экран переехал в menu.gd (главное меню); здесь только флаг для гейтов ввода
 func close_start() -> void:
@@ -238,6 +241,11 @@ func build_menu() -> void:
 	mb.custom_minimum_size.x = 460
 	mb.pressed.connect(toggle_map)
 	v.add_child(mb)
+	var jb := Button.new()
+	jb.text = "Журнал войны"
+	jb.custom_minimum_size.x = 460
+	jb.pressed.connect(toggle_log)
+	v.add_child(jb)
 	var cb := Button.new()
 	cb.text = "Закрыть (F1)"
 	cb.pressed.connect(toggle_menu)
@@ -309,11 +317,54 @@ func build_map_overlay() -> void:
 func toggle_map() -> void:
 	if map_overlay != null:
 		map_overlay.visible = not map_overlay.visible
+		if map_overlay.visible and log_overlay != null:
+			log_overlay.visible = false
 		strat_map.queue_redraw()
 
-func set_map_data(st: Dictionary, info: String) -> void:
+# Журнал войны (шаг 6): живой текст из campaign.state, пушит main.gd (только хост кампании)
+func build_log_overlay() -> void:
+	log_overlay = Control.new()
+	log_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	log_overlay.visible = false
+	add_child(log_overlay)
+	var bg := ColorRect.new()
+	bg.color = Color(0.03, 0.04, 0.03, 0.9)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	log_overlay.add_child(bg)
+	var cc := CenterContainer.new()
+	cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	log_overlay.add_child(cc)
+	var panel := PanelContainer.new()
+	cc.add_child(panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	panel.add_child(v)
+	v.add_child(lbl("Журнал войны", 24))
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(940, 540)
+	v.add_child(sc)
+	log_box = lbl("", 14)
+	log_box.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	log_box.custom_minimum_size = Vector2(900, 0)
+	sc.add_child(log_box)
+	var cb := Button.new()
+	cb.text = "Закрыть журнал"
+	cb.pressed.connect(toggle_log)
+	v.add_child(cb)
+
+func toggle_log() -> void:
+	if log_overlay != null:
+		log_overlay.visible = not log_overlay.visible
+		if log_overlay.visible and map_overlay != null:
+			map_overlay.visible = false
+
+func set_log_data(text: String) -> void:
+	if log_overlay != null and log_overlay.visible and log_box != null:
+		log_box.text = text
+
+func set_map_data(st: Dictionary, info: String, hc := false, spotted := []) -> void:
 	if map_overlay != null and map_overlay.visible:
-		strat_map.set_state(st, info)
+		strat_map.set_state(st, info, hc, spotted)
 		map_info.text = info
 
 func toggle_menu() -> void:
@@ -321,6 +372,8 @@ func toggle_menu() -> void:
 	center.visible = menu_open
 	if map_overlay != null:
 		map_overlay.visible = false
+	if log_overlay != null:
+		log_overlay.visible = false
 	ctl.binding = ""
 	if menu_open:
 		mode_opt.select(0 if ctl.col_abs else 1)

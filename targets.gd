@@ -78,6 +78,7 @@ const REG_LAYOUT := [
 const REG_RADIUS := {"line": 420.0, "arty": 260.0, "aa": 450.0}
 const ENGAGE := {"line": 2400.0, "arty": 5200.0, "aa": 3000.0}
 const REG_SPEED := 8.5            # скорость якоря полка, м/с
+const SPOT_RANGE := 2500.0        # дальность обнаружения полков союзниками (хардкор, карта)
 const ROUTE_MORALE := 0.3         # ниже — полк сломлен: отступает (кампания, шаг 4)
 const FATIGUE_SLOW := 0.4         # измотанный полк медленнее до этой доли (кампания, шаг 4)
 const COL_SPACING := 30.0         # шаг колонны на марше, м
@@ -111,6 +112,12 @@ class Regiment:
 	var mrdir := Vector2(0, 1)
 	var st := 0.0                # 0 — марш, 1 — бой
 	var enemy = null             # ближайший вражеский полк (Regiment) или null
+	# приказ командира (шаг 6): марш к цели — чистая функция clock (детерминизм коопа)
+	var order := "hold"
+	var has_goal := false
+	var goal := Vector2.ZERO
+	var base_center := Vector2.ZERO   # стартовый центр вылета (центр едет к цели от него)
+	var move_t := 0.0                 # clock старта марша к цели
 
 class Target:
 	var id := 0
@@ -211,11 +218,15 @@ func spawn(world_seed: int, specs: Array = []) -> void:
 			else:
 				_spawn_regiment(int(sp["side"]), str(sp["type"]), _spec_center(sp), rng, sp.get("units", []),
 						int(sp.get("uid", -1)), float(sp.get("fuel", 1.0)),
-						float(sp.get("morale", 1.0)), float(sp.get("fatigue", 0.0)))
+						float(sp.get("morale", 1.0)), float(sp.get("fatigue", 0.0)),
+						str(sp.get("order", "")), sp.get("goal"))
 	_link_tractor()
 	_update_regiments(0.0)
 	for tg in targets:
-		if tg.alive:
+		if tg.alive and tg.kind != "squad":
+			_place(tg)
+	for tg in targets:
+		if tg.alive and tg.kind == "squad":
 			_place(tg)
 
 # Депо/завод (шаг 3): стационарная структура без полка, смотрит в сторону центра карты.
@@ -273,7 +284,8 @@ func _spec_xy2(c) -> Vector2:
 	return Vector2(float(c[0]), float(c[1]))
 
 func _spawn_regiment(side: int, type: String, center: Vector2, rng: RandomNumberGenerator, units: Array = [],
-		reg_uid: int = -1, fuel: float = 1.0, morale: float = 1.0, fatigue: float = 0.0) -> void:
+		reg_uid: int = -1, fuel: float = 1.0, morale: float = 1.0, fatigue: float = 0.0,
+		order: String = "", goal = null) -> void:
 	var reg := Regiment.new()
 	reg.side = side
 	reg.type = type
@@ -290,6 +302,13 @@ func _spawn_regiment(side: int, type: String, center: Vector2, rng: RandomNumber
 		* (0.35 + 0.65 * reg.fuel) * (1.0 - FATIGUE_SLOW * reg.fatigue)
 	reg.fdir = Vector2.from_angle(reg.phase)
 	reg.mdir = reg.fdir
+	# приказ командира (шаг 6): цель берём из спеков (у клиента те же спеки — марш одинаков)
+	reg.base_center = center
+	reg.move_t = clock
+	if order != "" and goal != null:
+		reg.order = order
+		reg.goal = _spec_xy2(goal)
+		reg.has_goal = reg.goal.distance_to(center) > 50.0
 	regiments.append(reg)
 	# units — список выживших юнитов из кампании (с постоянными uid); пусто — полный состав полка
 	var list: Array = units
@@ -515,8 +534,12 @@ func _make_node(kind: String, rng: RandomNumberGenerator) -> Node3D:
 func _physics_process(dt: float) -> void:
 	clock += dt
 	_update_regiments(dt)
+	# пехота ставится после техники: в кузове она берёт позицию своего грузовика
 	for tg in targets:
-		if tg.alive:
+		if tg.alive and tg.kind != "squad":
+			_place(tg)
+	for tg in targets:
+		if tg.alive and tg.kind == "squad":
 			_place(tg)
 	for tg in targets:
 		tg.sep = tg.sep.lerp(tg.sep2, minf(1.0, dt * 8.0))
@@ -532,6 +555,16 @@ func set_clock(v: float) -> void:
 # вражеского полка, направления — на врага и по касательной (марш). Один раз на полк.
 func _update_regiments(dt: float) -> void:
 	for reg in regiments:
+		if reg.has_goal:
+			# марш к цели командира (шаг 6): позиция — чистая функция общего clock
+			# (у клиента та же); дошёл — стоит и держит круг вокруг новой точки
+			var gdist: float = reg.base_center.distance_to(reg.goal)
+			if gdist > 1.0:
+				var gspd: float = REG_SPEED * (0.35 + 0.65 * reg.fuel) * (1.0 - FATIGUE_SLOW * reg.fatigue)
+				var gadv: float = minf(maxf(0.0, clock - reg.move_t) * gspd, gdist)
+				var gnew: Vector2 = reg.base_center + (reg.goal - reg.base_center) / gdist * gadv
+				reg.marched += gnew.distance_to(reg.center)
+				reg.center = gnew
 		var a: float = reg.phase + reg.omega * clock
 		reg.apos = reg.center + Vector2(cos(a), sin(a)) * reg.r_path
 		reg.vel = Vector2(-sin(a), cos(a)) * reg.omega * reg.r_path
@@ -690,7 +723,12 @@ func _place_arty(tg: Target) -> void:
 func _heli_close(tg: Target) -> bool:
 	if heli == null or heli.is_crashed:
 		return false
-	var d := Vector2(heli.pos.x - tg.pos.x, heli.pos.z - tg.pos.z).length()
+	var p: Vector3 = tg.pos
+	if tg.aux < 0.0:
+		var tr = _tractor(tg)
+		if tr != null and tr.alive:
+			p = tr.pos   # пехота в кузове "стоит" там же, где грузовик
+	var d := Vector2(heli.pos.x - p.x, heli.pos.z - p.z).length()
 	return d < BAIL_DIST and heli.agl() < BAIL_AGL
 
 func _tractor(tg: Target):
@@ -921,6 +959,19 @@ func target_vel(id: int) -> Vector3:
 
 func total() -> int:
 	return targets.size()
+
+# Хардкор (шаг 6): какие вражеские полки сейчас видны хотя бы одному живому союзнику.
+func spot_enemies(range_m: float) -> Array:
+	var out := {}
+	for a in targets:
+		if not a.alive or int(a.side) != Side.ALLY:
+			continue
+		for b in targets:
+			if not b.alive or int(b.side) != Side.OPFOR or b.reg == null or int(b.reg.uid) < 0:
+				continue
+			if a.pos.distance_to(b.pos) <= range_m:
+				out[int(b.reg.uid)] = true
+	return out.keys()
 
 func alive_count() -> int:
 	var n := 0

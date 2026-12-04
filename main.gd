@@ -22,6 +22,7 @@ var view
 var menu                           # menu.gd — главное меню (стартовый экран)
 var campaign                       # campaign.gd — активная кампания; null вне кампании
 var started := false               # игра стоит, пока в главном меню не выбран режим
+var hardcore := false              # хардкор (шаг 6): без меток; карта войны — в режиме разведки
 
 func _ready() -> void:
 	sim = Sim.new()
@@ -83,7 +84,9 @@ func _on_mode_selected(mode: int, hard: bool, save: String) -> void:
 
 func _begin(hard: bool) -> void:
 	started = true
+	hardcore = hard
 	sim.heli.set_hardcore(hard)
+	view.hardcore = hard
 	view.hud.close_start()
 	menu.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -112,7 +115,10 @@ func _update_world_info() -> void:
 		else:
 			specs.append({"side": int(sp["side"]), "type": str(sp["type"]), "center": _spec_xy(sp["center"]),
 				"units": sp.get("units", []), "uid": int(sp.get("uid", -1)), "fuel": float(sp.get("fuel", 1.0)),
-				"morale": float(sp.get("morale", 1.0)), "fatigue": float(sp.get("fatigue", 0.0))})
+				"morale": float(sp.get("morale", 1.0)), "fatigue": float(sp.get("fatigue", 0.0)),
+				"order": str(sp.get("order", ""))})
+			if sp.has("goal"):
+				specs[-1]["goal"] = sp["goal"]
 	net.world_info = JSON.stringify({"seed": int(sim.targets.seed_used), "specs": specs})
 
 func _spec_xy(c) -> Array:
@@ -206,6 +212,12 @@ func _process(d: float) -> void:
 	# живая карта войны в меню F1 (шаг 5): только хост кампании, данные читаются из campaign.state
 	if view.hud.menu_open:
 		if campaign != null and not net.is_client():
-			view.hud.set_map_data(campaign.state, campaign.summary())
+			# хардкор (шаг 6): карта в режиме разведки — враги только там, где их видят союзники
+			var spotted: Array = []
+			if hardcore:
+				spotted = sim.targets.spot_enemies(sim.targets.SPOT_RANGE)
+			view.hud.set_map_data(campaign.state, campaign.summary(), hardcore, spotted)
+			view.hud.set_log_data(campaign.log_text())
 		else:
 			view.hud.set_map_data({}, "Кампания не ведётся — карта войны доступна хосту кампании.")
+			view.hud.set_log_data("Журнал войны доступен хосту кампании.")

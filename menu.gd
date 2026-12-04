@@ -23,6 +23,8 @@ var _save_list: VBoxContainer
 var _save_btn: Button
 var _status: Label
 var _map_info: Label
+var _log_info: Label
+var _log_box: Label
 var strat_map                 # map.gd — карта войны (страница "map")
 
 func _ready() -> void:
@@ -42,6 +44,7 @@ func _ready() -> void:
 	root.add_child(_build_main())
 	root.add_child(_build_campaign())
 	root.add_child(_build_map())
+	root.add_child(_build_log())
 	root.add_child(_build_controls())
 	_show("main")
 
@@ -141,6 +144,9 @@ func _refresh_saves() -> void:
 		var m := btn("Карта", _open_map.bind(sname))
 		m.custom_minimum_size = Vector2(110, 40)
 		h.add_child(m)
+		var lg := btn("Журнал", _open_log.bind(sname))
+		lg.custom_minimum_size = Vector2(110, 40)
+		h.add_child(lg)
 	if _save_list.get_child_count() == 0:
 		_save_list.add_child(lbl("Пока нет сохранений.", 13))
 
@@ -156,6 +162,36 @@ func _open_map(sname: String) -> void:
 	_map_info.text = "%s · вылетов: %d · %s" % [sname.replace("campaign_", "Кампания "), int(c.state.get("sorties", 0)), c.summary()]
 	strat_map.set_state(c.state, "")
 	_show("map")
+
+# Журнал войны по сохранению (шаг 6): читаем сейв во временную кампанию, игру не начинаем
+func _open_log(sname: String) -> void:
+	var c = Campaign.new()
+	if not c.load_save(sname):
+		set_status("Не удалось открыть: " + sname)
+		return
+	_log_info.text = "%s · записей: %d" % [sname.replace("campaign_", "Кампания "), int(c.state.get("log_n", 0))]
+	var txt := c.log_text()
+	_log_box.text = txt if txt != "" else "Пока ничего не произошло."
+	_show("log")
+
+func _build_log() -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	_pages["log"] = v
+	v.add_child(lbl("Журнал войны", 26))
+	_log_info = lbl("", 14)
+	_log_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_log_info.custom_minimum_size = Vector2(700, 0)
+	v.add_child(_log_info)
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(860, 440)
+	v.add_child(sc)
+	_log_box = lbl("", 13)
+	_log_box.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_log_box.custom_minimum_size = Vector2(820, 0)
+	sc.add_child(_log_box)
+	v.add_child(btn("Назад", func(): _show("camp")))
+	return v
 
 func _build_map() -> VBoxContainer:
 	var v := VBoxContainer.new()

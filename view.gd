@@ -88,6 +88,7 @@ var pilot_eye_off := Vector3(0, 0.07, 0.05)       # камера пилота (�
 
 var head := Vector2.ZERO        # x — рыскание (+ влево), y — тангаж (+ вверх)
 var free_look := false          # левый Alt: мышь крутит голову, а не управляет вертолётом
+var hardcore := false            # хардкор (шаг 6): без меток целей
 var hat_active := false
 var head_min := Vector2.ZERO
 var head_max := Vector2.ZERO
@@ -381,6 +382,8 @@ func update_sight(pos: Vector3, rot: Quaternion) -> void:
 			hud.ball_vis = true
 
 func build_markers() -> Array:
+	if hardcore:
+		return []   # хардкор (шаг 6): никаких меток над техникой — ни своих, ни чужих
 	var targets = sim.targets
 	var out := []
 	for tg in targets.targets:

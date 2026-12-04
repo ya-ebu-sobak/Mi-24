@@ -24,13 +24,17 @@ const REG_TAG := {"line": "Т", "arty": "А", "aa": "В"}
 
 var state := {}
 var info := ""
+var hardcore := false            # режим разведки (шаг 6): свои — только позиция, враги — если видны
+var spotted: Array = []          # uid полков противника, видимых союзникам (main.gd, targets.spot_enemies)
 
 func _ready() -> void:
 	resized.connect(queue_redraw)
 
-func set_state(st: Dictionary, info_text: String) -> void:
+func set_state(st: Dictionary, info_text: String, hc := false, spotted_uids := []) -> void:
 	state = st
 	info = info_text
+	hardcore = hc
+	spotted = spotted_uids
 	queue_redraw()
 
 func side_col(side: int) -> Color:
@@ -67,6 +71,8 @@ func _draw() -> void:
 	draw_string(f, _px(Vector2(-2300, -EXT_Y + 260), sc, off), "СОЮЗНИКИ", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, COL_ALLY)
 	# маршруты конвоев текущего вылета (state.convoys — план последнего build_specs)
 	for cv in state.get("convoys", []):
+		if hardcore and int(cv["side"]) != Targets.Side.ALLY:
+			continue   # разведка: чужие конвои не рисуем
 		var a := _v2(cv["from"])
 		var b := _v2(cv["to"])
 		draw_dashed_line(_px(a, sc, off), _px(b, sc, off), Color(side_col(int(cv["side"])), 0.5), 1.5, 7.0)
@@ -74,10 +80,12 @@ func _draw() -> void:
 	for st in state.get("structures", []):
 		_draw_structure(f, st, sc, off)
 	for reg in state.get("regiments", []):
-		_draw_regiment(f, reg, sc, off)
+		_draw_regiment(f, reg, sc, off, hardcore, spotted)
 	var ly := size.y - legend_h + 16.0
 	draw_string(f, Vector2(m, ly), "Полк: Т — танковый, А — артиллерия, В — ПВО; крест — уничтожен, серый обод — сломлен (отступает).", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
 	draw_string(f, Vector2(m, ly + 17.0), "Д — депо, З — завод (заливка — склад); пунктир — маршрут конвоя. Полосы под полком: б/к · дух · усталость.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
+	if hardcore:
+		draw_string(f, Vector2(m, ly + 34.0), "Разведка: свои полки — только позиция; противник — только там, где его видят союзники.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
 
 func _draw_structure(f: Font, st: Dictionary, sc: float, off: Vector2) -> void:
 	var p := _px(_v2(st["center"]), sc, off)
@@ -97,13 +105,24 @@ func _draw_structure(f: Font, st: Dictionary, sc: float, off: Vector2) -> void:
 	draw_rect(Rect2(p - Vector2(s, s), Vector2(s, s) * 2.0), col, false, 1.5)
 	draw_string(f, p + Vector2(-4.0, 4.0), "Д" if kind == "depot" else "З", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.85))
 
-func _draw_regiment(f: Font, reg: Dictionary, sc: float, off: Vector2) -> void:
+func _draw_regiment(f: Font, reg: Dictionary, sc: float, off: Vector2, hc := false, spotted := []) -> void:
 	var alive := 0
 	for u in reg.get("units", []):
 		if bool(u.get("alive", true)):
 			alive += 1
 	var p := _px(_v2(reg["center"]), sc, off)
 	var col := side_col(int(reg["side"]))
+	var is_ally := int(reg["side"]) == Targets.Side.ALLY
+	if hc:
+		if not is_ally and not spotted.has(int(reg["uid"])):
+			return   # разведка: врага рисуем, только если его видят союзники
+		if alive == 0:
+			return   # в разведрежиме погибшие полки не отмечаем
+		if is_ally:
+			var rr := 9.0 + minf(float(alive), 24.0) * 0.5
+			draw_circle(p, rr, Color(col, 0.25))
+			draw_arc(p, rr, 0.0, TAU, 40, col, 1.5)
+			return   # свои — только местоположение полка, без подробностей
 	if alive == 0:
 		draw_circle(p, 8.0, Color(COL_DEAD, 0.4))
 		draw_line(p + Vector2(-5, -5), p + Vector2(5, 5), COL_DEAD, 2.0)
