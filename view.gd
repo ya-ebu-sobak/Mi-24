@@ -392,7 +392,8 @@ func build_markers() -> Array:
 		var dist := cam.global_position.distance_to(p)
 		if dist > 3500.0:
 			continue
-		out.append({"p": cam.unproject_position(p), "d": dist, "hp": tg.hp / tg.max_hp, "kind": tg.title})
+		out.append({"p": cam.unproject_position(p), "d": dist, "hp": tg.hp / tg.max_hp, "kind": tg.title,
+				"foe": tg.side == targets.Side.OPFOR})
 	return out
 
 func update_reticle(pos: Vector3, rot: Quaternion) -> void:

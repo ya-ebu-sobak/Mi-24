@@ -42,7 +42,8 @@ func spawn(world_seed: int) -> void:
 
 func _on_target_destroyed(id: int, killer: int) -> void:
 	weapons._explode(targets.get_pos(id))
-	if killer >= 0 and killer < kills.size():
+	# в счёт идут только сбитые юниты противника (союзники — зеркальные, но не цель)
+	if killer >= 0 and killer < kills.size() and targets.is_foe(id):
 		kills[killer] += 1
 
 func step(dt: float, a: Dictionary) -> void:

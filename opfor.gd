@@ -1,19 +1,25 @@
 extends Node3D
-# Огонь противника по вертолёту. Авторитарный модуль: шагается только там, где шагается sim
-# (хост/соло, sim.step); на клиенте — только визуал по reliable-событиям net.gd
-# ("g" — пуля, "o" — снаряд/граната), а урон вертолёта и так приходит в снапшоте (dg).
+# Огонь наземных юнитов (полки обеих сторон — в targets.gd). Авторитарный модуль: шагается
+# только там, где шагается sim (хост/соло, sim.step); на клиенте — только визуал
+# по reliable-событиям net.gd ("g" — пуля, "o" — снаряд/граната), а урон приходит в снапшоте.
+#
+# Полки воюют друг с другом: техника и спешенная пехота стреляют по ближайшей открытой
+# наземной цели противника (пули — по всем, пушка танка и РПГ — только по броне);
+# снаряды союзников вертолёт игрока не задевают (friendly). Противник, кроме того,
+# стреляет по вертолёту.
 #
 # Вооружение целей (типы и броня — в targets.gd):
 #   танк   — пулемёт + пушка (бронебойный снаряд по предсказанной точке);
 #   БРДМ   — пулемёт;
 #   ЗСУ    — зенитная автоматическая пушка (очереди, главная угроза);
-#   пехота — автоматы (спешившись, по низко летящему) и РПГ (по медленному и низкому).
+#   пехота — автоматы и РПГ (по вертолёту — низко летящему; по наземной броне — всегда);
+#   артиллерия — навесной огонь по якорю вражеского полка: далеко, неточно и редко.
 #
 # Использование: opfor.heli = heli; opfor.targets = targets; opfor.weapons = weapons;
 # opfor.step(dt) — на авторитете, opfor.step_visuals(dt) — на клиенте.
 
 signal fired_bullet(pos: Vector3, vel: Vector3)
-signal fired_rocket(pos: Vector3, vel: Vector3, dir: Vector3)
+signal fired_rocket(pos: Vector3, vel: Vector3, dir: Vector3, power: float)
 
 const Terrain = preload("res://terrain.gd")
 
@@ -59,6 +65,22 @@ const RPG_INTERVAL := 8.0
 const RPG_SPEED := 130.0
 const RPG_DMG := 90.0
 const RPG_R := 7.0
+# наземный бой полков (обе стороны, по открытой наземной цели)
+const GROUND_DMG := 8.0           # урон пули по наземной цели
+const GROUND_MG_INTERVAL := 4.5   # пауза между очередями пулемётов по земле, с
+const GROUND_MG_BURST := 4
+const AK_G_INTERVAL := 3.5
+const AK_G_BURST := 3
+const RPG_G_INTERVAL := 9.0
+const RPG_G_RANGE := 340.0
+# артиллерия: далеко, неточно и редко
+const ARTY_RANGE := 6000.0
+const ARTY_MIN := 1200.0
+const ARTY_INTERVAL := 32.0
+const ARTY_SPEED_H := 260.0       # горизонтальная скорость снаряда, м/с
+const ARTY_CEP := 90.0            # круговое вероятное отклонение, м
+const ARTY_DMG := 130.0
+const ARTY_R := 22.0
 
 class Bullet:
 	var pos: Vector3
@@ -66,6 +88,8 @@ class Bullet:
 	var age := 0.0
 	var dmg := 0.0
 	var local := true
+	var g_id := -1               # наземная цель (бой полков); -1 — пуля по вертолёту
+	var friendly := false        # пуля союзников — не трогает вертолёт игрока
 	var node: MeshInstance3D
 
 class Rocket:
@@ -75,6 +99,13 @@ class Rocket:
 	var dmg := 0.0
 	var r := 6.0
 	var local := true
+	var life := ROCKET_LIFE
+	var bound := 4500.0
+	var power := 0.0             # сила визуального взрыва (передаётся по сети, ×10)
+	var g_id := -1               # наземная цель; -1 — снаряд по вертолёту
+	var g_dmg := 0.0             # урон осколочного поля в точке падения (0 — нет)
+	var g_weapon := 0            # тип боеприпаса осколочного поля (броня — targets.gd)
+	var friendly := false        # снаряд союзников — не трогает вертолёт игрока
 	var node: Node3D
 
 var heli
@@ -129,23 +160,39 @@ func step_visuals(dt: float) -> void:
 # ---------------------------------------------------------------- ИИ
 
 func _ai(dt: float) -> void:
-	if heli == null or targets == null or heli.is_crashed:
+	if targets == null:
 		return
+	var heli_ok: bool = heli != null and not heli.is_crashed
 	for tg in targets.targets:
 		if not tg.alive:
 			continue
+		# по вертолёту стреляет только противник; союзники воюют только на земле
+		var vs_heli: bool = heli_ok and targets.is_foe(tg.id)
 		match tg.kind:
 			"tank":
-				_mg_ai(tg, dt, "mg", MG_RANGE, MG_BURST, MG_TEMPO, MG_INTERVAL, MG_SPREAD, MG_SPEED, MG_DMG)
-				_cannon_ai(tg, dt)
+				if vs_heli:
+					_mg_ai(tg, dt, "mg", MG_RANGE, MG_BURST, MG_TEMPO, MG_INTERVAL, MG_SPREAD, MG_SPEED, MG_DMG)
+					_cannon_ai(tg, dt)
+				_ground_mg(tg, dt, "gmg", GROUND_MG_BURST, MG_TEMPO, GROUND_MG_INTERVAL, MG_SPREAD, MG_SPEED)
+				_ground_cannon(tg, dt)
 			"brdm":
-				_mg_ai(tg, dt, "mg", MG_RANGE * 0.85, MG_BURST, MG_TEMPO, MG_INTERVAL, MG_SPREAD, MG_SPEED, MG_DMG)
+				if vs_heli:
+					_mg_ai(tg, dt, "mg", MG_RANGE * 0.85, MG_BURST, MG_TEMPO, MG_INTERVAL, MG_SPREAD, MG_SPEED, MG_DMG)
+				_ground_mg(tg, dt, "gmg", GROUND_MG_BURST, MG_TEMPO, GROUND_MG_INTERVAL, MG_SPREAD, MG_SPEED)
 			"aa":
-				_mg_ai(tg, dt, "ac", AC_RANGE, AC_BURST, AC_TEMPO, AC_INTERVAL, AC_SPREAD, AC_SPEED, AC_DMG)
+				if vs_heli:
+					_mg_ai(tg, dt, "ac", AC_RANGE, AC_BURST, AC_TEMPO, AC_INTERVAL, AC_SPREAD, AC_SPEED, AC_DMG)
+				_ground_mg(tg, dt, "gmg", AC_BURST, AC_TEMPO, GROUND_MG_INTERVAL, AC_SPREAD, AC_SPEED)
 			"squad":
-				if tg.aux >= 0.0:
+				if not targets.is_exposed(tg):
+					continue
+				if vs_heli:
 					_mg_ai(tg, dt, "ak", AK_RANGE, AK_BURST, AK_TEMPO, AK_INTERVAL, AK_SPREAD, MG_SPEED, AK_DMG, AK_AGL_MAX)
 					_rpg_ai(tg, dt)
+				_ground_mg(tg, dt, "gak", AK_G_BURST, AK_TEMPO, AK_G_INTERVAL, AK_SPREAD, MG_SPEED)
+				_ground_rpg(tg, dt)
+			"arty":
+				_arty_ai(tg, dt)
 
 # Очередь из пулемёта/автомата/зенитки: tracers с упреждением и разбросом.
 func _mg_ai(tg, dt: float, key: String, r_max: float, burst: int, tempo: float, interval: float,
@@ -180,7 +227,7 @@ func _cannon_ai(tg, dt: float) -> void:
 	var muzzle: Vector3 = tg.pos + Vector3(0, 2.4, 0)
 	var dir: Vector3 = (heli.pos + heli.vel * (to_heli.length() / CANNON_SPEED) - muzzle).normalized()
 	spawn_rocket(muzzle, dir * CANNON_SPEED, true, CANNON_DMG, CANNON_R)
-	fired_rocket.emit(muzzle, dir * CANNON_SPEED, dir)
+	fired_rocket.emit(muzzle, dir * CANNON_SPEED, dir, 1.2)
 
 # РПГ пехоты: только спешившийся отряд, по медленному и низко летящему вертолёту.
 func _rpg_ai(tg, dt: float) -> void:
@@ -195,7 +242,121 @@ func _rpg_ai(tg, dt: float) -> void:
 	var muzzle: Vector3 = tg.pos + Vector3(0, 1.5, 0)
 	var dir: Vector3 = (heli.pos + heli.vel * (to_heli.length() / RPG_SPEED) - muzzle).normalized()
 	spawn_rocket(muzzle, dir * RPG_SPEED, true, RPG_DMG, RPG_R)
-	fired_rocket.emit(muzzle, dir * RPG_SPEED, dir)
+	fired_rocket.emit(muzzle, dir * RPG_SPEED, dir, 0.9)
+
+# Ближайшая открытая наземная цель противника (пехота в кузове и орудия на буксире не считаются).
+func _pick_ground(tg, r_max: float):
+	var best = null
+	var best_d := r_max
+	for other in targets.targets:
+		if other.id == tg.id or not other.alive or other.side == tg.side \
+				or not targets.is_exposed(other):
+			continue
+		var d: float = Vector2(other.pos.x - tg.pos.x, other.pos.z - tg.pos.z).length()
+		if d < best_d:
+			best_d = d
+			best = other
+	return best
+
+# Очередь пулемёта/автомата/ЗСУ по наземной цели (выбор цели — только когда готово к выстрелу).
+func _ground_mg(tg, dt: float, key: String, burst: int, tempo: float, interval: float,
+		spread: float, speed: float) -> void:
+	var st := _slot(tg, key)
+	st["cd"] -= dt
+	if st["cd"] > 0.0:
+		return
+	var victim = _pick_ground(tg, MG_RANGE)
+	if victim == null:
+		st["left"] = 0
+		st["cd"] = 0.3
+		return
+	if st["left"] <= 0:
+		st["left"] = burst
+	var muzzle: Vector3 = tg.pos + Vector3(0, 1.7, 0)
+	var lead: Vector3 = victim.pos + targets.target_vel(victim.id) * (muzzle.distance_to(victim.pos) / speed)
+	var dir: Vector3 = (lead - muzzle).normalized()
+	dir = (dir + Vector3(rng.randfn(0.0, spread), rng.randfn(0.0, spread), rng.randfn(0.0, spread))).normalized()
+	var vel := dir * speed
+	var b := spawn_bullet(muzzle, vel, true, GROUND_DMG, victim.id)
+	b.friendly = not targets.is_foe(tg.id)
+	fired_bullet.emit(muzzle, vel)
+	st["left"] -= 1
+	st["cd"] = tempo if st["left"] > 0 else interval * rng.randf_range(0.8, 1.3)
+
+# Пушка танка по наземной броне: бронебойный снаряд с упреждением; осколки у воронки.
+func _ground_cannon(tg, dt: float) -> void:
+	var st := _slot(tg, "gcn")
+	st["cd"] -= dt
+	if st["cd"] > 0.0:
+		return
+	var victim = _pick_ground(tg, CANNON_RANGE)
+	if victim == null or victim.armor == targets.Armor.SOFT:
+		st["cd"] = 0.5
+		return
+	st["cd"] = CANNON_INTERVAL * rng.randf_range(0.85, 1.2)
+	var muzzle: Vector3 = tg.pos + Vector3(0, 2.4, 0)
+	var lead: Vector3 = victim.pos + targets.target_vel(victim.id) * (muzzle.distance_to(victim.pos) / CANNON_SPEED)
+	var dir: Vector3 = (lead - muzzle).normalized()
+	var rk := spawn_rocket(muzzle, dir * CANNON_SPEED, true, CANNON_DMG, CANNON_R, victim.id)
+	rk.g_dmg = CANNON_DMG * 0.5
+	rk.g_weapon = targets.Weapon.AP
+	rk.friendly = not targets.is_foe(tg.id)
+	fired_rocket.emit(muzzle, dir * CANNON_SPEED, dir, 1.2)
+
+# РПГ спешившейся пехоты по наземной броне.
+func _ground_rpg(tg, dt: float) -> void:
+	var st := _slot(tg, "grpg")
+	st["cd"] -= dt
+	if st["cd"] > 0.0:
+		return
+	var victim = _pick_ground(tg, RPG_G_RANGE)
+	if victim == null or victim.armor == targets.Armor.SOFT:
+		st["cd"] = 0.5
+		return
+	st["cd"] = RPG_G_INTERVAL * rng.randf_range(0.8, 1.3)
+	var muzzle: Vector3 = tg.pos + Vector3(0, 1.5, 0)
+	var lead: Vector3 = victim.pos + targets.target_vel(victim.id) * (muzzle.distance_to(victim.pos) / RPG_SPEED)
+	var dir: Vector3 = (lead - muzzle).normalized()
+	var rk := spawn_rocket(muzzle, dir * RPG_SPEED, true, RPG_DMG, RPG_R, victim.id)
+	rk.g_dmg = RPG_DMG * 0.5
+	rk.g_weapon = targets.Weapon.RPG
+	rk.friendly = not targets.is_foe(tg.id)
+	fired_rocket.emit(muzzle, dir * RPG_SPEED, dir, 0.9)
+
+# Артиллерия: стоит на позиции (targets.is_deployed), навесом по якорю вражеского полка
+# с большим рассеиванием; редко (ARTY_INTERVAL) и только на средней дистанции.
+func _arty_ai(tg, dt: float) -> void:
+	if not targets.is_deployed(tg):
+		return
+	var st := _slot(tg, "how")
+	st["cd"] -= dt
+	if st["cd"] > 0.0:
+		return
+	var ereg = targets.nearest_enemy_regiment(tg)
+	if ereg == null:
+		return
+	var d: float = Vector2(ereg.apos.x - tg.pos.x, ereg.apos.y - tg.pos.z).length()
+	if d > ARTY_RANGE or d < ARTY_MIN:
+		st["cd"] = 2.0
+		return
+	st["cd"] = ARTY_INTERVAL * rng.randf_range(0.85, 1.2)
+	var aim: Vector2 = ereg.apos + Vector2.from_angle(rng.randf() * TAU) \
+			* absf(rng.randfn(0.0, ARTY_CEP * 0.85))
+	var muzzle: Vector3 = tg.pos + Vector3(0, 2.2, 0)
+	var to_t := Vector3(aim.x, Terrain.height(aim.x, aim.y), aim.y) - muzzle
+	var dist: float = Vector2(to_t.x, to_t.z).length()
+	var t_fly := dist / ARTY_SPEED_H
+	var horiz := Vector3(to_t.x, 0.0, to_t.z).normalized() * ARTY_SPEED_H
+	var g_eff := GRAVITY * 0.2
+	var vel := Vector3(horiz.x, (to_t.y + 0.5 * g_eff * t_fly * t_fly) / t_fly, horiz.z)
+	var rk := spawn_rocket(muzzle, vel, true, ARTY_DMG, ARTY_R)
+	rk.g_dmg = ARTY_DMG
+	rk.g_weapon = targets.Weapon.HE
+	rk.friendly = not targets.is_foe(tg.id)
+	rk.power = 2.5
+	rk.life = 60.0
+	rk.bound = 9000.0
+	fired_rocket.emit(muzzle, vel, vel.normalized(), 2.5)
 
 func _slot(tg, key: String) -> Dictionary:
 	var m: Dictionary = cd.get_or_add(tg.id, {})
@@ -205,12 +366,14 @@ func _slot(tg, key: String) -> Dictionary:
 
 # ---------------------------------------------------------------- пули и снаряды
 
-func spawn_bullet(bpos: Vector3, bvel: Vector3, local: bool = true, dmg: float = 0.0) -> Bullet:
+func spawn_bullet(bpos: Vector3, bvel: Vector3, local: bool = true, dmg: float = 0.0,
+		g_id: int = -1) -> Bullet:
 	var b := Bullet.new()
 	b.pos = bpos
 	b.vel = bvel
 	b.local = local
 	b.dmg = dmg
+	b.g_id = g_id
 	b.node = MeshInstance3D.new()
 	b.node.mesh = tracer_mesh
 	add_child(b.node)
@@ -218,13 +381,15 @@ func spawn_bullet(bpos: Vector3, bvel: Vector3, local: bool = true, dmg: float =
 	bullets.append(b)
 	return b
 
-func spawn_rocket(rpos: Vector3, rvel: Vector3, local: bool = true, dmg: float = 0.0, r: float = RPG_R) -> Rocket:
+func spawn_rocket(rpos: Vector3, rvel: Vector3, local: bool = true, dmg: float = 0.0,
+		r: float = RPG_R, g_id: int = -1) -> Rocket:
 	var rk := Rocket.new()
 	rk.pos = rpos
 	rk.vel = rvel
 	rk.local = local
 	rk.dmg = dmg
 	rk.r = r
+	rk.g_id = g_id
 	rk.node = Node3D.new()
 	var body := MeshInstance3D.new()
 	body.mesh = rocket_mesh
@@ -260,13 +425,25 @@ func _update_bullets(dt: float) -> void:
 		var prev := b.pos
 		b.pos += b.vel * dt
 		var dead := b.age > BULLET_LIFE
-		if not dead and b.local and heli != null and not heli.is_crashed:
+		if not dead and b.local and not b.friendly and heli != null and not heli.is_crashed:
 			var q := _closest(prev, b.pos, heli.pos)
 			if q.distance_to(heli.pos) <= HELI_RADIUS:
 				var lp: Vector3 = heli.rot.inverse() * (q - heli.pos)
 				heli.dmg.hit_near(lp, 2.5, b.dmg)
 				_spark(q)
 				dead = true
+		if not dead and b.local and b.g_id >= 0 and b.g_id < targets.targets.size():
+			var victim = targets.targets[b.g_id]
+			if victim.alive and targets.is_exposed(victim):
+				var c: Vector3 = victim.pos + Vector3(0, victim.radius * 0.55, 0)
+				var q2 := _closest(prev, b.pos, c)
+				if q2.distance_to(c) <= victim.radius:
+					targets.hit(victim.id, b.dmg, -1, targets.Weapon.MG)
+					_spark(q2)
+					dead = true
+		if not dead and b.pos.y <= Terrain.height(b.pos.x, b.pos.z):
+			_spark(b.pos)
+			dead = true
 		if dead:
 			if b.node:
 				b.node.queue_free()
@@ -282,25 +459,36 @@ func _update_rockets(dt: float) -> void:
 		var prev := rk.pos
 		rk.pos += rk.vel * dt
 		var hit_p := Vector3.ZERO
-		var hit_heli := false
-		if rk.local and heli != null and not heli.is_crashed:
+		var done := false
+		if rk.local and not rk.friendly and heli != null and not heli.is_crashed:
 			var q := _closest(prev, rk.pos, heli.pos)
 			if q.distance_to(heli.pos) <= rk.r:
 				var lp: Vector3 = heli.rot.inverse() * (q - heli.pos)
 				heli.dmg.hit_near(lp, rk.r * 1.4, rk.dmg)
 				hit_p = q
-				hit_heli = true
-		var hit_ground := false
-		if not hit_heli and rk.pos.y <= Terrain.height(rk.pos.x, rk.pos.z):
+				done = true
+		if not done and rk.local and rk.g_id >= 0 and rk.g_id < targets.targets.size():
+			var victim = targets.targets[rk.g_id]
+			if victim.alive and targets.is_exposed(victim):
+				var c: Vector3 = victim.pos + Vector3(0, victim.radius * 0.55, 0)
+				var q2 := _closest(prev, rk.pos, c)
+				if q2.distance_to(c) <= victim.radius:
+					targets.hit(victim.id, rk.dmg, -1, rk.g_weapon)
+					hit_p = q2
+					done = true
+		if not done and rk.pos.y <= Terrain.height(rk.pos.x, rk.pos.z):
 			hit_p = Vector3(rk.pos.x, Terrain.height(rk.pos.x, rk.pos.z), rk.pos.z)
-			hit_ground = true
-		if hit_heli or hit_ground:
+			done = true
+		if done:
+			if rk.g_dmg > 0.0:
+				targets.splash(hit_p, rk.r, rk.g_dmg, -1, rk.g_weapon)
 			if weapons != null:
-				weapons._explode(hit_p, 0.9 if rk.dmg <= RPG_DMG else 1.2, false)
+				var pw := rk.power if rk.power > 0.0 else (0.9 if rk.dmg <= RPG_DMG else 1.2)
+				weapons._explode(hit_p, pw, false)
 			rk.node.queue_free()
 			rockets.remove_at(i)
 			continue
-		if rk.age > ROCKET_LIFE or absf(rk.pos.x) > 4500.0 or absf(rk.pos.z) > 4500.0:
+		if rk.age > rk.life or absf(rk.pos.x) > rk.bound or absf(rk.pos.z) > rk.bound:
 			rk.node.queue_free()
 			rockets.remove_at(i)
 			continue

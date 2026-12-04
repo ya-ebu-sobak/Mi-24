@@ -23,7 +23,9 @@ extends Node
 #     "r" ракета С-8 (pos, vel, dir, inherit), "m" ПТУР (то же; гайдится у клиента локально —
 #     клиент авторитет aim), "c" пуля (pos, vel, shell). У клиента спавнится визуал
 #     "g" пуля противника (pos, vel), "o" снаряд/граната противника (pos, vel, dir).
-#     (local=false, урон не наносит; урон авторитетен на хосте).
+#     (local=false, урон не наносит; урон авторитетен на хосте). "g" — пули наземного боя
+#     (обе стороны), "o" — снаряды наземного боя; в shell передаётся мощность взрыва ×10
+#     (значение ≥ 20 — тяжёлый артиллерийский снаряд, у клиента длиннее время жизни/дальность).
 #
 # Детерминизм: WORLD_SEED общий — мир и спавн целей одинаковы; движение целей —
 # функция targets.clock, он правится снапшотом только при заметном расхождении.
@@ -212,7 +214,7 @@ func _wire() -> void:
 	sim.weapons.atgm_launched.connect(func(p: Vector3, v: Vector3, d: Vector3, inh: Vector3): _send_event("m", p, v, d, inh))
 	sim.weapons.cannon_fired.connect(func(p: Vector3, v: Vector3, sh: int): _send_event("c", p, v, Vector3.ZERO, Vector3.ZERO, sh))
 	sim.opfor.fired_bullet.connect(func(p: Vector3, v: Vector3): _send_event("g", p, v))
-	sim.opfor.fired_rocket.connect(func(p: Vector3, v: Vector3, d: Vector3): _send_event("o", p, v, d))
+	sim.opfor.fired_rocket.connect(func(p: Vector3, v: Vector3, d: Vector3, pw: float): _send_event("o", p, v, d, Vector3.ZERO, int(pw * 10.0)))
 
 # Действия хоста-пилота + действия стрелка по сети в один словарь для sim.step
 func _merge(a: Dictionary) -> Dictionary:
@@ -276,7 +278,11 @@ func _rpc_event(kind: String, pos: Vector3, vel: Vector3, dir: Vector3 = Vector3
 		"g":
 			sim.opfor.spawn_bullet(pos, vel, false)
 		"o":
-			sim.opfor.spawn_rocket(pos, vel, false)
+			var rk = sim.opfor.spawn_rocket(pos, vel, false)
+			rk.power = float(shell) / 10.0
+			if rk.power >= 2.0:
+				rk.life = 60.0
+				rk.bound = 9000.0
 
 func _send_actions(a: Dictionary) -> void:
 	if multiplayer.has_multiplayer_peer() and not multiplayer.get_peers().is_empty():

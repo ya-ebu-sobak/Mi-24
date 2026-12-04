@@ -1,11 +1,21 @@
 extends Node3D
-# Наземные цели. Детерминированный спавн по seed, движение — функция общего времени `clock`,
-# поэтому у всех клиентов техника едет одинаково, пока синхронизируются только clock и hp
-# (у пехоты ещё момент спешивания — в снапшоте aux).
+# Наземные юниты двух сторон (Side.OPFOR — противник, Side.ALLY — зеркальные союзники
+# с теми же статами), собранные в полки (Regiment). Детерминированный спавн по seed,
+# движение — функция общего времени `clock`, поэтому у всех клиентов техника едет
+# одинаково; синхронизируются только clock и состояние (пары [hp, aux] в снапшоте).
+#
+# Полк: якорь едет по окружности вокруг центра (закрытая форма от clock), состав —
+# REG_COMPOSITION. Дистанция до ближайшего вражеского полка задаёт стойку st
+# (0 — марш, 1 — бой): на марше колонна (off_march), в бою рассыпной строй
+# (off_combat) — танки в центре, пехота снаружи, тыл колоны/артиллерия позади.
+# Пехота ездит в грузовиках: спешивается при st >= 0.5 (обратно садится при отходе),
+# навсегда — при гибели/подбитии грузовика или близком низком вертолёте (aux — в снапшоте).
+# Артиллерия (kind "arty") возится грузовиком, на позиции разворачивается и стреляет
+# (логика стрельбы — opfor.gd). Юниты расталкиваются (_separate) и не заезжают друг в друга.
 #
 # Простая модель бронирования (3 уровня): множитель урона оружия по цели — DMG_FACTOR.
 # Танк (HEAVY) не берётся пулемётами и фугасами — только бронебойным, ПТУР (или РПГ пехоты);
-# лёгкая техника (LIGHT: БРДМ, ЗСУ, грузовик) берётся всем, но хуже осколочным;
+# лёгкая техника (LIGHT: БРДМ, ЗСУ, грузовик, артиллерия) берётся всем, но хуже осколочным;
 # пехота (SOFT) уязвима для всего.
 #
 # Для коопа:
@@ -19,6 +29,7 @@ const T55_MODEL := "res://assets/opfor/t-55.glb"
 
 enum Armor { SOFT, LIGHT, HEAVY }
 enum Weapon { MG, HE, AP, RPG, ATGM, AC }
+enum Side { OPFOR, ALLY }
 
 # Множители урона: [пехота, лёгкая броня, тяжёлая броня]
 const DMG_FACTOR := {
@@ -40,36 +51,86 @@ const KINDS := {
 	"aa": {"hp": 70.0, "radius": 2.6, "speed": 8.0, "armor": Armor.LIGHT, "title": "ЗСУ"},
 	"truck": {"hp": 60.0, "radius": 2.6, "speed": 9.0, "armor": Armor.LIGHT, "title": "ГРУЗОВИК"},
 	"squad": {"hp": 40.0, "radius": 2.2, "speed": 5.5, "armor": Armor.SOFT, "title": "ПЕХОТА"},
+	"arty": {"hp": 50.0, "radius": 2.8, "speed": 5.5, "armor": Armor.LIGHT, "title": "АРТИЛЛЕРИЯ"},
 }
-const PLAN := [["tank", 6], ["brdm", 5], ["aa", 4], ["truck", 8], ["squad", 5]]
-const RUN_DIST := 22.0            # сколько метров отходит отряд после спешивания
-const BAIL_DIST := 280.0          # ближе этого — пехота спешивается
+
+# Составы полков: линейный, артиллерийский и ПВО (одинаковы для обеих сторон).
+const REG_COMPOSITION := {
+	"line": [["tank", 3], ["brdm", 4], ["truck", 7], ["squad", 7]],
+	"arty": [["truck", 3], ["arty", 3]],
+	"aa": [["aa", 4], ["truck", 2]],
+}
+# Расстановка полков на карте: у каждой стороны два линейных, артполк и ПВО-полк (зеркально).
+const REG_LAYOUT := [
+	[Side.OPFOR, "line", Vector2(1350, 650)],
+	[Side.OPFOR, "line", Vector2(1350, -650)],
+	[Side.OPFOR, "arty", Vector2(2500, 0)],
+	[Side.OPFOR, "aa", Vector2(1750, -1250)],
+	[Side.ALLY, "line", Vector2(-1350, -650)],
+	[Side.ALLY, "line", Vector2(-1350, 650)],
+	[Side.ALLY, "arty", Vector2(-2500, 0)],
+	[Side.ALLY, "aa", Vector2(-1750, 1250)],
+]
+const REG_RADIUS := {"line": 420.0, "arty": 260.0, "aa": 450.0}
+const ENGAGE := {"line": 2400.0, "arty": 5200.0, "aa": 3000.0}
+const REG_SPEED := 8.5            # скорость якоря полка, м/с
+const COL_SPACING := 30.0         # шаг колонны на марше, м
+const COL_WIDTH := 12.0           # ширина колонны (две машины в ряд), м
+const BLEND := 800.0              # плавность перехода марш<->бой по дистанции, м
+const BAIL_DIST := 280.0          # ближе этого — пехота спешивается навсегда
 const BAIL_AGL := 140.0           # и если вертолёт ниже этого
+const SEP_PERIOD := 0.15          # период пересчёта расталкивания, с
+const SEP_MAX := 8.0              # максимальный сдвиг от расталкивания, м
+
+class Regiment:
+	var side := Side.OPFOR
+	var type := "line"
+	var center := Vector2.ZERO
+	var r_path := 0.0
+	var phase := 0.0
+	var omega := 0.0
+	var engage := 2400.0
+	var units: Array = []
+	# кэш на тик (общий для всего полка — считается один раз):
+	var apos := Vector2.ZERO     # якорь (XZ)
+	var vel := Vector2.ZERO      # скорость якоря (XZ)
+	var fdir := Vector2(1, 0)    # на врага (бой: куда смотрят и строятся)
+	var rdir := Vector2(0, 1)    # вправо от fdir
+	var mdir := Vector2(1, 0)    # направление марша (тангенс окружности)
+	var mrdir := Vector2(0, 1)
+	var st := 0.0                # 0 — марш, 1 — бой
+	var enemy = null             # ближайший вражеский полк (Regiment) или null
 
 class Target:
 	var id := 0
 	var kind := "tank"
 	var title := ""
 	var armor := 0
+	var side := Side.OPFOR
 	var hp := 100.0
 	var max_hp := 100.0
 	var radius := 3.0
-	var center := Vector2.ZERO   # центр маршрута (окружность)
-	var r_path := 0.0            # радиус маршрута; 0 — стоит на месте
-	var phase := 0.0
-	var omega := 0.0             # рад/с по окружности
+	var reg: Regiment
 	var pos := Vector3.ZERO
 	var dir := Vector3(0, 0, -1)
 	var alive := true
 	var node: Node3D
-	var truck_id := -1           # пехота: грузовик, в кузове которого едет
-	var aux := -1.0              # пехота: clock спешивания; -1 — сидит в кузове
+	var truck_id := -1           # пехота/артиллерия: грузовик-тягач
+	var aux := -1.0              # пехота: clock окончательного спешивания; -1 — сидит в кузове
+	var dismount_t := -1.0       # пехота: clock текущего спешивания (тактического или окончательного)
 	var dpos := Vector3.ZERO     # пехота: точка спешивания
-	var cover := Vector3.ZERO    # пехота: точка, к которой отходит после спешивания
+	var deployed := false        # артиллерия: стоит на позиции
+	var deployed_pos := Vector3.ZERO
+	var deployed_dir := Vector3(0, 0, -1)
+	var off_march := Vector2.ZERO    # слот в колонне (локальные координаты полка)
+	var off_combat := Vector2.ZERO   # слот в рассыпном строю
+	var sep := Vector2.ZERO      # сглаженный сдвиг от расталкивания
+	var sep2 := Vector2.ZERO     # целевой сдвиг (пересчитывается периодически)
 
 var authority := true
 var clock := 0.0
 var targets: Array = []
+var regiments: Array = []
 var seed_used := 0
 var heli                       # heli.gd, выставляет sim: пехота спешивается, когда вертолёт близко
 var wreck_mat: StandardMaterial3D
@@ -77,6 +138,7 @@ var smoke_mesh: SphereMesh
 var soldier_mesh: BoxMesh
 var t55_scene: PackedScene
 var t55_checked := false
+var _sep_t := 0.0
 
 func _ready() -> void:
 	wreck_mat = StandardMaterial3D.new()
@@ -104,47 +166,108 @@ func spawn(world_seed: int) -> void:
 	seed_used = world_seed
 	var rng := RandomNumberGenerator.new()
 	rng.seed = world_seed + 777
-	for entry in PLAN:
-		var kind: String = entry[0]
+	for entry in REG_LAYOUT:
+		_spawn_regiment(entry[0], entry[1], entry[2], rng)
+	_link_tractor()
+	_update_regiments()
+	for tg in targets:
+		if tg.alive:
+			_place(tg)
+
+func _spawn_regiment(side: int, type: String, center: Vector2, rng: RandomNumberGenerator) -> void:
+	var reg := Regiment.new()
+	reg.side = side
+	reg.type = type
+	reg.center = center
+	reg.r_path = REG_RADIUS[type]
+	reg.engage = ENGAGE[type]
+	reg.phase = rng.randf() * TAU
+	reg.omega = REG_SPEED / reg.r_path * (1.0 if rng.randf() < 0.5 else -1.0)
+	reg.fdir = Vector2.from_angle(reg.phase)
+	reg.mdir = reg.fdir
+	regiments.append(reg)
+	for comp in REG_COMPOSITION[type]:
+		var kind: String = comp[0]
 		var cfg: Dictionary = KINDS[kind]
-		for k in int(entry[1]):
+		for k in int(comp[1]):
 			var tg := Target.new()
 			tg.id = targets.size()
 			tg.kind = kind
 			tg.title = cfg["title"]
 			tg.armor = cfg["armor"]
+			tg.side = side
 			tg.max_hp = cfg["hp"]
 			tg.hp = tg.max_hp
 			tg.radius = cfg["radius"]
-			tg.center = Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(350.0, 2200.0)
-			tg.phase = rng.randf() * TAU
-			if rng.randf() < 0.6:
-				tg.r_path = rng.randf_range(25.0, 110.0)
-				tg.omega = float(cfg["speed"]) / tg.r_path * (1.0 if rng.randf() < 0.5 else -1.0)
+			tg.reg = reg
 			tg.node = _make_node(kind, rng)
 			add_child(tg.node)
 			targets.append(tg)
-			_place(tg)
-	_link_squads()
+			reg.units.append(tg)
+	_assign_slots(reg)
 
-# Отряды садятся в первые грузовики (детерминированно — порядок спавна фиксирован).
-func _link_squads() -> void:
-	var trucks: Array = []
-	var squads: Array = []
-	for tg in targets:
-		if tg.kind == "truck":
-			trucks.append(tg.id)
-		elif tg.kind == "squad":
-			squads.append(tg.id)
-	for i in squads.size():
-		if i < trucks.size():
-			targets[squads[i]].truck_id = trucks[i]
+# Слоты построения: на марше — двухфайловая колонна за якорем (танки впереди, техника
+# по приоритету), в бою — концентрические кольца вокруг якоря (танки в центре,
+# пехота снаружи, тыл/артиллерия в задней дуге), разброс по золотому углу от id.
+func _assign_slots(reg: Regiment) -> void:
+	var cnt := {}
+	for i in reg.units.size():
+		var tg = reg.units[i]
+		var row := int(i * 0.5)
+		var file := i - row * 2
+		tg.off_march = Vector2((float(file) - 0.5) * COL_WIDTH, -float(row + 1) * COL_SPACING)
+		var k: int = cnt.get_or_add(tg.kind, 0)
+		tg.off_combat = _combat_off(tg.kind, tg.id)
+		cnt[tg.kind] = k + 1
+
+func _combat_off(kind: String, id: int) -> Vector2:
+	var g := float(id) * 2.399963
+	var r := 0.0
+	var a := g
+	match kind:
+		"tank":
+			r = 15.0
+		"aa":
+			r = 60.0
+		"brdm":
+			r = 95.0
+		"squad":
+			r = 130.0
+		"truck":
+			r = 210.0
+			a = PI + sin(g) * 0.8
+		"arty":
+			r = 330.0
+			a = PI + sin(g) * 0.8
+	return Vector2(sin(a), cos(a)) * r
+
+# Отряды садятся в грузовики своего полка, орудия — в тягачи (детерминированно, 1:1).
+func _link_tractor() -> void:
+	for reg in regiments:
+		var trucks: Array = []
+		var squads: Array = []
+		var guns: Array = []
+		for tg in reg.units:
+			if tg.kind == "truck":
+				trucks.append(tg)
+			elif tg.kind == "squad":
+				squads.append(tg)
+			elif tg.kind == "arty":
+				guns.append(tg)
+		for i in squads.size():
+			if i < trucks.size():
+				squads[i].truck_id = trucks[i].id
+		for i in guns.size():
+			if i < trucks.size():
+				guns[i].truck_id = trucks[i].id
 
 func respawn() -> void:
 	for tg in targets:
 		tg.node.queue_free()
 	targets.clear()
+	regiments.clear()
 	clock = 0.0
+	_sep_t = 0.0
 	spawn(seed_used)
 
 func _box(parent: Node3D, size: Vector3, p: Vector3, col: Color) -> void:
@@ -210,6 +333,17 @@ func _make_node(kind: String, rng: RandomNumberGenerator) -> Node3D:
 				s.mesh = soldier_mesh
 				s.position = off + Vector3(0, 0.75, 0)
 				n.add_child(s)
+		"arty":
+			# буксируемое орудие: лафет, щит, ствол, сошники, колёса
+			var g5 := Color(0.34 * k, 0.36 * k, 0.25 * k)
+			var d5 := Color(0.15 * k, 0.15 * k, 0.12 * k)
+			_box(n, Vector3(0.5, 0.5, 3.4), Vector3(-1.1, 0.4, 0.8), d5)   # лафет (створы)
+			_box(n, Vector3(0.5, 0.5, 3.4), Vector3(1.1, 0.4, 0.8), d5)
+			_box(n, Vector3(2.2, 1.4, 0.25), Vector3(0, 1.35, 1.4), g5)    # щит
+			_box(n, Vector3(0.22, 0.22, 5.2), Vector3(0, 1.5, -1.6), d5)   # ствол
+			_box(n, Vector3(0.8, 0.5, 1.2), Vector3(0, 0.9, 1.9), d5)      # сошники
+			_box(n, Vector3(0.3, 1.1, 1.1), Vector3(-1.4, 0.55, -0.6), d5) # колёса
+			_box(n, Vector3(0.3, 1.1, 1.1), Vector3(1.4, 0.55, -0.6), d5)
 		_:
 			var g4 := Color(0.35 * k, 0.37 * k, 0.26 * k)
 			var d4 := Color(0.15 * k, 0.15 * k, 0.12 * k)
@@ -224,66 +358,149 @@ func _make_node(kind: String, rng: RandomNumberGenerator) -> Node3D:
 
 func _physics_process(dt: float) -> void:
 	clock += dt
+	_update_regiments()
 	for tg in targets:
 		if tg.alive:
 			_place(tg)
+	for tg in targets:
+		tg.sep = tg.sep.lerp(tg.sep2, minf(1.0, dt * 8.0))
+	_sep_t += dt
+	if _sep_t >= SEP_PERIOD:
+		_sep_t = 0.0
+		_separate()
 
 func set_clock(v: float) -> void:
 	clock = v
 
-# Позиция на маршруте в произвольный момент t (закрытая форма — нужна пехоте при спешивании).
-func _path_pos(tg: Target, t: float) -> Vector3:
-	var a := tg.phase + tg.omega * t
-	var xz := tg.center + Vector2(cos(a), sin(a)) * tg.r_path
-	return Vector3(xz.x, Terrain.height(xz.x, xz.y), xz.y)
+# Общий шаг полков: якоря по окружности, стойка (марш/бой) по дистанции до ближайшего
+# вражеского полка, направления — на врага и по касательной (марш). Один раз на полк.
+func _update_regiments() -> void:
+	for reg in regiments:
+		var a: float = reg.phase + reg.omega * clock
+		reg.apos = reg.center + Vector2(cos(a), sin(a)) * reg.r_path
+		reg.vel = Vector2(-sin(a), cos(a)) * reg.omega * reg.r_path
+		if reg.vel.length_squared() > 0.0001:
+			reg.mdir = reg.vel.normalized()
+		reg.mrdir = Vector2(-reg.mdir.y, reg.mdir.x)
+	for reg in regiments:
+		reg.enemy = null
+		var best := INF
+		for other in regiments:
+			if other == reg or other.side == reg.side or not _reg_alive(other):
+				continue
+			var d: float = reg.apos.distance_to(other.apos)
+			if d < best:
+				best = d
+				reg.enemy = other
+		if reg.enemy != null:
+			reg.st = clampf((reg.engage + BLEND - best) / BLEND, 0.0, 1.0)
+			if best > 1.0:
+				reg.fdir = (reg.enemy.apos - reg.apos) / best
+		else:
+			reg.st = 0.0
+		reg.rdir = Vector2(-reg.fdir.y, reg.fdir.x)
+
+func _reg_alive(reg: Regiment) -> bool:
+	for tg in reg.units:
+		if tg.alive:
+			return true
+	return false
+
+func _slot_xz(reg: Regiment, off: Vector2, march: bool) -> Vector2:
+	if march:
+		return reg.apos + reg.mdir * off.y + reg.mrdir * off.x
+	return reg.apos + reg.fdir * off.y + reg.rdir * off.x
+
+func _set_ground(tg: Target, xz: Vector2, face: Vector2) -> void:
+	xz += tg.sep
+	tg.pos = Vector3(xz.x, Terrain.height(xz.x, xz.y), xz.y)
+	var d := Vector3(face.x, 0.0, face.y)
+	if d.length_squared() > 0.0001:
+		tg.dir = d
+	tg.node.global_transform = Transform3D(Basis.looking_at(tg.dir, Vector3.UP), tg.pos)
 
 func _place(tg: Target) -> void:
-	if tg.kind == "squad":
-		_place_squad(tg)
-		return
-	tg.pos = _path_pos(tg, clock)
-	if tg.omega != 0.0:
-		var a := tg.phase + tg.omega * clock
-		var s := signf(tg.omega)
-		tg.dir = Vector3(-sin(a) * s, 0.0, cos(a) * s)
-	else:
-		tg.dir = Vector3(cos(tg.phase), 0.0, sin(tg.phase))
-	tg.node.global_transform = Transform3D(Basis.looking_at(tg.dir, Vector3.UP), tg.pos)
+	match tg.kind:
+		"squad":
+			_place_squad(tg)
+		"arty":
+			_place_arty(tg)
+		_:
+			_place_vehicle(tg)
 
-# Пехота: едет в кузове грузовика; спешивается, когда машина погибла/подбита или вертолёт
-# подошёл близко и низко; после спешивания отходит в заранее выбранную точку (детерминизм
-# для коопа — направление фиксировано по id отряда, а не по позиции вертолёта).
+func _place_vehicle(tg: Target) -> void:
+	var reg: Regiment = tg.reg
+	var march := reg.st < 0.5
+	_set_ground(tg, _slot_xz(reg, tg.off_march if march else tg.off_combat, march),
+			reg.mdir if march else reg.fdir)
+
+# Пехота: едет в кузове грузовика; спешивается при стойке "бой" (и садится обратно при
+# отходе) или навсегда — когда машина погибла/подбита или вертолёт близко и низко
+# (aux синхронизируется снапшотом, только вперёд). На ногах бежит к слоту строя.
 func _place_squad(tg: Target) -> void:
-	if tg.aux < 0.0 and tg.truck_id >= 0 and tg.truck_id < targets.size():
-		var tr: Target = targets[tg.truck_id]
-		if not tr.alive or tg.hp < tg.max_hp or _heli_close(tg):
-			tg.aux = clock
-			tg.dpos = _path_pos(tr, clock) if tr.alive else tr.pos
-			var side := Vector2.from_angle(tg.phase)
-			tg.cover = tg.dpos + Vector3(side.x, 0, side.y) * RUN_DIST
-	if tg.aux < 0.0:
-		# в кузове: солдаты спрятаны, отряд считаем у борта грузовика
+	var reg: Regiment = tg.reg
+	var tr = _tractor(tg)
+	if tg.aux < 0.0 and (tr == null or not tr.alive or tg.hp < tg.max_hp or _heli_close(tg)):
+		tg.aux = clock
+	if tg.aux < 0.0 and reg.st < 0.5:
+		# в кузове: солдаты спрятаны
+		tg.dismount_t = -1.0
 		tg.node.visible = false
-		if tg.truck_id >= 0 and tg.truck_id < targets.size():
-			tg.pos = targets[tg.truck_id].pos
+		if tr != null:
+			tg.pos = tr.pos
+		return
+	if tg.dismount_t < 0.0:
+		tg.dismount_t = clock
+		tg.dpos = tr.pos if tr != null and tr.alive else tg.pos
+	tg.node.visible = true
+	var goal := _squad_goal(tg, reg)
+	var seg := goal - Vector2(tg.dpos.x, tg.dpos.z)
+	var seg_len := seg.length()
+	var walked := float(KINDS["squad"]["speed"]) * (clock - tg.dismount_t)
+	var p: Vector2
+	if seg_len < 0.5 or walked >= seg_len:
+		p = goal
+	else:
+		p = Vector2(tg.dpos.x, tg.dpos.z) + seg * (walked / seg_len)
+	var face := reg.fdir
+	if heli != null:
+		var f := Vector2(heli.pos.x - tg.pos.x, heli.pos.z - tg.pos.z)
+		if f.length_squared() > 1.0:
+			face = f.normalized()
+	_set_ground(tg, p, face)
+
+func _squad_goal(tg: Target, reg: Regiment) -> Vector2:
+	var march := reg.st < 0.5
+	return _slot_xz(reg, tg.off_march if march else tg.off_combat, march)
+
+# Артиллерия: на марше едет на буксире за грузовиком; при стойке "бой" (или без тягача)
+# разворачивается на слоте тыла и стоит; при отходе снова встаёт на буксир.
+func _place_arty(tg: Target) -> void:
+	var reg: Regiment = tg.reg
+	var tr = _tractor(tg)
+	var tr_ok: bool = tr != null and tr.alive
+	if tg.deployed and reg.st < 0.25 and tr_ok:
+		tg.deployed = false
+	if not tg.deployed and (not tr_ok or reg.st >= 0.5):
+		tg.deployed = true
+		var slot := _slot_xz(reg, tg.off_combat, false)
+		tg.deployed_pos = Vector3(slot.x, 0.0, slot.y)
+		tg.deployed_dir = Vector3(reg.fdir.x, 0.0, reg.fdir.y)
+	if tg.deployed:
+		tg.node.visible = true
+		_set_ground(tg, Vector2(tg.deployed_pos.x, tg.deployed_pos.z),
+				Vector2(tg.deployed_dir.x, tg.deployed_dir.z))
 		return
 	tg.node.visible = true
-	var t_run := clock - tg.aux
-	var walked := float(KINDS["squad"]["speed"]) * t_run
-	var seg := tg.cover - tg.dpos
-	var seg_len := seg.length()
-	if seg_len < 0.1 or walked >= seg_len:
-		tg.pos = tg.cover
+	if tr != null:
+		var back := Vector2(tr.dir.x, tr.dir.z)
+		if back.length_squared() > 0.0001:
+			back = back.normalized()
+		else:
+			back = reg.mdir
+		_set_ground(tg, Vector2(tr.pos.x, tr.pos.z) - back * 7.0, reg.mdir)
 	else:
-		tg.pos = tg.dpos + seg * (walked / seg_len)
-	tg.pos.y = Terrain.height(tg.pos.x, tg.pos.z)
-	tg.dir = Vector3(0, 0, -1)
-	if heli != null:
-		var face: Vector3 = heli.pos - tg.pos
-		face.y = 0.0
-		if face.length_squared() > 0.001:
-			tg.dir = face.normalized()
-	tg.node.global_transform = Transform3D(Basis.looking_at(tg.dir, Vector3.UP), tg.pos)
+		_set_ground(tg, Vector2(tg.pos.x, tg.pos.z), reg.mdir)
 
 # Пехота спешивается, когда вертолёт близко по горизонтали и низко.
 func _heli_close(tg: Target) -> bool:
@@ -291,6 +508,96 @@ func _heli_close(tg: Target) -> bool:
 		return false
 	var d := Vector2(heli.pos.x - tg.pos.x, heli.pos.z - tg.pos.z).length()
 	return d < BAIL_DIST and heli.agl() < BAIL_AGL
+
+func _tractor(tg: Target):
+	if tg.truck_id >= 0 and tg.truck_id < targets.size():
+		return targets[tg.truck_id]
+	return null
+
+# ---------------------------------------------------------------- разведение
+
+# Расталкивание: пары "движущихся" (техника на ходу, спешенная пехота) расходятся,
+# препятствия (сгоревшая техника, развёрнутые орудия) только отодвигают движущихся.
+# Считается от слотов без текущего сдвига — устойчиво и детерминированно у всех клиентов.
+func _separate() -> void:
+	var movers: Array = []
+	var obstacles: Array = []
+	for tg in targets:
+		tg.sep2 = Vector2.ZERO
+		if not tg.alive:
+			if tg.kind != "squad":
+				obstacles.append(tg)
+			continue
+		if _is_mover(tg):
+			movers.append(tg)
+		elif tg.kind == "arty" and tg.deployed:
+			obstacles.append(tg)
+	for i in movers.size():
+		var a: Target = movers[i]
+		var pa := Vector2(a.pos.x, a.pos.z) - a.sep
+		for j in range(i + 1, movers.size()):
+			var b: Target = movers[j]
+			var pb := Vector2(b.pos.x, b.pos.z) - b.sep
+			var d := pa - pb
+			var dist := d.length()
+			var min_d := a.radius + b.radius + 2.0
+			if dist >= min_d or dist < 0.01:
+				continue
+			var push := d / dist * ((min_d - dist) * 0.5)
+			a.sep2 += push
+			b.sep2 -= push
+		for ob in obstacles:
+			var ob_t: Target = ob
+			var op := Vector2(ob_t.pos.x, ob_t.pos.z)
+			var d2 := pa - op
+			var dist2 := d2.length()
+			var min_d2 := a.radius + ob_t.radius + 1.0
+			if dist2 >= min_d2 or dist2 < 0.01:
+				continue
+			a.sep2 += d2 / dist2 * (min_d2 - dist2)
+	for m in movers:
+		m.sep2 = m.sep2.limit_length(SEP_MAX)
+
+func _is_mover(tg: Target) -> bool:
+	if not tg.alive:
+		return false
+	if tg.kind == "squad":
+		return tg.aux >= 0.0 or tg.dismount_t >= 0.0
+	if tg.kind == "arty":
+		return not tg.deployed
+	return true
+
+# ---------------------------------------------------------------- запросы
+
+func is_foe(id: int) -> bool:
+	return id >= 0 and id < targets.size() and targets[id].side == Side.OPFOR
+
+# Доступна ли цель для огня: техника — всегда, пехота — спешенная, артиллерия — развёрнутая.
+func is_exposed(tg: Target) -> bool:
+	if not tg.alive:
+		return false
+	match tg.kind:
+		"squad":
+			return tg.aux >= 0.0 or tg.dismount_t >= 0.0
+		"arty":
+			return tg.deployed
+	return true
+
+func is_deployed(tg: Target) -> bool:
+	return tg.kind == "arty" and tg.deployed
+
+func nearest_enemy_regiment(tg: Target):
+	var reg: Regiment = tg.reg
+	var best = null
+	var best_d := INF
+	for other in regiments:
+		if other.side == reg.side or not _reg_alive(other):
+			continue
+		var d := reg.apos.distance_to(other.apos)
+		if d < best_d:
+			best_d = d
+			best = other
+	return best
 
 # ---------------------------------------------------------------- попадания и урон
 
@@ -300,13 +607,14 @@ func armor_factor(tg: Target, weapon: int) -> float:
 	return f[tg.armor]
 
 # Первое пересечение отрезка a→b с целью. Возвращает {} или {"id", "pos"}.
+# Спрятанные цели (пехота в кузове, орудие на буксире) пуль не перекрывают.
 func hit_segment(a: Vector3, b: Vector3) -> Dictionary:
 	var best := {}
 	var best_t := 2.0
 	var ab := b - a
 	var l2 := ab.length_squared()
 	for tg in targets:
-		if not tg.alive:
+		if not tg.alive or not is_exposed(tg):
 			continue
 		var c: Vector3 = tg.pos + Vector3(0, tg.radius * 0.55, 0)
 		var t := 0.0 if l2 < 0.000001 else clampf((c - a).dot(ab) / l2, 0.0, 1.0)
@@ -341,10 +649,11 @@ func apply_damage(id: int, dmg: float, killer: int = 0) -> void:
 		_destroy(tg)
 		destroyed.emit(id, killer)
 
-# Осколочное поле: урон всем целям в радиусе с учётом брони (не пробившие броню — пропускаются).
+# Осколочное поле: урон всем доступным целям в радиусе с учётом брони
+# (не пробившие броню — пропускаются; спрятанные цели не задеваются).
 func splash(p: Vector3, radius: float, dmg: float, killer: int = 0, weapon: int = Weapon.HE) -> void:
 	for tg in targets:
-		if not tg.alive:
+		if not tg.alive or not is_exposed(tg):
 			continue
 		var f := armor_factor(tg, weapon)
 		if f <= 0.0:
@@ -385,7 +694,7 @@ func _destroy(tg: Target) -> void:
 		tg.node.add_child(sm)
 		sm.emitting = true
 
-# ---------------------------------------------------------------- запросы и сеть
+# ---------------------------------------------------------------- сеть
 
 func get_pos(id: int) -> Vector3:
 	return targets[id].pos
@@ -398,13 +707,20 @@ func target_vel(id: int) -> Vector3:
 	if not tg.alive:
 		return Vector3.ZERO
 	if tg.kind == "squad":
-		if tg.aux < 0.0:
+		if tg.aux < 0.0 and tg.dismount_t < 0.0:
 			return Vector3.ZERO
-		var seg: Vector3 = tg.cover - tg.dpos
-		if float(KINDS["squad"]["speed"]) * (clock - tg.aux) >= seg.length():
+		var seg := _squad_goal(tg, tg.reg) - Vector2(tg.dpos.x, tg.dpos.z)
+		var seg_len := seg.length()
+		var walked := float(KINDS["squad"]["speed"]) * (clock - tg.dismount_t)
+		if seg_len < 0.5 or walked >= seg_len:
 			return Vector3.ZERO
-		return seg.normalized() * float(KINDS["squad"]["speed"])
-	return tg.dir * absf(tg.r_path * tg.omega)
+		return Vector3(seg.x, 0.0, seg.y) / seg_len * float(KINDS["squad"]["speed"])
+	if tg.kind == "arty" and tg.deployed:
+		return Vector3.ZERO
+	var reg: Regiment = tg.reg
+	if reg == null:
+		return Vector3.ZERO
+	return Vector3(reg.vel.x, 0.0, reg.vel.y)
 
 func total() -> int:
 	return targets.size()
