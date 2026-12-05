@@ -1,2 +1,1 @@
-extends Node3D
-# temporary - full content next
+PLACEHOLDER_WILL_FAIL
