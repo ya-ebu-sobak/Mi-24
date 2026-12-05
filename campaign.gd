@@ -60,8 +60,8 @@ const NEW_REG_COMPOSITION := [["tank", 2], ["brdm", 3], ["truck", 4], ["squad", 
 # Журнал войны (шаг 6): state.log (последние LOG_MAX) + файл user://logs/<save>.log
 const LOG_MAX := 200
 # Логистика (шаг 3): завод → (конвой) → депо → (конвой) → полки; всё уничтожаемо
-const DEPOT_CENTER := Vector2(3300, -1300)    # депо в тылу (зеркалится для другой стороны)
-const FACTORY_CENTER := Vector2(7600, -2600)  # завод очень далеко в глубоком тылу
+const DEPOT_CENTER := Vector2(5800, -800)     # депо в тылу (зеркалится для другой стороны)
+const FACTORY_CENTER := Vector2(7000, -4500)  # завод очень далеко в глубоком тылу
 const DEPOT_START := 1.5        # склад депо на начало войны (в пулах б/к полка)
 const DEPOT_CAP := 3.0
 const FACTORY_START := 1.0

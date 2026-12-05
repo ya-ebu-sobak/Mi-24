@@ -32,11 +32,11 @@ enum Side { OPFOR, ALLY }
 
 # Множители урона: [пехота, лёгкая броня, тяжёлая броня]
 const DMG_FACTOR := {
-	Weapon.MG: [1.0, 0.5, 0.0],
-	Weapon.AC: [1.0, 0.5, 0.0],
-	Weapon.HE: [1.0, 0.6, 0.0],
+	Weapon.MG: [1.0, 0.75, 0.0],
+	Weapon.AC: [1.0, 0.75, 0.0],
+	Weapon.HE: [1.6, 1.5, 0.05],
 	Weapon.AP: [1.0, 1.0, 0.5],
-	Weapon.RPG: [1.0, 1.0, 1.0],
+	Weapon.RPG: [1.4, 1.2, 1.0],
 	Weapon.ATGM: [1.0, 1.0, 1.0],
 }
 
@@ -65,20 +65,20 @@ const REG_COMPOSITION := {
 }
 # Расстановка полков на карте: у каждой стороны два линейных, артполк и ПВО-полк (зеркально).
 const REG_LAYOUT := [
-	[Side.OPFOR, "line", Vector2(1350, 650)],
-	[Side.OPFOR, "line", Vector2(1350, -650)],
-	[Side.OPFOR, "arty", Vector2(2500, 0)],
-	[Side.OPFOR, "aa", Vector2(1750, -1250)],
-	[Side.ALLY, "line", Vector2(-1350, -650)],
-	[Side.ALLY, "line", Vector2(-1350, 650)],
-	[Side.ALLY, "arty", Vector2(-2500, 0)],
-	[Side.ALLY, "aa", Vector2(-1750, 1250)],
+	[Side.OPFOR, "line", Vector2(4600, 900)],
+	[Side.OPFOR, "line", Vector2(4600, -1900)],
+	[Side.OPFOR, "arty", Vector2(6800, -500)],
+	[Side.OPFOR, "aa", Vector2(5600, -2500)],
+	[Side.ALLY, "line", Vector2(-5200, -2800)],
+	[Side.ALLY, "line", Vector2(-5000, 400)],
+	[Side.ALLY, "arty", Vector2(-8200, -1700)],
+	[Side.ALLY, "aa", Vector2(-5600, -3800)],
 ]
 const REG_RADIUS := {"line": 420.0, "arty": 260.0, "aa": 450.0}
-const ENGAGE := {"line": 2400.0, "arty": 5200.0, "aa": 3000.0}
-const REG_SPEED := 8.5            # скорость якоря полка, м/с
+const ENGAGE := {"line": 3000.0, "arty": 5200.0, "aa": 3200.0}
+const REG_SPEED := 17.0           # скорость якоря полка по дороге, м/с (карта ×2 — скорость тоже)
 const SLOWDOWN := 0.7             # юниты передвигаются на 30% медленнее
-const SPOT_RANGE := 2500.0        # дальность обнаружения полков союзниками (хардкор, карта)
+const SPOT_RANGE := 3500.0        # дальность обнаружения полков союзниками (хардкор, карта)
 const ROUTE_MORALE := 0.3         # ниже — полк сломлен: отступает (кампания, шаг 4)
 const FATIGUE_SLOW := 0.4         # измотанный полк медленнее до этой доли (кампания, шаг 4)
 const COL_SPACING := 30.0         # шаг колонны на марше, м
@@ -159,6 +159,7 @@ class Target:
 	var off_combat := Vector2.ZERO   # слот в рассыпном строю
 	var sep := Vector2.ZERO      # сглаженный сдвиг от расталкивания
 	var sep2 := Vector2.ZERO     # целевой сдвиг (пересчитывается периодически)
+	var pull := Vector2.ZERO     # ближайшая точка дороги (выбираться из воды)
 	# конвой (шаг 3): маршрут from→to, выезд в t0, груз и получатель
 	var c_from := Vector2.ZERO
 	var c_to := Vector2(0, 1)
@@ -607,6 +608,10 @@ func _update_regiments(dt: float) -> void:
 				reg.route_len = float(reg.route["len"])
 			if reg.route_len > 1.0:
 				var gspd: float = REG_SPEED * SLOWDOWN * (0.35 + 0.65 * reg.fuel) * (1.0 - FATIGUE_SLOW * reg.fatigue)
+				# в бою марш замирает: якорь стоит, пока полк ведёт бой (st — чистая функция clock,
+				# move_t замирает детерминированно у хоста и клиентов)
+				if reg.st > 0.5:
+					reg.move_t = clock
 				var gadv: float = minf(maxf(0.0, clock - reg.move_t) * gspd, reg.route_len)
 				var gnew: Vector2 = Terrain.path_point(reg.route, gadv)
 				reg.marched += gnew.distance_to(reg.center)
@@ -657,7 +662,17 @@ func _slot_xz(reg: Regiment, off: Vector2, march: bool) -> Vector2:
 
 func _set_ground(tg: Target, xz: Vector2, face: Vector2) -> void:
 	xz += tg.sep
-	tg.pos = Vector3(xz.x, Terrain.ground_height(xz.x, xz.y), xz.y)
+	var ry := Terrain.road_y(xz.x, xz.y)
+	var gy := Terrain.surface(xz.x, xz.y)
+	# в воду нельзя (только дороги и мосты): подтягиваемся к ближайшей точке дороги
+	if gy < Terrain.WATER_LEVEL + 0.05 and ry < -1e8:
+		if tg.pull == Vector2.ZERO or (_lod_n + tg.id) % 30 == 0:
+			tg.pull = Terrain.nearest_road_point(xz.x, xz.y)
+		if tg.pull != Vector2.ZERO:
+			xz = xz.move_toward(tg.pull, 2.0)
+			ry = Terrain.road_y(xz.x, xz.y)
+			gy = Terrain.surface(xz.x, xz.y)
+	tg.pos = Vector3(xz.x, maxf(gy, ry), xz.y)
 	var d := Vector3(face.x, 0.0, face.y)
 	if d.length_squared() > 0.0001:
 		tg.dir = d
@@ -1088,6 +1103,22 @@ func _destroy(tg: Target) -> void:
 	sm.position = Vector3(0, 2.0, 0)
 	sm.local_coords = false
 	tg.node.add_child(sm)
+	# остов слегка дымит, пока лежит
+	var sm2 := CPUParticles3D.new()
+	sm2.amount = 6
+	sm2.lifetime = 5.0
+	sm2.direction = Vector3.UP
+	sm2.spread = 12.0
+	sm2.initial_velocity_min = 1.0
+	sm2.initial_velocity_max = 2.0
+	sm2.gravity = Vector3(0, 0.8, 0)
+	sm2.scale_amount_min = 1.5
+	sm2.scale_amount_max = 2.5
+	sm2.color = Color(0.15, 0.15, 0.15, 0.35)
+	sm2.mesh = smoke_mesh
+	sm2.position = Vector3(0, 2.0, 0)
+	sm2.local_coords = false
+	tg.node.add_child(sm2)
 	sm.emitting = true
 	get_tree().create_timer(4.0).timeout.connect(sm.queue_free)
 

@@ -36,6 +36,11 @@ var cond := [1.0, 1.0, 1.0, 1.0, 1.0]   # живучесть узлов, 0..1
 func reset() -> void:
 	cond = [1.0, 1.0, 1.0, 1.0, 1.0]
 
+# Ремонт на базе: узлы восстанавливаются медленно и одновременно.
+func repair(dt: float) -> void:
+	for i in cond.size():
+		cond[i] = minf(1.0, cond[i] + dt * 0.04)
+
 # Нанести урон узлу (dmg — «единицы урона», живучесть падает на dmg/hp).
 func hit(part: int, dmg: float) -> void:
 	if part < 0 or part >= cond.size() or dmg <= 0.0:

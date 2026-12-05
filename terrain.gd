@@ -5,10 +5,10 @@ extends RefCounted
 # Дороги — граф узлов с перекрёстками (ребро = полилиния); по графу строится
 # nav_route (Дейкстра) для марша полков и конвоев, реки пересекаются мостами.
 
-const SIZE := 12000.0          # сторона квадрата карты (центр в 0,0)
-const GRID_N := 200            # плотность рендер-сетки рельефа
-const SEA_START := 4300.0      # где начинается уход дна под воду
-const SEA_END := 5300.0        # дальше — сплошное море
+const SIZE := 24000.0          # сторона квадрата карты (центр в 0,0)
+const GRID_N := 280            # плотность рендер-сетки рельефа
+const SEA_START := 8600.0      # где начинается уход дна под воду
+const SEA_END := 10600.0       # дальше — сплошное море
 const SEA_DEPTH := -16.0
 const WATER_LEVEL := -0.4
 
@@ -22,15 +22,16 @@ static func _sstep(e0: float, e1: float, x: float) -> float:
 
 # База вертолёта: за позициями союзников, далеко от фронта. Вокруг неё и вокруг
 # центра карты рельеф плоский.
-const BASE_X := -3300.0
-const BASE_Z := 0.0
+const BASE_X := -6600.0
+const BASE_Z := -1500.0
 const BASE := Vector2(BASE_X, BASE_Z)
 
 # Озёра: круглые с извилистым берегом (гармоники по углу), в пустых квадрантах —
 # подальше от спавнов полков, дорог и реки.
 const LAKES := [
-	{"c": Vector2(1800.0, -1900.0), "r": 380.0, "p1": 0.8, "p2": 2.1, "d": -5.0},
-	{"c": Vector2(-1800.0, 1900.0), "r": 330.0, "p1": 1.9, "p2": 0.4, "d": -4.5},
+	{"c": Vector2(3600.0, -3600.0), "r": 760.0, "p1": 0.8, "p2": 2.1, "d": -5.0},
+	{"c": Vector2(-3400.0, 3900.0), "r": 640.0, "p1": 1.9, "p2": 0.4, "d": -4.5},
+	{"c": Vector2(5800.0, 3600.0), "r": 500.0, "p1": 0.3, "p2": 1.7, "d": -4.0},
 ]
 
 # Радиус берега озера на угле a: круг + мягкая извилистость
@@ -53,7 +54,7 @@ static func height(x: float, z: float) -> float:
 		+ 6.0 * sin(x * 0.031 - z * 0.027 + 0.6)
 	var h := maxf(0.0, hills) * (1.0 - flat)
 	# горы по краям карты: гаснут перед морем, чтобы не торчали «овалами» из воды
-	var mf := pow(clampf((r - 2200.0) / 1900.0, 0.0, 1.0), 2.0) * (1.0 - _sstep(3300.0, 4100.0, r_sea))
+	var mf := pow(clampf((r - 4400.0) / 3800.0, 0.0, 1.0), 2.0) * (1.0 - _sstep(8200.0, 9800.0, r_sea))
 	var ridge := 1.0 - absf(sin(x * 0.0013 + 0.4) + 0.7 * sin(z * 0.0011 - 0.9))
 	h += mf * (150.0 * maxf(ridge, 0.0) + 30.0 * sin(x * 0.006 + z * 0.005))
 	# реки: широкие извилистые каналы, тянутся от гор до самого моря
@@ -61,7 +62,7 @@ static func height(x: float, z: float) -> float:
 	var d2 := absf(z - _river2_z(x))
 	var m1 := 1.0 - clampf(d1 / RIVER_HALF, 0.0, 1.0)
 	var m2 := 1.0 - clampf(d2 / RIVER_HALF, 0.0, 1.0)
-	var rf := 1.0 - _sstep(4600.0, 5200.0, r_sea)   # русло растворяется уже в море
+	var rf := 1.0 - _sstep(9200.0, 10300.0, r_sea)   # русло растворяется уже в море
 	m1 = m1 * m1 * (3.0 - 2.0 * m1) * rf
 	m2 = m2 * m2 * (3.0 - 2.0 * m2) * rf
 	h = lerpf(h, RIVER_DEPTH, maxf(m1, m2))
@@ -81,10 +82,10 @@ static func height(x: float, z: float) -> float:
 	return h
 
 static func _river1_x(z: float) -> float:
-	return -900.0 + 700.0 * sin(z * 0.0007 + 0.8) + 180.0 * sin(z * 0.0021 + 2.6)
+	return -2200.0 + 1600.0 * sin(z * 0.00035 + 0.8) + 350.0 * sin(z * 0.001 + 2.6)
 
 static func _river2_z(x: float) -> float:
-	return 1500.0 + 650.0 * sin(x * 0.0008 + 2.0) + 160.0 * sin(x * 0.0019 + 0.5)
+	return 4200.0 + 1800.0 * sin(x * 0.0004 + 2.0) + 400.0 * sin(x * 0.001 + 0.5)
 
 # Точная высота поверхности рендер-меша (билинейная интерполяция по ячейке сетки):
 # юниты и камера стоят на видимой земле, а не на аналитическом рельефе.
@@ -139,24 +140,28 @@ static func lake_shores() -> Array:
 # Граф дорог: узлы — перекрёстки и база; рёбра — полилинии. Перекрёстки — общие
 # узлы графа, мосты ставятся там, где ребро пересекает реку.
 const ROAD_NODES := [
-	Vector2(-3300, 0),      # 0 — база
-	Vector2(-1900, 0),      # 1 — запад
-	Vector2(0, 0),          # 2 — центр
-	Vector2(1900, 0),       # 3 — восток
-	Vector2(0, -1900),      # 4 — север
-	Vector2(0, 1900),       # 5 — юг
-	Vector2(-1400, -1400),  # 6 — СЗ
-	Vector2(1400, -1400),   # 7 — СВ
-	Vector2(1400, 1400),    # 8 — ЮВ
-	Vector2(-1400, 1400),   # 9 — ЮЗ
-	Vector2(2650, 200),     # 10 — восток-2
-	Vector2(0, 2600),       # 11 — юг-2 (за рекой 2)
-	Vector2(-2650, -200),   # 12 — запад-2
+	Vector2(-6600, -1500),  # 0 — база
+	Vector2(-5000, -1000),  # 1
+	Vector2(-3400, -600),   # 2
+	Vector2(-1800, -200),   # 3
+	Vector2(200, 100),      # 4 — центр
+	Vector2(2000, -200),    # 5
+	Vector2(3800, 300),     # 6
+	Vector2(5400, 700),     # 7 — восток
+	Vector2(-6200, 1400),   # 8
+	Vector2(-4200, 1800),   # 9
+	Vector2(-1800, 2600),   # 10
+	Vector2(600, 2400),     # 11
+	Vector2(3000, 2200),    # 12
+	Vector2(4800, 3200),    # 13
+	Vector2(-1400, -3200),  # 14 — север
+	Vector2(1400, -2800),   # 15
+	Vector2(4200, -1800),   # 16
 ]
 const ROAD_EDGES := [
-	[0, 1], [1, 2], [2, 3], [2, 4], [2, 5],
-	[1, 6], [6, 4], [4, 7], [7, 3], [3, 8],
-	[8, 5], [5, 9], [9, 1], [3, 10], [5, 11], [1, 12],
+	[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7],
+	[0, 8], [8, 9], [9, 2], [9, 10], [10, 11], [11, 12], [12, 13],
+	[6, 12], [3, 14], [14, 15], [15, 5], [15, 16], [16, 6], [16, 7],
 ]
 
 const ROAD_STEP := 250.0
@@ -166,10 +171,13 @@ const PROFILE_STEP := 10.0
 const ROAD_LIFT := 0.15
 const BRIDGE_MARGIN := 80.0
 const BRIDGE_HALF := 7.0
+const ROAD_HALF := 7.0
 
 static var _roads: Array = []          # [PackedVector2Array, ...] — по ребру на полилинию
 static var _profiles: Array = []       # [{pts, y, deck}] на ребро
 static var _bridges: Array = []        # [{pts, y, lo, hi}] — пролёты для высоты юнитов
+static var _road_hash: Dictionary = {} # пространственный хэш точек профиля (ячейка 128 м)
+const _ROAD_CELL := 128.0
 
 # Полилинии дорог: лёгкая извилистость, к перекрёсткам сходит на нет
 static func roads() -> Array:
@@ -207,6 +215,7 @@ static func profiles() -> Array:
 static func _build_profiles() -> void:
 	_profiles.clear()
 	_bridges.clear()
+	_road_hash.clear()
 	var mg := int(ceil(BRIDGE_MARGIN / PROFILE_STEP))
 	for src in _roads:
 		var pts := PackedVector2Array()
@@ -280,6 +289,67 @@ static func _build_profiles() -> void:
 			_bridges.append({"pts": bp, "y": by, "lo": lo - Vector2(BRIDGE_HALF + 3.0, BRIDGE_HALF + 3.0),
 				"hi": hi + Vector2(BRIDGE_HALF + 3.0, BRIDGE_HALF + 3.0)})
 		_profiles.append({"pts": pts, "y": y, "deck": deck})
+	for pr in _profiles:
+		var pp: PackedVector2Array = pr["pts"]
+		var py: PackedFloat32Array = pr["y"]
+		for i in pp.size():
+			var cx := int(floor(pp[i].x / _ROAD_CELL))
+			var cz := int(floor(pp[i].y / _ROAD_CELL))
+			var key := cx * 100000 + cz
+			if not _road_hash.has(key):
+				_road_hash[key] = []
+			_road_hash[key].append([pp[i].x, pp[i].y, py[i]])
+
+# Высота дорожного полотна в точке (или -1e9 если дороги нет). Надмножество bridge_y:
+# включает и настил мостов, и обычные дороги. Хэш 3x3 ячейки вокруг точки.
+static func road_y(x: float, z: float) -> float:
+	if _roads.is_empty():
+		roads()
+	if _road_hash.is_empty():
+		return -1e9
+	var cx := int(floor(x / _ROAD_CELL))
+	var cz := int(floor(z / _ROAD_CELL))
+	var best := -1e9
+	for dx in range(-1, 2):
+		for dz in range(-1, 2):
+			var arr: Array = _road_hash.get((cx + dx) * 100000 + (cz + dz), [])
+			for p in arr:
+				var ddx: float = p[0] - x
+				var ddz: float = p[1] - z
+				if ddx * ddx + ddz * ddz <= ROAD_HALF * ROAD_HALF and p[2] > best:
+					best = p[2]
+	return best
+
+# Вода в точке (юнитам нельзя — только мосты и дороги)
+static func is_water(x: float, z: float) -> bool:
+	return surface(x, z) < WATER_LEVEL + 0.05 and road_y(x, z) == -1e9
+
+# Ближайшая точка дороги (расширяющимся кольцом по хэшу). Vector2.ZERO — не нашли в max_r.
+static func nearest_road_point(x: float, z: float, max_r := 900.0) -> Vector2:
+	if _roads.is_empty():
+		roads()
+	if _road_hash.is_empty():
+		return Vector2.ZERO
+	var cx := int(floor(x / _ROAD_CELL))
+	var cz := int(floor(z / _ROAD_CELL))
+	var p := Vector2(x, z)
+	var best := Vector2.ZERO
+	var best_d := max_r * max_r
+	var max_ring := int(ceil(max_r / _ROAD_CELL))
+	for ring in max_ring + 1:
+		for dx in range(-ring, ring + 1):
+			for dz in range(-ring, ring + 1):
+				if maxi(absi(dx), absi(dz)) != ring:
+					continue
+				var arr: Array = _road_hash.get((cx + dx) * 100000 + (cz + dz), [])
+				for q in arr:
+					var d: float = p.distance_squared_to(Vector2(q[0], q[1]))
+					if d < best_d:
+						best_d = d
+						best = Vector2(q[0], q[1])
+		if best != Vector2.ZERO:
+			break
+	return best
 
 # Высота настила в точке (или -1e9 вне моста)
 static func bridge_y(x: float, z: float) -> float:
@@ -301,9 +371,9 @@ static func bridge_y(x: float, z: float) -> float:
 				return lerpf(by[i], by[i + 1], t)
 	return -1e9
 
-# Ходовая высота под юнитом: земля или настил моста — что выше
+# Ходовая высота под юнитом: земля или дорожное полотно (включая мосты) — что выше
 static func ground_height(x: float, z: float) -> float:
-	return maxf(surface(x, z), bridge_y(x, z))
+	return maxf(surface(x, z), road_y(x, z))
 
 # Полилиния одного ребра (для маршрутов)
 static func _edge_pts(u: int, v: int) -> PackedVector2Array:

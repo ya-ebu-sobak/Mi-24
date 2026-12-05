@@ -32,7 +32,7 @@ const REARM_RATE := 8.0         # ракет/с при стоянке на пл�
 const PAD_RADIUS := 14.0
 
 const ROCKET_DMG := 90.0
-const ROCKET_SPLASH := 12.0
+const ROCKET_SPLASH := 18.0
 const GUN_MOUNT := Vector3(0, -0.75, -4.3)   # подвижная установка под носом, в осях корпуса
 const GUN_AMMO := 400           # боезапас фугасных
 const GUN_AP_AMMO := 400        # боезапас бронебойных
@@ -45,13 +45,13 @@ const SHELL_AP := 1             # бронебойный: только прям�
 const SHELL_ATGM := 2           # ПТУР (доступен стрелку)
 const SHELL_NAMES := ["ФУГАС", "БРОНЕБОЙНЫЙ", "ПТУР"]
 const HE_DMG := 14.0
-const HE_SPLASH := 4.0          # радиус осколочного поля, м
+const HE_SPLASH := 7.0          # радиус осколочного поля, м
 const AP_DMG := 26.0
 const ATGM_SPEED := 300.0       # целевая скорость ПТУР, м/с
 const ATGM_TURN := 6.0          # скорость наведения (подвода к лазерной точке), 1/с
 const ATGM_LIFE := 12.0
 const ATGM_DMG := 190.0
-const ATGM_SPLASH := 8.0
+const ATGM_SPLASH := 10.0
 const ATGM_AMMO := 8
 const ATGM_INTERVAL := 1.2      # пауза между пусками, с
 const ATGM_MUZZLE := 70.0       # скорость схода с пусковой, м/с относительно вертолёта
@@ -66,7 +66,7 @@ const GUN_YAW_FLAT := 1.117     # 64°
 const GUN_PITCH_UP := 0.384     # ~22° вверх при |yaw| <= 64°
 const GUN_PITCH_AT_YAW_LIM := -0.1222  # ~−7° при |yaw| = 92°
 const GUN_REARM_RATE := 40.0
-const TRACER_EVERY := 3
+const TRACER_EVERY := 1
 
 # Событийный интерфейс для коопа: локальный выстрел -> сигнал -> у остальных spawn_*(..., false).
 # ПТУР догоняет свой визуал на клиенте тем же кодом наведения (клиент — авторитет aim).
@@ -163,6 +163,9 @@ func _ready() -> void:
 	flame_mat = StandardMaterial3D.new()
 	flame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	flame_mat.albedo_color = Color(1.0, 0.75, 0.3)
+	flame_mat.emission_enabled = true
+	flame_mat.emission = Color(1.0, 0.6, 0.15)
+	flame_mat.emission_energy_multiplier = 2.5
 	flame_mesh.material = flame_mat
 
 	puff_mesh = SphereMesh.new()

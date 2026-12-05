@@ -230,12 +230,11 @@ func _physics_process(dt: float) -> void:
 		return
 	if view.cockpit:
 		view.cockpit.set_gun_pose(sim.weapons.gun_yaw, sim.weapons.gun_pitch)   # до step: пуля летит из дула текущей наводки
-	# стабилизатор (T): у стрелка — доводка турели, у пилота — удержание прицела на точке
+	# стабилизатор (T): только у стрелка и только в камере пушки; у пилота стабилизатора нет
 	var stab_active: bool = roles.stab_on and not sim.heli.is_crashed \
-		and (view.seat == Roles.Seat.PILOT or view.is_gun_sight())
+		and view.seat == Roles.Seat.GUNNER and view.is_gun_sight()
 	var stab_comp: Vector2 = view.stab_compensation(dt, stab_active)   # view нетипизирован — вывод типа недоступен, аннотация обязательна
-	if view.seat != Roles.Seat.PILOT:
-		roles.add_stab(stab_comp)
+	roles.add_stab(stab_comp)
 	var actions: Dictionary = roles.actions(dt, view.seat, net.is_solo())
 	if view.hud.menu_open and net.is_client():
 		# меню открыто: локальный игрок ничего не делает, но сеть и накат снапшотов живут

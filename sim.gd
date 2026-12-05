@@ -7,6 +7,7 @@ extends Node
 const Heli = preload("res://heli.gd")
 const Weapons = preload("res://weapons.gd")
 const Targets = preload("res://targets.gd")
+const Terrain = preload("res://terrain.gd")
 const Opfor = preload("res://opfor.gd")
 const Roles = preload("res://roles.gd")
 
@@ -65,6 +66,10 @@ func step(dt: float, a: Dictionary) -> void:
 	var seat: int = a.get("seat", 0)
 	weapons.step(dt, a["rocket"], a["cannon"], a.get("rocket_by", seat), a.get("cannon_by", seat))
 	opfor.step(dt)   # огонь врагов — только на авторитете; клиент получает визуал по событиям net.gd
+	# ремонт на базе: стоит на площадке у базы — узлы восстанавливаются
+	if heli.agl() < 3.0 and heli.vel.length() < 2.0 \
+			and Vector2(heli.pos.x, heli.pos.z).distance_to(Terrain.BASE) < 120.0:
+		heli.dmg.repair(dt)
 	if heli.is_crashed:
 		if a["reset_pad"]:
 			heli.reset()
