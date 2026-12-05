@@ -73,7 +73,7 @@ func build(world_seed: int) -> void:
 	pm.bottom_radius = 14.0
 	pm.height = 0.3
 	pad.mesh = pm
-	pad.position = Vector3(0, 0.15, 0)
+	pad.position = Vector3(Terrain.BASE_X, 0.15, Terrain.BASE_Z)
 	var padm := StandardMaterial3D.new()
 	padm.albedo_color = Color("4a4a48")
 	pad.material_override = padm
@@ -84,7 +84,7 @@ func build(world_seed: int) -> void:
 	rm.bottom_radius = 10.0
 	rm.height = 0.02
 	ring.mesh = rm
-	ring.position = Vector3(0, 0.32, 0)
+	ring.position = Vector3(Terrain.BASE_X, 0.32, Terrain.BASE_Z)
 	var ringm := StandardMaterial3D.new()
 	ringm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	ring.material_override = ringm

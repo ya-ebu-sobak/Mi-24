@@ -547,7 +547,8 @@ func _draw() -> void:
 		var tc := Color("ff6a4a") if m.get("foe", true) else Color("7ddb6a")
 		draw_rect(Rect2(q - Vector2(s, s), Vector2(s, s) * 2.0), tc, false, 1.5)
 		draw_rect(Rect2(q.x - s, q.y + s + 3.0, s * 2.0 * hp, 3.0), tc)
-		draw_string(font, q + Vector2(s + 4.0, 4.0), "%s %d м" % [m["kind"], int(dist)], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, tc)
+		if dist < 1200.0:   # подписи текстом дороги — только у близких целей
+			draw_string(font, q + Vector2(s + 4.0, 4.0), "%s %d м" % [m["kind"], int(dist)], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, tc)
 
 	if seat == 1 and gun_cam:
 		var sc := vp_size * 0.5

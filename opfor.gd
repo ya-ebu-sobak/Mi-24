@@ -24,12 +24,12 @@ signal fired_rocket(pos: Vector3, vel: Vector3, dir: Vector3, power: float)
 const Terrain = preload("res://terrain.gd")
 
 const GRAVITY := 9.81
-const VIS_DIST := 1800.0          # дальше от игрока трассеры/снаряды без визуального узла (не видно)
+const VIS_DIST := 1200.0          # дальше от игрока трассеры/снаряды без визуального узла (не видно)
 const VIS_DIST2 := VIS_DIST * VIS_DIST
 const AI_FAR := 2200.0            # дальше от игрока ИИ юнита тикает редко (AI_FAR_TICK)
 const AI_FAR2 := AI_FAR * AI_FAR
 const AI_FAR_TICK := 0.2          # период редкого тика ИИ, с (темп огня сохраняется накоплением dt)
-const FX_DIST := 2500.0           # дальше от игрока искры не создаются
+const FX_DIST := 900.0            # дальше от игрока искры не создаются
 const FX_DIST2 := FX_DIST * FX_DIST
 const HELI_RADIUS := 4.0          # сфера вертолёта для вражеских пуль
 const BULLET_LIFE := 3.0
@@ -41,16 +41,16 @@ const MG_SPEED := 800.0
 const MG_BURST := 5
 const MG_TEMPO := 0.11            # темп внутри очереди, с
 const MG_INTERVAL := 2.4          # пауза между очередями, с
-const MG_SPREAD := 0.02
+const MG_SPREAD := 0.03
 const MG_DMG := 6.0               # урон узлу вертолёта за попадание
 # зенитка ЗСУ
-const AC_RANGE := 1500.0
+const AC_RANGE := 1200.0
 const AC_SPEED := 950.0
 const AC_BURST := 8
 const AC_TEMPO := 0.08
 const AC_INTERVAL := 2.8
-const AC_SPREAD := 0.028
-const AC_DMG := 13.0
+const AC_SPREAD := 0.04
+const AC_DMG := 10.0
 # пушка танка
 const CANNON_RANGE := 2400.0
 const CANNON_SPEED := 700.0
@@ -63,7 +63,7 @@ const AK_AGL_MAX := 250.0
 const AK_BURST := 4
 const AK_TEMPO := 0.13
 const AK_INTERVAL := 2.8
-const AK_SPREAD := 0.035
+const AK_SPREAD := 0.05
 const AK_DMG := 4.0
 const RPG_RANGE := 340.0
 const RPG_AGL_MAX := 220.0
@@ -88,6 +88,17 @@ const ARTY_SPEED_H := 260.0       # горизонтальная скорост�
 const ARTY_CEP := 90.0            # круговое вероятное отклонение, м
 const ARTY_DMG := 130.0
 const ARTY_R := 22.0
+
+# обзор: юнит стреляет по вертолёту, только заметив его (дальность, рельеф, время реакции)
+const SPOT := {"tank": 1300.0, "brdm": 1500.0, "aa": 1600.0, "squad": 700.0}   # дальность обнаружения, м
+const REACT_MIN := 1.5            # время от первого контакта до первого выстрела, с (у каждого своё)
+const REACT_MAX := 3.5
+const MEMORY := 1.5               # сколько ещё стреляют после потери цели из виду, с
+const LEAD_K := 0.8               # недоупреждение: на манёвренной цели промахиваются
+const TRACK_TIME := 3.0           # за столько секунд слежения точность выходит на максимум
+const AIM_BAD := 2.0              # множитель разброса в момент первого выстрела (к 1.0 к концу слежения)
+const CANNON_SPREAD := 0.012
+const RPG_SPREAD := 0.015
 
 class Bullet:
 	var pos: Vector3
@@ -124,6 +135,9 @@ var ai_acc := {}                  # id цели -> накопитель dt дл�
 var ammo_factor := {}             # uid цели -> 0..1 остаток б/к полка (campaign.gd, шаг 2); пусто — полный
 var shots := {}                   # uid цели -> {b, r} выстрелов за вылет (только местная стрельба ИИ)
 var bullets: Array = []
+var _fx_live := 0                 # число живых искр (лимит)
+var sight := {}                   # id цели -> {t, cd, vis, react}: обнаружение вертолёта
+var _aim_k := 1.0                 # множитель разброса текущего юнита (растёт, пока цель не отслежена)
 var rockets: Array = []
 var tracer_mesh: BoxMesh
 var rocket_mesh: CylinderMesh
@@ -173,6 +187,8 @@ func _ai(dt: float) -> void:
 	if targets == null:
 		return
 	var heli_ok: bool = heli != null and not heli.is_crashed
+	if not heli_ok and not sight.is_empty():
+		sight.clear()
 	for tg in targets.targets:
 		if not tg.alive:
 			continue
@@ -196,6 +212,13 @@ func _ai(dt: float) -> void:
 		var tempo_k: float = 1.0 / f
 		# по вертолёту стреляет только противник; союзники воюют только на земле
 		var vs_heli: bool = heli_ok and targets.is_foe(tg.id)
+		_aim_k = 1.0
+		if vs_heli:
+			var k := _awareness(tg, udt)
+			if k < 0.0:
+				vs_heli = false   # вертолёта не видят (далеко, за рельефом или ещё не среагировали)
+			else:
+				_aim_k = k
 		match tg.kind:
 			"tank":
 				if vs_heli:
@@ -222,6 +245,36 @@ func _ai(dt: float) -> void:
 			"arty":
 				_arty_ai(tg, udt, tempo_k)
 
+# Обнаружение вертолёта юнитом: проверка видимости 4 раза/с, затем время реакции.
+# Возвращает множитель разброса (2 → 1 по мере слежения) или -1, если стрелять рано/нечем.
+func _awareness(tg, dt: float) -> float:
+	var s: Dictionary = sight.get_or_add(tg.id, {"t": 0.0, "cd": rng.randf() * 0.25, "vis": false,
+			"react": rng.randf_range(REACT_MIN, REACT_MAX)})
+	s["cd"] -= dt
+	if s["cd"] <= 0.0:
+		s["cd"] = 0.25
+		s["vis"] = _can_see(tg)
+		if not s["vis"]:
+			s["t"] = minf(s["t"], s["react"] + MEMORY)
+	if s["vis"]:
+		s["t"] = minf(s["t"] + dt, s["react"] + TRACK_TIME)
+	else:
+		s["t"] = maxf(s["t"] - dt, 0.0)
+	if s["t"] < s["react"]:
+		return -1.0
+	return lerpf(AIM_BAD, 1.0, clampf((s["t"] - s["react"]) / TRACK_TIME, 0.0, 1.0))
+
+func _can_see(tg) -> bool:
+	var eye: Vector3 = tg.pos + Vector3(0, 2.2, 0)
+	var to: Vector3 = heli.pos - eye
+	if to.length() > float(SPOT.get(tg.kind, 800.0)):
+		return false
+	for i in range(1, 8):   # рельеф между юнитом и вертолётом закрывает обзор
+		var p: Vector3 = eye + to * (float(i) / 8.0)
+		if p.y < Terrain.height(p.x, p.z) + 1.0:
+			return false
+	return true
+
 # Очередь из пулемёта/автомата/зенитки: tracers с упреждением и разбросом.
 func _mg_ai(tg, dt: float, key: String, r_max: float, burst: int, tempo: float, interval: float,
 		spread: float, speed: float, dmg: float, agl_max := -1.0) -> void:
@@ -236,8 +289,9 @@ func _mg_ai(tg, dt: float, key: String, r_max: float, burst: int, tempo: float, 
 	if st["left"] <= 0:
 		st["left"] = burst
 	var muzzle: Vector3 = tg.pos + Vector3(0, 1.7, 0)
-	var dir: Vector3 = (heli.pos + heli.vel * (to_heli.length() / speed) - muzzle).normalized()
-	dir = (dir + Vector3(rng.randfn(0.0, spread), rng.randfn(0.0, spread), rng.randfn(0.0, spread))).normalized()
+	var dir: Vector3 = (heli.pos + heli.vel * (to_heli.length() / speed) * LEAD_K - muzzle).normalized()
+	var sp := spread * _aim_k
+	dir = (dir + Vector3(rng.randfn(0.0, sp), rng.randfn(0.0, sp), rng.randfn(0.0, sp))).normalized()
 	var vel := dir * speed
 	spawn_bullet(muzzle, vel, true, dmg)
 	fired_bullet.emit(muzzle, vel)
@@ -254,7 +308,9 @@ func _cannon_ai(tg, dt: float, tempo_k: float = 1.0) -> void:
 		return
 	st["cd"] = CANNON_INTERVAL * tempo_k * rng.randf_range(0.85, 1.2)
 	var muzzle: Vector3 = tg.pos + Vector3(0, 2.4, 0)
-	var dir: Vector3 = (heli.pos + heli.vel * (to_heli.length() / CANNON_SPEED) - muzzle).normalized()
+	var dir: Vector3 = (heli.pos + heli.vel * (to_heli.length() / CANNON_SPEED) * LEAD_K - muzzle).normalized()
+	var csp := CANNON_SPREAD * _aim_k
+	dir = (dir + Vector3(rng.randfn(0.0, csp), rng.randfn(0.0, csp), rng.randfn(0.0, csp))).normalized()
 	spawn_rocket(muzzle, dir * CANNON_SPEED, true, CANNON_DMG, CANNON_R)
 	fired_rocket.emit(muzzle, dir * CANNON_SPEED, dir, 1.2)
 	_count(tg, true)
@@ -270,7 +326,9 @@ func _rpg_ai(tg, dt: float, tempo_k: float = 1.0) -> void:
 		return
 	st["cd"] = RPG_INTERVAL * tempo_k * rng.randf_range(0.8, 1.3)
 	var muzzle: Vector3 = tg.pos + Vector3(0, 1.5, 0)
-	var dir: Vector3 = (heli.pos + heli.vel * (to_heli.length() / RPG_SPEED) - muzzle).normalized()
+	var dir: Vector3 = (heli.pos + heli.vel * (to_heli.length() / RPG_SPEED) * LEAD_K - muzzle).normalized()
+	var rsp := RPG_SPREAD * _aim_k
+	dir = (dir + Vector3(rng.randfn(0.0, rsp), rng.randfn(0.0, rsp), rng.randfn(0.0, rsp))).normalized()
 	spawn_rocket(muzzle, dir * RPG_SPEED, true, RPG_DMG, RPG_R)
 	fired_rocket.emit(muzzle, dir * RPG_SPEED, dir, 0.9)
 	_count(tg, true)
@@ -280,11 +338,12 @@ func _pick_ground(tg, r_max: float):
 	var best = null
 	var best_d := r_max
 	for other in targets.targets:
-		if other.id == tg.id or not other.alive or other.side == tg.side \
-				or not targets.is_exposed(other):
+		if other.id == tg.id or not other.alive or other.side == tg.side:
 			continue
-		var d: float = Vector2(other.pos.x - tg.pos.x, other.pos.z - tg.pos.z).length()
-		if d < best_d:
+		var dx: float = other.pos.x - tg.pos.x
+		var dz: float = other.pos.z - tg.pos.z
+		var d: float = sqrt(dx * dx + dz * dz)
+		if d < best_d and targets.is_exposed(other):
 			best_d = d
 			best = other
 	return best
@@ -557,6 +616,9 @@ func _spark(p: Vector3) -> void:
 		var dz: float = p.z - heli.pos.z
 		if dx * dx + dz * dz > FX_DIST2:
 			return
+	if _fx_live >= 12:
+		return
+	_fx_live += 1
 	var d := CPUParticles3D.new()
 	d.one_shot = true
 	d.explosiveness = 1.0
@@ -574,4 +636,6 @@ func _spark(p: Vector3) -> void:
 	add_child(d)
 	d.global_position = p
 	d.emitting = true
-	get_tree().create_timer(0.7).timeout.connect(d.queue_free)
+	get_tree().create_timer(0.7).timeout.connect(func():
+		d.queue_free()
+		_fx_live -= 1)

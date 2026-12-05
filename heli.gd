@@ -8,6 +8,8 @@ const Damage = preload("res://damage.gd")
 
 const G := 9.81
 const GEAR := 1.9
+const SPAWN := Vector3(Terrain.BASE_X, GEAR, Terrain.BASE_Z)   # стартовая площадка
+const SPAWN_YAW := -PI / 2.0   # нос на восток — к фронту
 # Доля реактивного момента винта, которую компенсирует автомат руддера:
 # 0.0 — не компенсирует (нужны педали), 1.0 — компенсирует полностью (аркадно).
 const TAIL_AUTO := 1.0
@@ -15,9 +17,9 @@ const TAIL_AUTO := 1.0
 signal crashed(msg: String)
 signal reset_done
 
-var pos := Vector3(0, GEAR, 0)
+var pos := SPAWN
 var vel := Vector3.ZERO
-var rot := Quaternion.IDENTITY
+var rot := Quaternion(Vector3.UP, SPAWN_YAW)
 var w := Vector3.ZERO          # угловая скорость в осях корпуса
 
 # Сглаженные команды пилота
@@ -35,10 +37,10 @@ var is_crashed := false
 var hardcore := false          # хардкор: сильнее инерция, слабее демпфирование и драг — вертолёт тяжелее
 var dmg := Damage.new()        # боевая модель узлов: двигатели, ротор, хвост, турель
 
-func reset(spawn := Vector3(0, GEAR, 0)) -> void:
+func reset(spawn := SPAWN) -> void:
 	pos = spawn
 	vel = Vector3.ZERO
-	rot = Quaternion.IDENTITY
+	rot = Quaternion(Vector3.UP, SPAWN_YAW)
 	w = Vector3.ZERO
 	i_col = 0.0
 	i_pit = 0.0

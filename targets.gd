@@ -89,7 +89,9 @@ const SEP_PERIOD := 0.15          # период пересчёта растал
 const SEP_MAX := 8.0              # максимальный сдвиг от расталкивания, м
 const LOD_XZ := 1200.0            # дальше от игрока модель юнита обновляется не каждый кадр (LOD)
 const LOD_XZ2 := LOD_XZ * LOD_XZ
-const FX_DIST := 2500.0           # дальше от игрока частицы (дым, взрывы) не создаются — всё равно не видно
+const LOD_MID := 450.0            # ближе — модель обновляется каждый кадр; до LOD_XZ — раз в 3 кадра
+const LOD_MID2 := LOD_MID * LOD_MID
+const FX_DIST := 1500.0           # дальше от игрока частицы (дым, взрывы) не создаются — всё равно не видно
 const FX_DIST2 := FX_DIST * FX_DIST
 
 class Regiment:
@@ -114,6 +116,7 @@ class Regiment:
 	var mdir := Vector2(1, 0)    # направление марша (тангенс окружности)
 	var mrdir := Vector2(0, 1)
 	var st := 0.0                # 0 — марш, 1 — бой
+	var alive_now := true        # есть живые юниты (кэш на тик)
 	var enemy = null             # ближайший вражеский полк (Regiment) или null
 	# приказ командира (шаг 6): марш к цели — чистая функция clock (детерминизм коопа)
 	var order := "hold"
@@ -168,6 +171,8 @@ var regiments: Array = []
 var seed_used := 0
 var heli                       # heli.gd, выставляет sim: пехота спешивается, когда вертолёт близко
 var wreck_mat: StandardMaterial3D
+var bake_mat: StandardMaterial3D
+var _bake_boxes: Array = []
 var smoke_mesh: SphereMesh
 var soldier_mesh: BoxMesh
 var _sep_t := 0.0
@@ -177,6 +182,11 @@ func _ready() -> void:
 	wreck_mat = StandardMaterial3D.new()
 	wreck_mat.albedo_color = Color(0.08, 0.08, 0.07)
 	wreck_mat.roughness = 1.0
+	bake_mat = StandardMaterial3D.new()
+	bake_mat.vertex_color_use_as_albedo = true
+	bake_mat.vertex_color_is_srgb = true
+	bake_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	bake_mat.roughness = 1.0
 	smoke_mesh = SphereMesh.new()
 	smoke_mesh.radius = 0.5
 	smoke_mesh.height = 1.0
@@ -428,19 +438,40 @@ func _clear_world() -> void:
 	_sep_t = 0.0
 	specs_used = []
 
-func _box(parent: Node3D, size: Vector3, p: Vector3, col: Color) -> void:
-	var m := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = size
-	m.mesh = bm
-	m.position = p
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = col
-	m.material_override = mat
-	parent.add_child(m)
+# Блоки техники копятся и запекаются в один меш (один draw-call на юнит)
+func _box(_parent: Node3D, size: Vector3, p: Vector3, col: Color) -> void:
+	_bake_boxes.append([size, p, col])
+
+func _bake(n: Node3D) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for bx in _bake_boxes:
+		var h: Vector3 = (bx[0] as Vector3) * 0.5
+		var c: Vector3 = bx[1]
+		var col: Color = bx[2]
+		for ax in 3:
+			for sg in [-1.0, 1.0]:
+				var nrm := Vector3.ZERO
+				nrm[ax] = sg
+				var u := Vector3.ZERO
+				u[(ax + 1) % 3] = h[(ax + 1) % 3]
+				var v := Vector3.ZERO
+				v[(ax + 2) % 3] = h[(ax + 2) % 3]
+				var ctr: Vector3 = c + nrm * h[ax]
+				var q := [ctr - u - v, ctr + u - v, ctr + u + v, ctr - u + v]
+				for qi in [0, 1, 2, 0, 2, 3]:
+					st.set_normal(nrm)
+					st.set_color(col)
+					st.add_vertex(q[qi])
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = bake_mat
+	n.add_child(mi)
+	_bake_boxes = []
 
 # Техника собирается из простых блоков (_make_node): танки — боксы, без импортных моделей.
 func _make_node(kind: String, rng: RandomNumberGenerator) -> Node3D:
+	_bake_boxes = []
 	var n := Node3D.new()
 	var k := rng.randf_range(0.85, 1.1)
 	match kind:
@@ -475,10 +506,7 @@ func _make_node(kind: String, rng: RandomNumberGenerator) -> Node3D:
 		"squad":
 			# клин из пяти бойцов; видны только спешившись
 			for off in [Vector3.ZERO, Vector3(-1.1, 0, 1.0), Vector3(1.1, 0, 1.0), Vector3(-2.0, 0, 2.0), Vector3(2.0, 0, 2.0)]:
-				var s := MeshInstance3D.new()
-				s.mesh = soldier_mesh
-				s.position = off + Vector3(0, 0.75, 0)
-				n.add_child(s)
+				_box(n, Vector3(0.45, 1.5, 0.35), off + Vector3(0, 0.75, 0), Color(0.33 * k, 0.35 * k, 0.24 * k))
 		"depot":
 			# склад: два ангарa, штабеля ящиков, цистерны
 			var gd := Color(0.30 * k, 0.30 * k, 0.26 * k)
@@ -517,6 +545,7 @@ func _make_node(kind: String, rng: RandomNumberGenerator) -> Node3D:
 			_box(n, Vector3(2.5, 1.8, 3.8), Vector3(0, 1.9, 1.2), g4)      # кузов
 			_box(n, Vector3(2.6, 0.7, 0.7), Vector3(0, 0.35, -2.0), d4)    # колёса
 			_box(n, Vector3(2.6, 0.7, 0.7), Vector3(0, 0.35, 2.2), d4)
+	_bake(n)
 	return n
 
 # ---------------------------------------------------------------- движение
@@ -546,6 +575,7 @@ func set_clock(v: float) -> void:
 # вражеского полка, направления — на врага и по касательной (марш). Один раз на полк.
 func _update_regiments(dt: float) -> void:
 	for reg in regiments:
+		reg.alive_now = _reg_alive(reg)
 		if reg.has_goal:
 			# марш к цели командира (шаг 6): позиция — чистая функция общего clock
 			# (у клиента та же); дошёл — стоит и держит круг вокруг новой точки
@@ -567,7 +597,7 @@ func _update_regiments(dt: float) -> void:
 		reg.enemy = null
 		var best := INF
 		for other in regiments:
-			if other == reg or other.side == reg.side or not _reg_alive(other):
+			if other == reg or other.side == reg.side or not other.alive_now:
 				continue
 			var d: float = reg.apos.distance_to(other.apos)
 			if d < best:
@@ -608,8 +638,13 @@ func _set_ground(tg: Target, xz: Vector2, face: Vector2) -> void:
 	if heli != null and not heli.is_crashed:
 		var dx: float = xz.x - heli.pos.x
 		var dz: float = xz.y - heli.pos.z
-		if dx * dx + dz * dz > LOD_XZ2 and (_lod_n + tg.id) % 8 != 0:
-			return
+		var d2: float = dx * dx + dz * dz
+		if d2 > LOD_XZ2:
+			if (_lod_n + tg.id) % 10 != 0:
+				return
+		elif d2 > LOD_MID2:
+			if (_lod_n + tg.id) % 3 != 0:
+				return
 	tg.node.global_transform = Transform3D(Basis.looking_at(tg.dir, Vector3.UP), tg.pos)
 
 func _place(tg: Target) -> void:
@@ -752,32 +787,58 @@ func _separate() -> void:
 			movers.append(tg)
 		elif tg.kind == "arty" and tg.deployed:
 			obstacles.append(tg)
-		elif (tg.kind == "depot" or tg.kind == "factory") and tg.alive:
+		elif tg.kind == "depot" or tg.kind == "factory":
 			obstacles.append(tg)   # техника не заезжает в депо/завод
+	# пространственная сетка: проверяем только соседние ячейки вместо всех пар
+	var mp: Array = []
+	var grid := {}
 	for i in movers.size():
 		var a: Target = movers[i]
 		var pa := Vector2(a.pos.x, a.pos.z) - a.sep
-		for j in range(i + 1, movers.size()):
-			var b: Target = movers[j]
-			var pb := Vector2(b.pos.x, b.pos.z) - b.sep
-			var d := pa - pb
-			var min_d := a.radius + b.radius + 2.0
-			var dist2 := d.length_squared()
-			if dist2 >= min_d * min_d or dist2 < 0.0001:
-				continue
-			var dist := sqrt(dist2)
-			var push := d / dist * ((min_d - dist) * 0.5)
-			a.sep2 += push
-			b.sep2 -= push
-		for ob in obstacles:
-			var ob_t: Target = ob
-			var op := Vector2(ob_t.pos.x, ob_t.pos.z)
-			var d2 := pa - op
-			var min_d2 := a.radius + ob_t.radius + 1.0
-			var dist2v := d2.length_squared()
-			if dist2v >= min_d2 * min_d2 or dist2v < 0.0001:
-				continue
-			a.sep2 += d2 / sqrt(dist2v) * (min_d2 - dist2v)
+		mp.append(pa)
+		grid.get_or_add(Vector2i(floori(pa.x / 10.0), floori(pa.y / 10.0)), []).append(i)
+	var ogrid := {}
+	for ob in obstacles:
+		var op := Vector2(ob.pos.x, ob.pos.z)
+		ogrid.get_or_add(Vector2i(floori(op.x / 20.0), floori(op.y / 20.0)), []).append(ob)
+	for i in movers.size():
+		var a: Target = movers[i]
+		var pa: Vector2 = mp[i]
+		var cx := floori(pa.x / 10.0)
+		var cy := floori(pa.y / 10.0)
+		for gx in range(cx - 1, cx + 2):
+			for gy in range(cy - 1, cy + 2):
+				var lst = grid.get(Vector2i(gx, gy))
+				if lst == null:
+					continue
+				for j in lst:
+					if j <= i:
+						continue
+					var b: Target = movers[j]
+					var d: Vector2 = pa - mp[j]
+					var min_d := a.radius + b.radius + 2.0
+					var dist2 := d.length_squared()
+					if dist2 >= min_d * min_d or dist2 < 0.0001:
+						continue
+					var dist := sqrt(dist2)
+					var push := d / dist * ((min_d - dist) * 0.5)
+					a.sep2 += push
+					b.sep2 -= push
+		var ox := floori(pa.x / 20.0)
+		var oy := floori(pa.y / 20.0)
+		for gx in range(ox - 1, ox + 2):
+			for gy in range(oy - 1, oy + 2):
+				var ol = ogrid.get(Vector2i(gx, gy))
+				if ol == null:
+					continue
+				for ob in ol:
+					var ob_t: Target = ob
+					var d2 := pa - Vector2(ob_t.pos.x, ob_t.pos.z)
+					var min_d2 := a.radius + ob_t.radius + 1.0
+					var dist2v := d2.length_squared()
+					if dist2v >= min_d2 * min_d2 or dist2v < 0.0001:
+						continue
+					a.sep2 += d2 / sqrt(dist2v) * (min_d2 - dist2v)
 	for m in movers:
 		m.sep2 = m.sep2.limit_length(SEP_MAX)
 
@@ -840,8 +901,18 @@ func hit_segment(a: Vector3, b: Vector3) -> Dictionary:
 	var best_t := 2.0
 	var ab := b - a
 	var l2 := ab.length_squared()
+	# грубая отсечка по прямоугольнику отрезка (макс. радиус цели 16 м) — до дорогих проверок
+	var lo_x := minf(a.x, b.x) - 20.0
+	var hi_x := maxf(a.x, b.x) + 20.0
+	var lo_z := minf(a.z, b.z) - 20.0
+	var hi_z := maxf(a.z, b.z) + 20.0
 	for tg in targets:
-		if not tg.alive or not is_exposed(tg):
+		if not tg.alive:
+			continue
+		var tp: Vector3 = tg.pos
+		if tp.x < lo_x or tp.x > hi_x or tp.z < lo_z or tp.z > hi_z:
+			continue
+		if not is_exposed(tg):
 			continue
 		var c: Vector3 = tg.pos + Vector3(0, tg.radius * 0.55, 0)
 		var t := 0.0 if l2 < 0.000001 else clampf((c - a).dot(ab) / l2, 0.0, 1.0)

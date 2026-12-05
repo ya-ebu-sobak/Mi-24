@@ -8,7 +8,7 @@ const Terrain = preload("res://terrain.gd")
 const Ballistics = preload("res://ballistics.gd")
 const TargetsDef = preload("res://targets.gd")
 
-const FX_DIST := 2500.0          # дальше от игрока эффекты (вспышки, искры, грунт) не создаются
+const FX_DIST := 1500.0          # дальше от игрока эффекты (вспышки, искры, грунт) не создаются
 const FX_DIST2 := FX_DIST * FX_DIST
 
 const PYLONS := [Vector3(-2.3, -0.35, -1.2), Vector3(2.3, -0.35, -1.2)]  # в осях корпуса: левый, правый
@@ -121,6 +121,7 @@ var muzzle_of: Callable = Callable()
 # поэтому не отстаёт при движении; без кабины вспышки нет.
 var flash_of: Callable = Callable()
 var bullets: Array = []
+var _fx_live := 0               # число живых взрывов (лимит)
 var tracer_n := 0
 var tracer_mesh: BoxMesh
 var tracer_mat: StandardMaterial3D
@@ -267,6 +268,14 @@ func step_visuals(dt: float) -> void:
 func _update_laser() -> void:
 	laser_valid = false
 	if heli.is_crashed:
+		return
+	# лазер нужен только наводящимся ПТУР — иначе луч на 4.5 км каждый тик впустую
+	var need := false
+	for rk in rockets:
+		if rk.guided:
+			need = true
+			break
+	if not need:
 		return
 	var res: Dictionary = Ballistics.ray_hit(gun_muzzle_world(), gun_dir_world(), 4500.0, targets)
 	if res.is_empty():
@@ -457,6 +466,9 @@ func _explode(p: Vector3, power: float = 1.0, hurt_self: bool = true) -> void:
 		var fdz: float = p.z - heli.pos.z
 		if fdx * fdx + fdz * fdz > FX_DIST2:
 			return
+	if _fx_live >= 20:
+		return
+	_fx_live += 1
 	# вспышка + свет
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -468,23 +480,26 @@ func _explode(p: Vector3, power: float = 1.0, hurt_self: bool = true) -> void:
 	sm.material = mat
 	var flash := MeshInstance3D.new()
 	flash.mesh = sm
-	var light := OmniLight3D.new()
-	light.light_color = Color(1.0, 0.65, 0.3)
-	light.light_energy = 8.0 * power
-	light.omni_range = 40.0 * power
-	flash.add_child(light)
+	var light: OmniLight3D = null
+	if hurt_self and power >= 1.0:   # свет — только у своих крупных взрывов
+		light = OmniLight3D.new()
+		light.light_color = Color(1.0, 0.65, 0.3)
+		light.light_energy = 8.0 * power
+		light.omni_range = 40.0 * power
+		flash.add_child(light)
 	add_child(flash)
 	flash.global_position = p + Vector3(0, 0.5, 0)
 	var tw := flash.create_tween().set_parallel(true)
 	tw.tween_property(flash, "scale", Vector3.ONE * 6.0 * power, 0.45)
 	tw.tween_property(mat, "albedo_color:a", 0.0, 0.45)
-	tw.tween_property(light, "light_energy", 0.0, 0.45)
+	if light != null:
+		tw.tween_property(light, "light_energy", 0.0, 0.45)
 	tw.chain().tween_callback(flash.queue_free)
 	# пыль и дым
 	var d := CPUParticles3D.new()
 	d.one_shot = true
 	d.explosiveness = 1.0
-	d.amount = 30
+	d.amount = 30 if hurt_self else 12
 	d.lifetime = 2.5
 	d.direction = Vector3.UP
 	d.spread = 70.0
@@ -498,7 +513,9 @@ func _explode(p: Vector3, power: float = 1.0, hurt_self: bool = true) -> void:
 	add_child(d)
 	d.global_position = p
 	d.emitting = true
-	get_tree().create_timer(3.0).timeout.connect(d.queue_free)
+	get_tree().create_timer(3.0).timeout.connect(func():
+		d.queue_free()
+		_fx_live -= 1)
 	# взрыв рядом со своей машиной бьёт по узлам: двигатели, ротор, хвост, турель
 	if hurt_self and heli != null and not heli.is_crashed:
 		var lp: Vector3 = heli.rot.inverse() * (p - heli.pos)
@@ -534,7 +551,7 @@ func _rearm(dt: float) -> void:
 	if heli.is_crashed or ammo_total() >= capacity():
 		rearm_acc = 0.0
 		return
-	var on_pad: bool = Vector2(heli.pos.x, heli.pos.z).length() < PAD_RADIUS \
+	var on_pad: bool = (Vector2(heli.pos.x, heli.pos.z) - Terrain.BASE).length() < PAD_RADIUS \
 		and heli.agl() < 0.5 and heli.vel.length() < 1.5
 	if not on_pad:
 		rearm_acc = 0.0
@@ -747,7 +764,7 @@ func _rearm_gun(dt: float) -> void:
 	if heli.is_crashed or (gun_ammo >= GUN_AMMO and gun_ammo_ap >= GUN_AP_AMMO):
 		gun_acc = 0.0
 		return
-	var on_pad: bool = Vector2(heli.pos.x, heli.pos.z).length() < PAD_RADIUS \
+	var on_pad: bool = (Vector2(heli.pos.x, heli.pos.z) - Terrain.BASE).length() < PAD_RADIUS \
 		and heli.agl() < 0.5 and heli.vel.length() < 1.5
 	if not on_pad:
 		gun_acc = 0.0
@@ -764,7 +781,7 @@ func _rearm_atgm(dt: float) -> void:
 	if heli.is_crashed or atgm_ammo >= ATGM_AMMO:
 		atgm_acc = 0.0
 		return
-	var on_pad: bool = Vector2(heli.pos.x, heli.pos.z).length() < PAD_RADIUS \
+	var on_pad: bool = (Vector2(heli.pos.x, heli.pos.z) - Terrain.BASE).length() < PAD_RADIUS \
 		and heli.agl() < 0.5 and heli.vel.length() < 1.5
 	if not on_pad:
 		atgm_acc = 0.0
