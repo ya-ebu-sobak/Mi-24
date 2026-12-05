@@ -39,6 +39,10 @@ func _ready() -> void:
 	view.net = net
 	# меню HUD строится в setup() и читает game.net — net должен существовать раньше
 	view.setup(sim, roles.ctl)
+	# попадания в постройки: AABB зданий — в оружие (seed детерминирован, у всех одинаково)
+	sim.weapons.building_boxes = world.building_boxes
+	# «Выйти в меню» из HUD: to_menu живёт в main.gd
+	view.hud.main_ref = self
 	# главное меню (стартовый экран): выбор режима, кампания, настройки управления
 	menu = Menu.new()
 	menu.bindings = roles.bindings
@@ -226,8 +230,12 @@ func _physics_process(dt: float) -> void:
 		return
 	if view.cockpit:
 		view.cockpit.set_gun_pose(sim.weapons.gun_yaw, sim.weapons.gun_pitch)   # до step: пуля летит из дула текущей наводки
-	# стабилизатор прицела (T): компенсация части движений вертолёта, не идеальная
-	roles.add_stab(view.stab_compensation(dt, view.is_gun_sight() and roles.stab_on and not sim.heli.is_crashed))
+	# стабилизатор (T): у стрелка — доводка турели, у пилота — удержание прицела на точке
+	var stab_active: bool = roles.stab_on and not sim.heli.is_crashed \
+		and (view.seat == Roles.Seat.PILOT or view.is_gun_sight())
+	var stab_comp := view.stab_compensation(dt, stab_active)
+	if view.seat != Roles.Seat.PILOT:
+		roles.add_stab(stab_comp)
 	var actions: Dictionary = roles.actions(dt, view.seat, net.is_solo())
 	if view.hud.menu_open and net.is_client():
 		# меню открыто: локальный игрок ничего не делает, но сеть и накат снапшотов живут

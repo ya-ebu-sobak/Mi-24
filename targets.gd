@@ -125,6 +125,10 @@ class Regiment:
 	var goal := Vector2.ZERO
 	var base_center := Vector2.ZERO   # стартовый центр вылета (центр едет к цели от него)
 	var move_t := 0.0                 # clock старта марша к цели
+	# маршрут по дорогам (terrain.nav_route) — чистая функция (base_center, goal):
+	# у клиента та же, поэтому позиция остаётся детерминизмом clock
+	var route = null                  # {"pts", "cum", "len"} или null (ленивое построение)
+	var route_len := 0.0
 
 class Target:
 	var id := 0
@@ -157,6 +161,7 @@ class Target:
 	var c_to := Vector2(0, 1)
 	var c_t0 := 0.0
 	var c_t1 := 0.0
+	var c_route = null                # маршрут по дорогам (terrain.nav_route)
 	var c_ammo := 0.0            # б/к в пулах полка
 	var c_fuel := 0.0            # топливо (едет вместе с б/к)
 	var c_dest_reg := -1         # uid полка-получателя (-1 — не полк)
@@ -288,7 +293,9 @@ func _spawn_convoy(sp: Dictionary, rng: RandomNumberGenerator) -> void:
 	tg.c_fuel = float(sp.get("fuel", 0.0))
 	tg.c_dest_reg = int(sp.get("dest_reg", -1))
 	tg.c_dest_depot = int(sp.get("dest_depot", -1))
-	tg.c_t1 = tg.c_t0 + tg.c_from.distance_to(tg.c_to) / float(cfg["speed"])
+	# конвой едет по дорогам (мосты), время в пути — по длине маршрута
+	tg.c_route = Terrain.nav_route(tg.c_from, tg.c_to)
+	tg.c_t1 = tg.c_t0 + float(tg.c_route["len"]) / float(cfg["speed"])
 	tg.node.visible = false
 	tg.pos = Vector3(tg.c_from.x, 0.0, tg.c_from.y)
 	targets.append(tg)
@@ -586,11 +593,13 @@ func _update_regiments(dt: float) -> void:
 		if reg.has_goal:
 			# марш к цели командира (шаг 6): позиция — чистая функция общего clock
 			# (у клиента та же); дошёл — стоит и держит круг вокруг новой точки
-			var gdist: float = reg.base_center.distance_to(reg.goal)
-			if gdist > 1.0:
+			if reg.route == null:
+				reg.route = Terrain.nav_route(reg.base_center, reg.goal)
+				reg.route_len = float(reg.route["len"])
+			if reg.route_len > 1.0:
 				var gspd: float = REG_SPEED * SLOWDOWN * (0.35 + 0.65 * reg.fuel) * (1.0 - FATIGUE_SLOW * reg.fatigue)
-				var gadv: float = minf(maxf(0.0, clock - reg.move_t) * gspd, gdist)
-				var gnew: Vector2 = reg.base_center + (reg.goal - reg.base_center) / gdist * gadv
+				var gadv: float = minf(maxf(0.0, clock - reg.move_t) * gspd, reg.route_len)
+				var gnew: Vector2 = Terrain.path_point(reg.route, gadv)
 				reg.marched += gnew.distance_to(reg.center)
 				reg.center = gnew
 		var a: float = reg.phase + reg.omega * clock
@@ -639,7 +648,7 @@ func _slot_xz(reg: Regiment, off: Vector2, march: bool) -> Vector2:
 
 func _set_ground(tg: Target, xz: Vector2, face: Vector2) -> void:
 	xz += tg.sep
-	tg.pos = Vector3(xz.x, Terrain.height(xz.x, xz.y), xz.y)
+	tg.pos = Vector3(xz.x, Terrain.ground_height(xz.x, xz.y), xz.y)
 	var d := Vector3(face.x, 0.0, face.y)
 	if d.length_squared() > 0.0001:
 		tg.dir = d
@@ -686,7 +695,13 @@ func _place_convoy(tg: Target) -> void:
 			supply_arrived.emit(tg.c_ammo, tg.c_fuel, tg.c_dest_reg, tg.c_dest_depot)
 		return
 	tg.node.visible = true
-	_set_ground(tg, tg.c_from.lerp(tg.c_to, t), (tg.c_to - tg.c_from).normalized())
+	var cln: float = float(tg.c_route["len"])
+	var cp: Vector2 = Terrain.path_point(tg.c_route, t * cln)
+	var cp2: Vector2 = Terrain.path_point(tg.c_route, t * cln + 20.0)
+	var cdir := cp2 - cp
+	if cdir.length_squared() < 0.001:
+		cdir = tg.c_to - tg.c_from
+	_set_ground(tg, cp, cdir.normalized())
 
 func _place_vehicle(tg: Target) -> void:
 	var reg: Regiment = tg.reg
@@ -1039,8 +1054,16 @@ func target_vel(id: int) -> Vector3:
 	if tg.kind == "convoy":
 		if tg.arrived:
 			return Vector3.ZERO
-		var cv: Vector2 = (tg.c_to - tg.c_from) / maxf(0.1, tg.c_t1 - tg.c_t0)
-		return Vector3(cv.x, 0.0, cv.y)
+		if tg.c_route == null:
+			return Vector3.ZERO
+		var spd: float = float(tg.c_route["len"]) / maxf(0.1, tg.c_t1 - tg.c_t0)
+		var cs: float = clampf((clock - tg.c_t0) * spd, 0.0, float(tg.c_route["len"]))
+		var p1: Vector2 = Terrain.path_point(tg.c_route, cs)
+		var p2: Vector2 = Terrain.path_point(tg.c_route, cs + 30.0)
+		var cd := p2 - p1
+		if cd.length_squared() < 0.01:
+			return Vector3.ZERO
+		return Vector3(cd.x, 0.0, cd.y).normalized() * spd
 	if tg.kind == "squad":
 		if tg.aux < 0.0 and tg.dismount_t < 0.0:
 			return Vector3.ZERO

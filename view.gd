@@ -97,9 +97,13 @@ var head_max := Vector2.ZERO
 var shake_t := 0.0
 var _prev_rot := Quaternion.IDENTITY   # кадр назад — для стабилизатора прицела
 var _rot_init := false
+var stab_head := Vector2.ZERO    # стабилизатор пилота: компенсация в камере (T)
 
 const OBS_SPEED := 70.0        # скорость свободного полёта наблюдателя, м/с
-const STAB_GAIN := 0.6         # какую долю движений гасит стабилизатор (не идеальный)
+const STAB_GAIN := 0.6         # доля компенсации у стрелка (не идеальный)
+const STAB_PILOT_GAIN := 1.0   # пилот: полное удержание точки на медленных вращениях
+const STAB_HOLD_RATE := 0.5    # до этой скорости вращения — полное удержание, рад/с
+const STAB_BREAK_RATE := 1.8   # выше — почти ничего не удерживается (резкие манёвры)
 
 var lp := 0.0
 var ph_b := 0.0
@@ -147,6 +151,11 @@ func gun_sens() -> float:
 
 func apply_look(rel: Vector2) -> void:
 	hat_active = false
+	if seat == Roles.Seat.OBSERVER:
+		# наблюдатель: свободный обзор — полный оборот по рысканию, почти вертикаль
+		head.x = wrapf(head.x - rel.x * 0.0022, -PI, PI)
+		head.y = clampf(head.y - rel.y * 0.0022, -1.55, 1.55)
+		return
 	head.x = clampf(head.x - rel.x * 0.0022, -HEAD_YAW, HEAD_YAW)
 	head.y = clampf(head.y - rel.y * 0.0022, -HEAD_DOWN, HEAD_UP)
 
@@ -176,13 +185,22 @@ func toggle_free_look() -> void:
 		head = Vector2.ZERO
 
 func cycle_seat() -> void:
-	set_seat((seat + 1) % 3)   # пилот → стрелок → наблюдатель → пилот
+	set_seat((seat + 1) % 2)   # пилот ↔ стрелок (наблюдатель — кнопкой в меню F1)
+
+# Кнопка «Наблюдатель» в меню F1 (соло): свободный полёт ↔ пилот
+func toggle_observer() -> void:
+	if net != null and not net.is_solo():
+		return
+	set_seat(Roles.Seat.OBSERVER if seat != Roles.Seat.OBSERVER else Roles.Seat.PILOT)
+	head = Vector2.ZERO
+	_rot_init = false
 
 # Смена места без сброса накопленного обзора (кооп: seat = net.role)
 func set_seat(s: int) -> void:
 	seat = s
 	rmb_zoom = false
 	gun_cam_on = false
+	stab_head = Vector2.ZERO
 	_rot_init = false
 
 func reset_view() -> void:
@@ -193,6 +211,7 @@ func reset_view() -> void:
 	rmb_zoom = false
 	gun_cam_on = false
 	thermal_on = false
+	stab_head = Vector2.ZERO
 	obs_pos = Vector3(0, 60, 120)
 	_rot_init = false
 
@@ -311,7 +330,10 @@ func update(d: float) -> void:
 	if seat == Roles.Seat.OBSERVER:
 		cb = Basis.from_euler(Vector3(head.y, head.x, 0.0))
 	else:
-		cb = Basis(rot) * (weapons.gun_basis() if gun_cam else hb)
+		var pb := hb
+		if seat == Roles.Seat.PILOT and stab_head != Vector2.ZERO:
+			pb = Basis.from_euler(Vector3(stab_head.y, stab_head.x, 0.0)) * hb
+		cb = Basis(rot) * (weapons.gun_basis() if gun_cam else pb)
 	# эффект камеры тепловизора: лёгкое дрожание картинки
 	if gun_cam and thermal_on:
 		cb = cb * Basis.from_euler(Vector3(sin(shake_t * 7.3) * 0.002, sin(shake_t * 5.1) * 0.002, sin(shake_t * 9.7) * 0.0015))
@@ -354,9 +376,8 @@ func update(d: float) -> void:
 		hud.obs_pos = Vector2(obs_pos.x, obs_pos.z)
 		var units := []
 		for tg in targets.targets:
-			units.append({"p": Vector2(tg.pos.x, tg.pos.z), "alive": tg.alive, "friend": false})
-		for fr in targets.friends:
-			units.append({"p": Vector2(fr["pos"].x, fr["pos"].z), "alive": true, "friend": true})
+			units.append({"p": Vector2(tg.pos.x, tg.pos.z), "alive": tg.alive,
+				"friend": tg.side != targets.Side.OPFOR})
 		hud.units = units
 	fill_audio()
 	update_reticle(pos, rot)
@@ -447,14 +468,26 @@ func stab_compensation(dt: float, active: bool) -> Vector2:
 	var fwd_c: Vector3 = sim.heli.rot * Vector3(0, 0, -1)
 	_prev_rot = sim.heli.rot
 	if not active or dt <= 0.0:
+		# у пилота компенсация живёт в камере — при выключении плавно возвращаем
+		if seat == Roles.Seat.PILOT:
+			stab_head = stab_head.move_toward(Vector2.ZERO, 1.5 * dt)
 		return Vector2.ZERO
 	var dq: Quaternion = sim.heli.rot
 	var dd := fwd_c - fwd_p
 	var dyaw := -dd.dot(dq * Vector3.RIGHT)
 	var dpitch := dd.dot(dq * Vector3.UP)
 	var rate := dd.length() / dt
-	var k := STAB_GAIN * clampf(1.0 - (rate - 0.4) / 1.6, 0.25, 1.0)
-	return Vector2(-dyaw * k, -dpitch * k)
+	# медленные вращения — полное удержание точки; резкие манёвры — стабилизатор сдаётся
+	var t := clampf((rate - STAB_HOLD_RATE) / (STAB_BREAK_RATE - STAB_HOLD_RATE), 0.0, 1.0)
+	t = t * t * (3.0 - 2.0 * t)
+	var kmax := STAB_PILOT_GAIN if seat == Roles.Seat.PILOT else STAB_GAIN
+	var k := kmax * (1.0 - (kmax - 0.15) * t)
+	var v := Vector2(-dyaw * k, -dpitch * k)
+	if seat == Roles.Seat.PILOT:
+		# компенсация уходит в камеру (голову), а не в турель
+		stab_head.x = wrapf(stab_head.x + v.x, -PI, PI)
+		stab_head.y = clampf(stab_head.y + v.y, -1.2, 1.2)
+	return v
 
 func update_reticle(pos: Vector3, rot: Quaternion) -> void:
 	# прицел на стекле — только у пилота; у стрелка в камере из пушки свой HUD

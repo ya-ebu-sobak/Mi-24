@@ -71,10 +71,10 @@ func take_shell(gunner: bool) -> int:
 	f_prev = f_now
 	return shell_sel
 
-# T: стабилизатор прицела — только у стрелка
-func take_stab(gunner: bool) -> void:
+# T: стабилизатор прицела — у пилота (удержание точки) и у стрелка (доводка турели)
+func take_stab(active: bool) -> void:
 	var t_now := Input.is_key_pressed(KEY_T)
-	if gunner and t_now and not t_prev:
+	if active and t_now and not t_prev:
 		stab_on = not stab_on
 	t_prev = t_now
 
@@ -105,7 +105,7 @@ func pilot_cmd(dt: float) -> Dictionary:
 func actions(dt: float, seat: int, solo: bool) -> Dictionary:
 	var gunner := seat == Seat.GUNNER
 	var shell := take_shell(gunner)
-	take_stab(gunner)
+	take_stab(seat != Seat.OBSERVER)
 	return {
 		"seat": seat,
 		"pilot": pilot_cmd(dt),

@@ -62,6 +62,8 @@ var pilot_gun_pos := Vector2.ZERO
 var glass_poly := PackedVector2Array()   # экранный контур стекла (проецируется из модели)
 var reticle_visible := false
 var game                          # view.gd — для коопа и статуса сети
+var main_ref                      # main.gd — «Выйти в меню» (to_menu живёт там)
+var obs_btn: Button               # кнопка «Наблюдатель» (видна только в соло)
 var gun_cam := false               # стрелок сейчас в камере из пушки (зажата ПКМ)
 var start_open := true             # стартовый экран выбора режима ещё не закрыт
 
@@ -158,8 +160,13 @@ func toggle_terrain_map() -> void:
 	map_open = not map_open
 
 func _on_to_menu() -> void:
+	if main_ref != null:
+		main_ref.to_menu()
+
+# Кнопка «Наблюдатель» в меню F1 (соло): свободный полёт ↔ пилот
+func _on_observer() -> void:
 	if game != null:
-		game.to_menu()
+		game.toggle_observer()
 
 func build_thermal() -> void:
 	# Неидеальный тепловизор стрелка: экранный шейдер поверх мира, под прицелами HUD
@@ -292,6 +299,12 @@ func build_menu() -> void:
 		net_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		net_status.custom_minimum_size.x = 460
 		v.add_child(net_status)
+
+	obs_btn = Button.new()
+	obs_btn.text = "Наблюдатель (свободный обзор)"
+	obs_btn.custom_minimum_size.x = 460
+	obs_btn.pressed.connect(_on_observer)
+	v.add_child(obs_btn)
 
 	var wb := Button.new()
 	wb.text = "Выйти в меню"
@@ -437,6 +450,8 @@ func toggle_menu() -> void:
 	if log_overlay != null:
 		log_overlay.visible = false
 	ctl.binding = ""
+	if obs_btn != null:
+		obs_btn.visible = game != null and game.net.is_solo()
 	if menu_open:
 		mode_opt.select(0 if ctl.col_abs else 1)
 		dz_slider.set_value_no_signal(ctl.dead)
@@ -691,6 +706,12 @@ func _draw_map(vp: Vector2) -> void:
 	draw_rect(Rect2(mc - Vector2(ms, ms) * 0.5 - Vector2(8, 8), Vector2(ms, ms) + Vector2(16, 16)), Color(0.08, 0.16, 0.24, 0.88))
 	draw_circle(mc, Terrain.SEA_END * sc, Color(0.1, 0.22, 0.32, 0.95))
 	draw_circle(mc, Terrain.SEA_START * sc, Color(0.22, 0.3, 0.16, 0.95))
+	for shore in Terrain.lake_shores():
+		var lp := PackedVector2Array()
+		for p in shore:
+			lp.append(mc + p * sc)
+		if lp.size() >= 2:
+			draw_colored_polygon(lp, Color(0.1, 0.22, 0.32, 0.9))
 	for pts in road_lines:
 		var pp := PackedVector2Array()
 		for p in pts:

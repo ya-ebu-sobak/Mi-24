@@ -11,6 +11,10 @@ const TargetsDef = preload("res://targets.gd")
 const FX_DIST := 1500.0          # дальше от игрока эффекты (вспышки, искры, грунт) не создаются
 const FX_DIST2 := FX_DIST * FX_DIST
 
+# AABB построек ([центр: Vector3, половинные размеры: Vector3], ...) — из world.gd.
+# У всех клиентов одинаково (seed детерминирован), попадания в здания синхронны.
+var building_boxes: Array = []
+
 const PYLONS := [Vector3(-2.3, -0.35, -1.2), Vector3(2.3, -0.35, -1.2)]  # в осях корпуса: левый, правый
 const ATGM_RAILS := [Vector3(-3.4, -0.2, -1.6), Vector3(3.4, -0.2, -1.6)]  # пусковые рельсы ПТУР на внешнем крыле
 const POD_CAPACITY := 20
@@ -414,6 +418,8 @@ func _update_rockets(dt: float) -> void:
 			var th: Dictionary = targets.hit_segment(prev, r.pos)
 			if not th.is_empty():
 				hit = th["pos"]
+		if hit == null and not building_boxes.is_empty():
+			hit = _box_hit(prev, r.pos)
 		if hit == null:
 			hit = _ground_hit(prev, r.pos)
 		if hit != null:
@@ -449,6 +455,44 @@ func _guide_atgm(r: Rocket, dt: float) -> void:
 	var vdes: float = clampf(dist * 3.0, 80.0, ATGM_SPEED)
 	var desired: Vector3 = to / maxf(dist, 0.001) * vdes
 	r.vel = r.vel.lerp(desired, minf(1.0, ATGM_TURN * dt))
+
+# Проверка попадания отрезка в здание (ray-AABB slab-тест по всем боксам).
+# Возвращает точку попадания или null.
+func _box_hit(a: Vector3, b: Vector3):
+	var d := b - a
+	var best_t := INF
+	var best_p = null
+	for box in building_boxes:
+		var c: Vector3 = box[0]
+		var h: Vector3 = box[1]
+		var t0 := 0.0
+		var t1 := 1.0
+		var ok := true
+		for ax in 3:
+			var lo: float = c[ax] - h[ax]
+			var hi: float = c[ax] + h[ax]
+			var o: float = a[ax]
+			var dv: float = d[ax]
+			if absf(dv) < 0.0001:
+				if o < lo or o > hi:
+					ok = false
+					break
+			else:
+				var ta := (lo - o) / dv
+				var tb := (hi - o) / dv
+				if ta > tb:
+					var tmp := ta
+					ta = tb
+					tb = tmp
+				t0 = maxf(t0, ta)
+				t1 = minf(t1, tb)
+				if t0 > t1:
+					ok = false
+					break
+		if ok and t0 >= 0.0 and t0 <= 1.0 and t0 < best_t:
+			best_t = t0
+			best_p = a + d * t0
+	return best_p
 
 # Проверка пересечения отрезка с землёй (за кадр ракета пролетает ~5 м, берём шаг 2 м).
 func _ground_hit(a: Vector3, b: Vector3):
@@ -723,6 +767,14 @@ func _update_bullets(dt: float) -> void:
 					_explode(th["pos"], 0.55)
 				else:
 					_spark(th["pos"])
+				dead = true
+		if not dead and not building_boxes.is_empty():
+			var bp = _box_hit(prev, b.pos)
+			if bp != null:
+				if b.shell == SHELL_HE:
+					_explode(bp, 0.55)
+				else:
+					_spark(bp)
 				dead = true
 		if not dead:
 			var g = _ground_hit(prev, b.pos)
