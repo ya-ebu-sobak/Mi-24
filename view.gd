@@ -109,6 +109,9 @@ var lp := 0.0
 var ph_b := 0.0
 var ph_t := 0.0
 
+var _ccip_ms := 0
+var _ccip_sol := {}
+
 func setup(sim_ref, ctl_ref) -> void:
 	sim = sim_ref
 	ctl = ctl_ref
@@ -424,7 +427,11 @@ func update_sight(pos: Vector3, rot: Quaternion) -> void:
 		var fwd := rot * Vector3(0, 0, -1)
 		var rdir: Vector3 = (fwd + rot * Vector3.UP * weapons.LAUNCH_ELEV).normalized()
 		var launch: Vector3 = pos + rot * (weapons.PYLONS[0] + weapons.PYLONS[1]) * 0.5
-		var rsol := Ballistics.impact_point(launch, heli.vel, rdir, weapons.MUZZLE_SPEED, weapons.MOTOR_ACCEL, weapons.MOTOR_TIME, weapons.LIFETIME, targets)
+		var now := Time.get_ticks_msec()
+		if now - _ccip_ms >= 50:   # CCIP пересчитываем 20 раз/с, проецируем каждый кадр
+			_ccip_ms = now
+			_ccip_sol = Ballistics.impact_point(launch, heli.vel, rdir, weapons.MUZZLE_SPEED, weapons.MOTOR_ACCEL, weapons.MOTOR_TIME, weapons.LIFETIME, targets)
+		var rsol: Dictionary = _ccip_sol
 		if not rsol.is_empty() and not cam.is_position_behind(rsol["pos"]):
 			hud.ball_pos = cam.unproject_position(rsol["pos"])
 			hud.ball_kind = "С-8"

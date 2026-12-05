@@ -5,6 +5,9 @@ extends Node3D
 
 const Terrain = preload("res://terrain.gd")
 
+const ROAD_HALF := 5.0
+const DECK_HALF := 6.5
+
 var rng := RandomNumberGenerator.new()
 var terrain := Terrain.new()
 # AABB построек (центр + половинные размеры) — отдаётся weapons.gd для попаданий
@@ -58,6 +61,8 @@ func build(world_seed: int) -> void:
 	for i in n + 1:
 		for j in n + 1:
 			hs[i * (n + 1) + j] = Terrain.height(-size / 2 + i * grid_step, -size / 2 + j * grid_step)
+	# Сетка высот — источник истины для Terrain.surface() (юниты, дороги, мосты)
+	Terrain.set_grid(hs)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in n:
@@ -81,7 +86,6 @@ func build(world_seed: int) -> void:
 	add_child(terr)
 	_build_water()
 	_build_roads()
-	_build_bridges()
 	# площадка
 	var pad := MeshInstance3D.new()
 	var pm := CylinderMesh.new()
@@ -168,76 +172,89 @@ func _build_water() -> void:
 	water.position = Vector3(0, Terrain.WATER_LEVEL, 0)
 	add_child(water)
 
-# Ленты дорог по полилиниям terrain: шаг ~40 м, ширина ±5 м, чуть над рельефом
+# Дороги и мосты: единый меш из профилей Terrain.profiles() (шаг 10 м,
+# высота = реальный меш + 15 см, мокрые участки — настил моста).
 func _build_roads() -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var col := Color("3d3830")
-	for pts in terrain.roads():
-		for i in pts.size() - 1:
-			var a: Vector2 = pts[i]
-			var b: Vector2 = pts[i + 1]
-			var seg: float = a.distance_to(b)
-			var steps := maxi(1, int(ceil(seg / 40.0)))
-			for k in steps:
-				var t0 := float(k) / steps
-				var t1 := float(k + 1) / steps
-				var p0 := a.lerp(b, t0)
-				var p1 := a.lerp(b, t1)
-				var nv := (b - a).normalized()
-				var perp := Vector2(-nv.y, nv.x) * 5.0
-				var q0 := Vector3(p0.x - perp.x, _road_y(p0.x, p0.y), p0.y - perp.y)
-				var q1 := Vector3(p0.x + perp.x, _road_y(p0.x, p0.y), p0.y + perp.y)
-				var q2 := Vector3(p1.x - perp.x, _road_y(p1.x, p1.y), p1.y - perp.y)
-				var q3 := Vector3(p1.x + perp.x, _road_y(p1.x, p1.y), p1.y + perp.y)
-				for v in [q0, q1, q2, q1, q3, q2]:
-					st.set_color(col)
-					st.add_vertex(v)
+	st.set_smooth_group(-1)
+	var road_col := Color("3d3830")
+	var deck_col := Color("55524c")
+	var rail_col := Color("7a7264")
+	var pier_col := Color("6b675e")
+	for prof in Terrain.profiles():
+		var pts: PackedVector2Array = prof["pts"]
+		var ys: PackedFloat32Array = prof["y"]
+		var deck: PackedByteArray = prof["deck"]
+		var n := pts.size()
+		if n < 2:
+			continue
+		var nrm := PackedVector2Array()
+		nrm.resize(n)
+		for i in n:
+			var t := (pts[mini(i + 1, n - 1)] - pts[maxi(i - 1, 0)]).normalized()
+			nrm[i] = Vector2(-t.y, t.x)   # усреднённая нормаль — стыки без щелей
+		for i in n - 1:
+			var p0 := pts[i]
+			var p1 := pts[i + 1]
+			var n0 := nrm[i]
+			var n1 := nrm[i + 1]
+			if deck[i] == 1 and deck[i + 1] == 1:
+				_deck_seg(st, p0, p1, n0, n1, ys[i], ys[i + 1], deck_col, rail_col)
+				if i % 5 == 0:
+					_pier(st, p0, ys[i], pier_col)
+				continue
+			var a := _rv(p0 - n0 * ROAD_HALF, ys[i])
+			var b := _rv(p0 + n0 * ROAD_HALF, ys[i])
+			var c := _rv(p1 + n1 * ROAD_HALF, ys[i + 1])
+			var d := _rv(p1 - n1 * ROAD_HALF, ys[i + 1])
+			_quad(st, a, b, c, d, road_col)
+	st.generate_normals()
 	var rm := StandardMaterial3D.new()
 	rm.vertex_color_use_as_albedo = true
 	rm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	rm.roughness = 0.95
 	var roads := MeshInstance3D.new()
 	roads.mesh = st.commit()
 	roads.material_override = rm
 	add_child(roads)
 
-# Высота полотна дороги в точке: настил моста в коридоре переправы, иначе земля + 12 см
-func _road_y(x: float, z: float) -> float:
-	var by := Terrain.bridge_y(x, z)
-	if by > -1.0e8:
-		return by
-	return Terrain.surface(x, z) + 0.12
+# вершина ленты: не ниже реальной поверхности меша (поперечный уклон)
+func _rv(p: Vector2, y: float) -> Vector3:
+	return Vector3(p.x, maxf(y, Terrain.surface(p.x, p.y) + 0.1), p.y)
 
-# Мосты: настил (BoxMesh) и перила над каждым пролётом из terrain.bridges()
-func _build_bridges() -> void:
-	var bm := StandardMaterial3D.new()
-	bm.albedo_color = Color("5a4a38")
-	bm.roughness = 0.9
-	var rm := StandardMaterial3D.new()
-	rm.albedo_color = Color("6e5a42")
-	for br in Terrain.bridges():
-		var a: Vector2 = br["a"]
-		var b: Vector2 = br["b"]
-		var y: float = float(br["y"])
-		var mid := (a + b) * 0.5
-		var ln := a.distance_to(b)
-		var ang := atan2((b - a).normalized().x, (b - a).normalized().y)
-		var basis := Basis(Vector3.UP, ang)
-		# настил
-		var deck := MeshInstance3D.new()
-		var dm := BoxMesh.new()
-		dm.size = Vector3(14.0, 1.0, ln)
-		deck.mesh = dm
-		deck.material_override = bm
-		deck.transform = Transform3D(basis, Vector3(mid.x, y - 0.5, mid.y))
-		add_child(deck)
-		# перила по обоим краям
-		for side in [-1.0, 1.0]:
-			var rail := MeshInstance3D.new()
-			var rlm := BoxMesh.new()
-			rlm.size = Vector3(0.4, 1.1, ln)
-			rail.mesh = rlm
-			rail.material_override = rm
-			var off := basis * Vector3(side * 6.8, 0.0, 0.0)
-			rail.transform = Transform3D(basis, Vector3(mid.x, y + 0.05, mid.y) + off)
-			add_child(rail)
+func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color) -> void:
+	for v in [a, b, c, a, c, d]:
+		st.set_color(col)
+		st.add_vertex(v)
+
+func _deck_seg(st: SurfaceTool, p0: Vector2, p1: Vector2, n0: Vector2, n1: Vector2,
+		y0: float, y1: float, col: Color, rail_col: Color) -> void:
+	var a := Vector3(p0.x - n0.x * DECK_HALF, y0, p0.y - n0.y * DECK_HALF)
+	var b := Vector3(p0.x + n0.x * DECK_HALF, y0, p0.y + n0.y * DECK_HALF)
+	var c := Vector3(p1.x + n1.x * DECK_HALF, y1, p1.y + n1.y * DECK_HALF)
+	var d := Vector3(p1.x - n1.x * DECK_HALF, y1, p1.y - n1.y * DECK_HALF)
+	var dn := Vector3(0, -1.0, 0)
+	var up := Vector3(0, 1.0, 0)
+	_quad(st, a, b, c, d, col)                                   # проезжая часть
+	_quad(st, a + dn, d + dn, c + dn, b + dn, col.darkened(0.3)) # низ
+	_quad(st, a, d, d + dn, a + dn, col.darkened(0.15))          # борта
+	_quad(st, b, c, c + dn, b + dn, col.darkened(0.15))
+	_quad(st, a, d, d + up, a + up, rail_col)                    # перила
+	_quad(st, b, c, c + up, b + up, rail_col)
+
+func _pier(st: SurfaceTool, p: Vector2, y_deck: float, col: Color) -> void:
+	var bottom := Terrain.surface(p.x, p.y) - 0.5
+	var top := y_deck - 1.0
+	if top - bottom < 1.0:
+		return
+	var c := Vector3(p.x, (top + bottom) * 0.5, p.y)
+	var h := Vector3(1.4, (top - bottom) * 0.5, 1.4)
+	var v := [c + Vector3(-h.x, -h.y, -h.z), c + Vector3(h.x, -h.y, -h.z), c + Vector3(h.x, -h.y, h.z), c + Vector3(-h.x, -h.y, h.z),
+		c + Vector3(-h.x, h.y, -h.z), c + Vector3(h.x, h.y, -h.z), c + Vector3(h.x, h.y, h.z), c + Vector3(-h.x, h.y, h.z)]
+	_quad(st, v[0], v[1], v[2], v[3], col)
+	_quad(st, v[4], v[5], v[6], v[7], col)
+	_quad(st, v[0], v[1], v[5], v[4], col)
+	_quad(st, v[3], v[2], v[6], v[7], col)
+	_quad(st, v[0], v[3], v[7], v[4], col)
+	_quad(st, v[1], v[2], v[6], v[5], col)

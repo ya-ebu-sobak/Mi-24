@@ -14,30 +14,35 @@ const MOTOR_BLEND := 0.35
 # Луч из from по dir: первая цель (если задан targets.gd) или рельеф.
 # Шаг растёт с дальностью, у рельефа — дихотомия. Возвращает {} или {"dist", "id", "pos"}.
 static func ray_hit(from: Vector3, dir: Vector3, max_dist := 4500.0, targets = null) -> Dictionary:
+	var t_hit := max_dist
+	var hit_id := -1
+	if targets != null:
+		var r: Dictionary = targets.ray_target(from, dir, max_dist)
+		if not r.is_empty():
+			t_hit = r["t"]
+			hit_id = r["id"]
 	var t := 0.0
 	var prev := from
-	var step := 2.0
-	while t < max_dist:
-		t = minf(t + step, max_dist)
+	var step := 4.0
+	while t < t_hit:
+		t = minf(t + step, t_hit)
 		var p := from + dir * t
-		if targets != null:
-			var th: Dictionary = targets.hit_segment(prev, p)
-			if not th.is_empty():
-				return {"dist": from.distance_to(th["pos"]), "id": th["id"], "pos": th["pos"]}
-		if p.y <= Terrain.height(p.x, p.z):
+		if p.y <= Terrain.surface(p.x, p.z):
 			var a := prev
 			var b := p
 			for i in 8:
 				var m := a.lerp(b, 0.5)
-				if m.y <= Terrain.height(m.x, m.z):
+				if m.y <= Terrain.surface(m.x, m.z):
 					b = m
 				else:
 					a = m
 			return {"dist": from.distance_to(b), "id": -1, "pos": b}
 		prev = p
-		step = maxf(2.0, t * 0.01)
+		step = maxf(4.0, t * 0.02)
+	if hit_id >= 0:
+		return {"dist": t_hit, "id": hit_id, "pos": from + dir * t_hit}
 	return {}
-
+	
 # Угол возвышения ствола (рад) для настильной траектории (пушка):
 # малая ветвь решения sin(2θ) = g·R / v².
 static func gun_elevation(v: float, r: float) -> float:
@@ -69,7 +74,7 @@ static func impact_point(origin: Vector3, inherit: Vector3, dir: Vector3, muzzle
 	var p := origin
 	var vel := Vector3.ZERO
 	var t := 0.0
-	var dt := 0.02
+	var dt := 0.04
 	while t < lifetime:
 		var prev := p
 		if t < motor_t:
@@ -84,12 +89,12 @@ static func impact_point(origin: Vector3, inherit: Vector3, dir: Vector3, muzzle
 			var th: Dictionary = targets.hit_segment(prev, p)
 			if not th.is_empty():
 				return {"pos": th["pos"], "tof": t}
-		if p.y <= Terrain.height(p.x, p.z):
+		if p.y <= Terrain.surface(p.x, p.z):
 			var a := prev
 			var b := p
 			for i in 8:
 				var m := a.lerp(b, 0.5)
-				if m.y <= Terrain.height(m.x, m.z):
+				if m.y <= Terrain.surface(m.x, m.z):
 					b = m
 				else:
 					a = m

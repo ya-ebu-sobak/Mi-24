@@ -32,7 +32,7 @@ const AI_FAR_TICK := 0.2          # период редкого тика ИИ, �
 const FX_DIST := 900.0            # дальше от игрока искры не создаются
 const FX_DIST2 := FX_DIST * FX_DIST
 const HELI_RADIUS := 4.0          # сфера вертолёта для вражеских пуль
-const BULLET_LIFE := 3.0
+const BULLET_LIFE := 1.6
 const ROCKET_LIFE := 10.0
 
 # пулемёт (танк, БРДМ)
@@ -274,7 +274,7 @@ func _can_see(tg) -> bool:
 		return false
 	for i in range(1, 8):   # рельеф между юнитом и вертолётом закрывает обзор
 		var p: Vector3 = eye + to * (float(i) / 8.0)
-		if p.y < Terrain.height(p.x, p.z) + 1.0:
+		if p.y < Terrain.surface(p.x, p.z) + 1.0:
 			return false
 	return true
 
@@ -439,7 +439,7 @@ func _arty_ai(tg, dt: float, tempo_k: float = 1.0) -> void:
 	var aim: Vector2 = ereg.apos + Vector2.from_angle(rng.randf() * TAU) \
 			* absf(rng.randfn(0.0, ARTY_CEP * 0.85))
 	var muzzle: Vector3 = tg.pos + Vector3(0, 2.2, 0)
-	var to_t := Vector3(aim.x, Terrain.height(aim.x, aim.y), aim.y) - muzzle
+	var to_t := Vector3(aim.x, Terrain.surface(aim.x, aim.y), aim.y) - muzzle
 	var dist: float = Vector2(to_t.x, to_t.z).length()
 	var t_fly := dist / ARTY_SPEED_H
 	var horiz := Vector3(to_t.x, 0.0, to_t.z).normalized() * ARTY_SPEED_H
@@ -558,7 +558,7 @@ func _update_bullets(dt: float) -> void:
 					targets.hit(victim.id, b.dmg, -1, targets.Weapon.MG)
 					_spark(q2)
 					dead = true
-		if not dead and b.pos.y <= Terrain.height(b.pos.x, b.pos.z):
+		if not dead and b.pos.y <= Terrain.surface(b.pos.x, b.pos.z):
 			_spark(b.pos)
 			dead = true
 		if dead:
@@ -593,8 +593,8 @@ func _update_rockets(dt: float) -> void:
 					targets.hit(victim.id, rk.dmg, -1, rk.g_weapon)
 					hit_p = q2
 					done = true
-		if not done and rk.pos.y <= Terrain.height(rk.pos.x, rk.pos.z):
-			hit_p = Vector3(rk.pos.x, Terrain.height(rk.pos.x, rk.pos.z), rk.pos.z)
+		if not done and rk.pos.y <= Terrain.surface(rk.pos.x, rk.pos.z):
+			hit_p = Vector3(rk.pos.x, Terrain.surface(rk.pos.x, rk.pos.z), rk.pos.z)
 			done = true
 		if done:
 			if rk.g_dmg > 0.0:

@@ -95,7 +95,6 @@ class Rocket:
 	var dir := Vector3.ZERO       # фиксированное направление пуска (ось тяги)
 	var inherit := Vector3.ZERO   # скорость вертолёта на пуске (выклинивается за MOTOR_BLEND)
 	var guided := false
-	var light: OmniLight3D          # яркий двигатель ПТУР (видит стрелок)
 
 var heli
 var pods := [POD_CAPACITY, POD_CAPACITY]
@@ -131,6 +130,13 @@ var tracer_n := 0
 var tracer_mesh: BoxMesh
 var tracer_mat: StandardMaterial3D
 var gun_smoke: Array = []      # по узлу на ствол: мировая прозрачная дымка, остающаяся позади вспышки
+
+# Один постоянный свет на все ПТУР: не плодим OmniLight на лету (дорого по шейдерам).
+var atgm_light: OmniLight3D
+# Кэш линии прицеливания на тик: лазер наводит ПТУР, тяжёлый ray_hit — 20 раз/с.
+var _laser_cd := 0.0
+var _aim_origin := Vector3.ZERO
+var _aim_dir := Vector3(0, 0, -1)
 
 var rocket_mesh: CylinderMesh
 var rocket_mat: StandardMaterial3D
@@ -196,6 +202,13 @@ func _ready() -> void:
 		s.mesh = puff_mesh
 		add_child(s)
 		gun_smoke.append(s)
+
+	# Один постоянный источник света на все ПТУР: двигатель подсвечивает только текущую ракету.
+	atgm_light = OmniLight3D.new()
+	atgm_light.light_color = Color(1.0, 0.7, 0.35)
+	atgm_light.light_energy = 0.0
+	atgm_light.omni_range = 30.0
+	add_child(atgm_light)
 
 # ---------------------------------------------------------------- API
 
@@ -264,29 +277,46 @@ func step(dt: float, trigger: bool, gun_trigger: bool = false, rocket_shooter: i
 
 # Только полёт уже выпущенных снарядов (клиент коопа: стреляет хост, урон — через снапшоты)
 func step_visuals(dt: float) -> void:
-	_update_laser()
+	_update_laser(dt)
 	_update_rockets(dt)
 	_update_bullets(dt)
+	_update_atgm_light()
 
-# Лазер прицела: луч из дула вдоль турели до цели/рельефа. Считается раз в кадр,
-# ПТУРы наводятся на эту точку (у клиента свой cockpit — лазер есть и там)
-func _update_laser() -> void:
-	laser_valid = false
-	if heli.is_crashed:
+# Один общий OmniLight на все ПТУР: двигатель светится только у самой молодой
+# управляемой ракеты (пока работает её мотор). После MOTOR_TIME — гаснет.
+func _update_atgm_light() -> void:
+	var best = null
+	for r in rockets:
+		if r.guided and r.age < MOTOR_TIME:
+			best = r
+	if best == null:
+		atgm_light.light_energy = 0.0
 		return
-	# лазер нужен только наводящимся ПТУР — иначе луч на 4.5 км каждый тик впустую
+	atgm_light.light_energy = 5.0
+	atgm_light.global_position = best.pos
+
+# Лазер прицела: луч из дула вдоль турели до цели/рельефа.
+# Линия прицеливания — каждый тик (дёшево); тяжёлый ray_hit на 4.5 км — 20 раз/с.
+func _update_laser(dt: float) -> void:
 	var need := false
 	for rk in rockets:
 		if rk.guided:
 			need = true
 			break
-	if not need:
+	if not need or heli.is_crashed:
+		laser_valid = false
+		_laser_cd = 0.0
 		return
-	var res: Dictionary = Ballistics.ray_hit(gun_muzzle_world(), gun_dir_world(), 4500.0, targets)
-	if res.is_empty():
+	_aim_origin = gun_muzzle_world()
+	_aim_dir = gun_dir_world()
+	_laser_cd -= dt
+	if _laser_cd > 0.0:
 		return
-	laser_point = res["pos"]
-	laser_valid = true
+	_laser_cd = 0.05
+	var res: Dictionary = Ballistics.ray_hit(_aim_origin, _aim_dir, 4500.0, targets)
+	laser_valid = not res.is_empty()
+	if laser_valid:
+		laser_point = res["pos"]
 
 # ---------------------------------------------------------------- пуск
 
@@ -346,12 +376,6 @@ func _make_rocket(rpos: Vector3, rvel: Vector3, local: bool, shooter: int, atgm 
 	r.flame.position = Vector3(0, 0, 0.9)
 	if atgm:
 		r.flame.scale = Vector3.ONE * 2.4   # выраженный двигатель ПТУР
-		r.light = OmniLight3D.new()
-		r.light.light_color = Color(1.0, 0.7, 0.35)
-		r.light.light_energy = 5.0
-		r.light.omni_range = 30.0
-		r.light.position = Vector3(0, 0, 0.9)
-		r.node.add_child(r.light)
 	r.node.add_child(r.flame)
 	add_child(r.node)
 	_orient(r)
@@ -398,8 +422,6 @@ func _update_rockets(dt: float) -> void:
 			if r.age >= MOTOR_TIME and r.flame.visible:
 				r.flame.visible = false
 				r.trail.emitting = false
-				if r.light != null:
-					r.light.visible = false
 		elif r.age < MOTOR_TIME:
 			# маршевая скорость вдоль фиксированной оси пуска: тяга не тянет ракету за носом
 			# вертолёта, наследованная скорость выклинивается за MOTOR_BLEND
@@ -440,10 +462,11 @@ func _update_rockets(dt: float) -> void:
 
 # SACLOS: ракета летит в лазерную точку прицела; без захвата — в ближайшую точку луча турели
 # (но не ближе 30 м от дула, иначе ракета разворачивается назад и крутится у вертолёта);
-# у цели скорость снижается — ракета не проскакивает и не выписывает петлю вокруг точки
+# у цели скорость снижается — ракета не проскакивает и не выписывает петлю вокруг точки.
+# Линия прицеливания берётся из кэша _aim_origin/_aim_dir (обновляется _update_laser).
 func _guide_atgm(r: Rocket, dt: float) -> void:
-	var origin: Vector3 = gun_muzzle_world()
-	var adir: Vector3 = gun_dir_world()
+	var origin: Vector3 = _aim_origin
+	var adir: Vector3 = _aim_dir
 	var aim: Vector3
 	if laser_valid:
 		aim = laser_point
@@ -494,12 +517,13 @@ func _box_hit(a: Vector3, b: Vector3):
 			best_p = a + d * t0
 	return best_p
 
-# Проверка пересечения отрезка с землёй (за кадр ракета пролетает ~5 м, берём шаг 2 м).
+# Проверка пересечения отрезка с землёй по реальной поверхности меша
+# (юниты и взрывы живут на рендер-рельефе, а не на аналитическом height()).
 func _ground_hit(a: Vector3, b: Vector3):
-	var n := maxi(1, int(ceil(a.distance_to(b) / 2.0)))
+	var n := maxi(1, int(ceil(a.distance_to(b) / 4.0)))
 	for k in range(1, n + 1):
 		var p := a.lerp(b, float(k) / n)
-		var h := Terrain.height(p.x, p.z)
+		var h := Terrain.surface(p.x, p.z)
 		if p.y <= h:
 			return Vector3(p.x, h, p.z)
 	return null

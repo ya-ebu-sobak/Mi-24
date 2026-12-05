@@ -67,7 +67,7 @@ func right() -> Vector3:
 	return rot * Vector3(1, 0, 0)
 
 func agl() -> float:
-	return maxf(0.0, pos.y - GEAR - Terrain.height(pos.x, pos.z))
+	return maxf(0.0, pos.y - GEAR - Terrain.surface(pos.x, pos.z))
 
 func pitch_rad() -> float:
 	return asin(clampf(forward().y, -1.0, 1.0))
@@ -121,7 +121,7 @@ func _integrate(dt: float) -> void:
 	var vb := rot.inverse() * vel
 	var hs := Vector2(vb.x, vb.z).length()
 	var vf := maxf(0.0, -vb.z)
-	var agl_m := pos.y - GEAR - Terrain.height(pos.x, pos.z)
+	var agl_m := pos.y - GEAR - Terrain.surface(pos.x, pos.z)
 	# тяга: эффект переносной скорости, эффект земли, вихревое кольцо
 	# в хардкоре машина тяжелей: висение ближе к 0.75 циклика, запас тяги ~1.3g (как у загруженного Ми-24)
 	# повреждения: располагаемая мощность узлов (двигатели суммарно, один разрушен —
@@ -168,7 +168,7 @@ func _integrate(dt: float) -> void:
 	if ang > 1e-8:
 		rot = (rot * Quaternion(w.normalized(), ang)).normalized()
 	# земля
-	var gh := Terrain.height(pos.x, pos.z) + GEAR
+	var gh := Terrain.surface(pos.x, pos.z) + GEAR
 	if pos.y < gh:
 		var upv := rot * Vector3.UP
 		var tilt := acos(clampf(upv.y, -1.0, 1.0))

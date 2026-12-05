@@ -88,6 +88,11 @@ static func _river2_z(x: float) -> float:
 
 # Точная высота поверхности рендер-меша (билинейная интерполяция по ячейке сетки):
 # юниты и камера стоят на видимой земле, а не на аналитическом рельефе.
+static var _hgrid := PackedFloat32Array()
+
+static func set_grid(hs: PackedFloat32Array) -> void:
+	_hgrid = hs
+
 static func surface(x: float, z: float) -> float:
 	var step := SIZE / GRID_N
 	var fx := clampf((x + SIZE / 2.0) / step, 0.0, GRID_N - 0.0001)
@@ -96,17 +101,25 @@ static func surface(x: float, z: float) -> float:
 	var j := int(fz)
 	var tx := fx - i
 	var tz := fz - j
-	var h00 := height(-SIZE / 2.0 + i * step, -SIZE / 2.0 + j * step)
-	var h10 := height(-SIZE / 2.0 + (i + 1) * step, -SIZE / 2.0 + j * step)
-	var h01 := height(-SIZE / 2.0 + i * step, -SIZE / 2.0 + (j + 1) * step)
-	var h11 := height(-SIZE / 2.0 + (i + 1) * step, -SIZE / 2.0 + (j + 1) * step)
-	return lerpf(lerpf(h00, h10, tx), lerpf(h01, h11, tx), tz)
-
-# Высота «для ходьбы»: рельеф, а в коридоре моста — настил моста
-# (юниты переезжают реки по мостам, а не вброд).
-static func ground_height(x: float, z: float) -> float:
-	var h := height(x, z)
-	return maxf(h, bridge_y(x, z))
+	var ha: float
+	var hb: float
+	var hc: float
+	var hd: float
+	if _hgrid.size() == (GRID_N + 1) * (GRID_N + 1):
+		var n1 := GRID_N + 1
+		ha = _hgrid[i * n1 + j]
+		hb = _hgrid[(i + 1) * n1 + j]
+		hc = _hgrid[i * n1 + j + 1]
+		hd = _hgrid[(i + 1) * n1 + j + 1]
+	else:
+		ha = height(-SIZE / 2.0 + i * step, -SIZE / 2.0 + j * step)
+		hb = height(-SIZE / 2.0 + (i + 1) * step, -SIZE / 2.0 + j * step)
+		hc = height(-SIZE / 2.0 + i * step, -SIZE / 2.0 + (j + 1) * step)
+		hd = height(-SIZE / 2.0 + (i + 1) * step, -SIZE / 2.0 + (j + 1) * step)
+	# меш: треугольники (a,b,c) и (b,d,c)
+	if tx + tz <= 1.0:
+		return ha + (hb - ha) * tx + (hc - ha) * tz
+	return hd + (hc - hd) * (1.0 - tx) + (hb - hd) * (1.0 - tz)
 
 # Берега озёр — для отрисовки на карте (кэш в static var)
 static var _lake_shores: Array = []
@@ -148,8 +161,15 @@ const ROAD_EDGES := [
 
 const ROAD_STEP := 250.0
 
+# Профили дорог (по рёбрам) и мосты
+const PROFILE_STEP := 10.0
+const ROAD_LIFT := 0.15
+const BRIDGE_MARGIN := 80.0
+const BRIDGE_HALF := 7.0
+
 static var _roads: Array = []          # [PackedVector2Array, ...] — по ребру на полилинию
-static var _bridges: Array = []        # [{a, b, y, p}] — пролёты мостов
+static var _profiles: Array = []       # [{pts, y, deck}] на ребро
+static var _bridges: Array = []        # [{pts, y, lo, hi}] — пролёты для высоты юнитов
 
 # Полилинии дорог: лёгкая извилистость, к перекрёсткам сходит на нет
 static func roads() -> Array:
@@ -169,60 +189,121 @@ static func roads() -> Array:
 			var side := 140.0 * sin(s * 0.0013 + k * 2.1) * sin(PI * float(i) / float(n))
 			pts.append(pa + nv * s + perp * side)
 		_roads.append(pts)
-	_build_bridges_data()
+	_build_profiles()
 	return _roads
 
-static func _dist_seg(p: Vector2, a: Vector2, b: Vector2) -> float:
-	var ab := b - a
-	var t := clampf((p - a).dot(ab) / maxf(0.001, ab.length_squared()), 0.0, 1.0)
-	return p.distance_to(a + ab * t)
-
-# Мосты: ребро дороги пересекает реку — смена знака «расстояния до оси реки».
-# Настил выше самого высокого берега рядом с переправой.
-static func _build_bridges_data() -> void:
-	_bridges.clear()
-	for pts in _roads:
-		for i in pts.size() - 1:
-			var a: Vector2 = pts[i]
-			var b: Vector2 = pts[i + 1]
-			var f1 := a.x - _river1_x(a.y)
-			var f2 := b.x - _river1_x(b.y)
-			var g1 := a.y - _river2_z(a.x)
-			var g2 := b.y - _river2_z(b.x)
-			var cross := false
-			var t := 0.5
-			if f1 * f2 < 0.0:
-				t = f1 / (f1 - f2)
-				cross = true
-			elif g1 * g2 < 0.0:
-				t = g1 / (g1 - g2)
-				cross = true
-			if not cross:
-				continue
-			var nv := (b - a).normalized()
-			var pm := a.lerp(b, t)
-			# настил: максимальный берег в обе стороны вдоль дороги
-			var bank := 2.0
-			for s in [130.0, 220.0, 300.0]:
-				bank = maxf(bank, height(pm.x - nv.x * s, pm.y - nv.y * s))
-				bank = maxf(bank, height(pm.x + nv.x * s, pm.y + nv.y * s))
-			var half := 260.0
-			_bridges.append({"a": pm - nv * half, "b": pm + nv * half, "y": bank + 1.2, "p": pm})
-
-# Высота настила моста в точке (или -1e9, если вне пролёта)
-static func bridge_y(x: float, z: float) -> float:
-	if _bridges.is_empty():
+static func profiles() -> Array:
+	if _roads.is_empty():
 		roads()
+	return _profiles
+
+# Профили дорог и мостов:
+# 1) пересэмплируем каждое ребро с шагом PROFILE_STEP;
+# 2) высота дороги — реальный меш + ROAD_LIFT;
+# 3) мокрые участки (h < WATER_LEVEL) становятся мостом: настил линейно между
+#    берегами с въездом BRIDGE_MARGIN с каждой стороны;
+# 4) лёгкое сглаживание профиля (концы фиксированы — стыки на перекрёстках совпадают);
+# 5) страховка: настил не ниже земли (0.3 на мосту, 0.08 на обычной дороге).
+static func _build_profiles() -> void:
+	_profiles.clear()
+	_bridges.clear()
+	var mg := int(ceil(BRIDGE_MARGIN / PROFILE_STEP))
+	for src in _roads:
+		var pts := PackedVector2Array()
+		for i in src.size() - 1:
+			var a: Vector2 = src[i]
+			var b: Vector2 = src[i + 1]
+			var n := maxi(1, int(ceil(a.distance_to(b) / PROFILE_STEP)))
+			for s in n:
+				pts.append(a.lerp(b, float(s) / n))
+		pts.append(src[src.size() - 1])
+		var m := pts.size()
+		var gy := PackedFloat32Array()
+		var wet := PackedByteArray()
+		var y := PackedFloat32Array()
+		var deck := PackedByteArray()
+		gy.resize(m)
+		wet.resize(m)
+		y.resize(m)
+		deck.resize(m)
+		for i in m:
+			var h := surface(pts[i].x, pts[i].y)
+			gy[i] = h
+			wet[i] = 1 if h < WATER_LEVEL + 0.8 else 0
+			y[i] = h + ROAD_LIFT
+		var runs: Array = []
+		var q := 0
+		while q < m:
+			if wet[q] == 0:
+				q += 1
+				continue
+			var e := q
+			while true:
+				while e + 1 < m and wet[e + 1] == 1:
+					e += 1
+				var nxt := -1
+				for k in range(e + 2, mini(m, e + 2 * mg + 2)):
+					if wet[k] == 1:
+						nxt = k
+						break
+				if nxt < 0:
+					break
+				e = nxt
+			var s0 := maxi(0, q - mg)
+			var s1 := mini(m - 1, e + mg)
+			var y0 := gy[s0] + ROAD_LIFT
+			var y1 := gy[s1] + ROAD_LIFT
+			var span := maxf(1.0, float(s1 - s0))
+			for k in range(s0, s1 + 1):
+				y[k] = lerpf(y0, y1, float(k - s0) / span)
+				deck[k] = 1
+			runs.append([s0, s1])
+			q = e + 1
+		# сглаживание профиля (концы фиксированы — стыки рёбер в перекрёстках совпадают)
+		for _p in 2:
+			var ny := y.duplicate()
+			for k in range(1, m - 1):
+				ny[k] = y[k - 1] * 0.25 + y[k] * 0.5 + y[k + 1] * 0.25
+			y = ny
+		for k in m:
+			y[k] = maxf(y[k], gy[k] + (0.3 if deck[k] == 1 else 0.08))
+		for r in runs:
+			var bp := PackedVector2Array()
+			var by := PackedFloat32Array()
+			var lo := Vector2(INF, INF)
+			var hi := Vector2(-INF, -INF)
+			for k in range(int(r[0]), int(r[1]) + 1):
+				bp.append(pts[k])
+				by.append(y[k])
+				lo = Vector2(minf(lo.x, pts[k].x), minf(lo.y, pts[k].y))
+				hi = Vector2(maxf(hi.x, pts[k].x), maxf(hi.y, pts[k].y))
+			_bridges.append({"pts": bp, "y": by, "lo": lo - Vector2(BRIDGE_HALF + 3.0, BRIDGE_HALF + 3.0),
+				"hi": hi + Vector2(BRIDGE_HALF + 3.0, BRIDGE_HALF + 3.0)})
+		_profiles.append({"pts": pts, "y": y, "deck": deck})
+
+# Высота настила в точке (или -1e9 вне моста)
+static func bridge_y(x: float, z: float) -> float:
+	if _roads.is_empty():
+		roads()
+	var p := Vector2(x, z)
 	for br in _bridges:
-		if _dist_seg(Vector2(x, z), br["a"], br["b"]) < 9.0:
-			return float(br["y"])
+		var lo: Vector2 = br["lo"]
+		var hi: Vector2 = br["hi"]
+		if x < lo.x or x > hi.x or z < lo.y or z > hi.y:
+			continue
+		var bp: PackedVector2Array = br["pts"]
+		var by: PackedFloat32Array = br["y"]
+		for i in bp.size() - 1:
+			var a := bp[i]
+			var ab := bp[i + 1] - a
+			var t := clampf((p - a).dot(ab) / maxf(0.001, ab.length_squared()), 0.0, 1.0)
+			if p.distance_to(a + ab * t) < BRIDGE_HALF:
+				return lerpf(by[i], by[i + 1], t)
 	return -1e9
 
-# Данные мостов для world.gd (меши настилов и перил)
-static func bridges() -> Array:
-	if _bridges.is_empty():
-		roads()
-	return _bridges
+# Ходовая высота под юнитом: земля или настил моста — что выше
+static func ground_height(x: float, z: float) -> float:
+	return maxf(surface(x, z), bridge_y(x, z))
 
 # Полилиния одного ребра (для маршрутов)
 static func _edge_pts(u: int, v: int) -> PackedVector2Array:
@@ -309,7 +390,8 @@ static func nav_route(from: Vector2, to: Vector2) -> Dictionary:
 		cum.append(ln)
 	return {"pts": pts, "cum": cum, "len": ln}
 
-# Точка на маршруте по пройденной дистанции s (движение по дуге-длине)
+# Точка на маршруте по пройденной дистанции s (движение по дуге-длине).
+# Бинарный поиск сегмента: дёшево вызывать каждый тик для всех юнитов.
 static func path_point(route: Dictionary, s: float) -> Vector2:
 	var pts: PackedVector2Array = route["pts"]
 	var cum: PackedFloat32Array = route["cum"]
@@ -319,8 +401,13 @@ static func path_point(route: Dictionary, s: float) -> Vector2:
 		return pts[0]
 	if s >= float(route["len"]):
 		return pts[pts.size() - 1]
-	var i := 0
-	while i < cum.size() - 1 and cum[i + 1] < s:
-		i += 1
-	var t := (s - cum[i]) / maxf(0.001, cum[i + 1] - cum[i])
-	return pts[i].lerp(pts[i + 1], t)
+	var lo := 0
+	var hi := cum.size() - 1
+	while hi - lo > 1:
+		var mid := (lo + hi) >> 1
+		if cum[mid] < s:
+			lo = mid
+		else:
+			hi = mid
+	var t := (s - cum[lo]) / maxf(0.001, cum[lo + 1] - cum[lo])
+	return pts[lo].lerp(pts[lo + 1], t)

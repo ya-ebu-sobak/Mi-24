@@ -95,6 +95,9 @@ const LOD_MID2 := LOD_MID * LOD_MID
 const FX_DIST := 1500.0           # дальше от игрока частицы (дым, взрывы) не создаются — всё равно не видно
 const FX_DIST2 := FX_DIST * FX_DIST
 
+# Сетка целей для hit_segment: ячейки GRID_CELL метров, перестраивается каждый физкадр
+const GRID_CELL := 64.0
+
 class Regiment:
 	var side := Side.OPFOR
 	var type := "line"
@@ -176,21 +179,19 @@ var targets: Array = []
 var regiments: Array = []
 var seed_used := 0
 var heli                       # heli.gd, выставляет sim: пехота спешивается, когда вертолёт близко
-var wreck_mat: StandardMaterial3D
 var bake_mat: StandardMaterial3D
 var _bake_tint := Color(1, 1, 1)   # краска текущего юнита: враги зелёные, свои чёрные
 const TINT_FOE := Color(0.45, 1.0, 0.5)
 const TINT_ALLY := Color(0.22, 0.22, 0.24)
 var _bake_boxes: Array = []
+var _grid := {}                    # пространственная сетка целей (hit_segment)
+var _wreck_cache := {}             # ArrayMesh остовов по типу (tank/brdm/...)
 var smoke_mesh: SphereMesh
 var soldier_mesh: BoxMesh
 var _sep_t := 0.0
 var _lod_n := 0                  # счётчик физкадров: слоты отложенного обновления моделей (LOD)
 
 func _ready() -> void:
-	wreck_mat = StandardMaterial3D.new()
-	wreck_mat.albedo_color = Color(0.08, 0.08, 0.07)
-	wreck_mat.roughness = 1.0
 	bake_mat = StandardMaterial3D.new()
 	bake_mat.vertex_color_use_as_albedo = true
 	bake_mat.vertex_color_is_srgb = true
@@ -249,6 +250,7 @@ func spawn(world_seed: int, specs: Array = []) -> void:
 	for tg in targets:
 		if tg.alive and tg.kind == "squad":
 			_place(tg)
+	_rebuild_grid()
 
 # Депо/завод (шаг 3): стационарная структура без полка, смотрит в сторону центра карты.
 func _spawn_structure(sp: Dictionary, kind: String, rng: RandomNumberGenerator) -> void:
@@ -451,12 +453,21 @@ func _clear_world() -> void:
 	clock = 0.0
 	_sep_t = 0.0
 	specs_used = []
+	_grid.clear()
 
 # Блоки техники копятся и запекаются в один меш (один draw-call на юнит)
 func _box(_parent: Node3D, size: Vector3, p: Vector3, col: Color) -> void:
 	_bake_boxes.append([size, p, col])
 
 func _bake(n: Node3D) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = _boxes_mesh(_bake_tint)
+	mi.material_override = bake_mat
+	n.add_child(mi)
+
+# Упаковка накопленных боксов в ArrayMesh с тонировкой; чистит _bake_boxes.
+# Используется и для моделей юнитов, и для обгоревших остовов (_wreck_mesh).
+func _boxes_mesh(tint: Color) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for bx in _bake_boxes:
@@ -475,13 +486,10 @@ func _bake(n: Node3D) -> void:
 				var q := [ctr - u - v, ctr + u - v, ctr + u + v, ctr - u + v]
 				for qi in [0, 1, 2, 0, 2, 3]:
 					st.set_normal(nrm)
-					st.set_color(col * _bake_tint)
+					st.set_color(col * tint)
 					st.add_vertex(q[qi])
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
-	mi.material_override = bake_mat
-	n.add_child(mi)
 	_bake_boxes = []
+	return st.commit()
 
 # Техника собирается из простых блоков (_make_node): танки — боксы, без импортных моделей.
 func _make_node(kind: String, rng: RandomNumberGenerator) -> Node3D:
@@ -575,6 +583,7 @@ func _physics_process(dt: float) -> void:
 	for tg in targets:
 		if tg.alive and tg.kind == "squad":
 			_place(tg)
+	_rebuild_grid()
 	for tg in targets:
 		tg.sep = tg.sep.lerp(tg.sep2, minf(1.0, dt * 8.0))
 	_sep_t += dt
@@ -925,33 +934,83 @@ func armor_factor(tg: Target, weapon: int) -> float:
 	var f: Array = DMG_FACTOR.get(weapon, [1.0, 1.0, 1.0])
 	return f[tg.armor]
 
-# Первое пересечение отрезка a→b с целью. Возвращает {} или {"id", "pos"}.
-# Спрятанные цели (пехота в кузове, орудие на буксире) пуль не перекрывают.
-func hit_segment(a: Vector3, b: Vector3) -> Dictionary:
-	var best := {}
-	var best_t := 2.0
-	var ab := b - a
-	var l2 := ab.length_squared()
-	# грубая отсечка по прямоугольнику отрезка (макс. радиус цели 16 м) — до дорогих проверок
-	var lo_x := minf(a.x, b.x) - 20.0
-	var hi_x := maxf(a.x, b.x) + 20.0
-	var lo_z := minf(a.z, b.z) - 20.0
-	var hi_z := maxf(a.z, b.z) + 20.0
+# Пересборка пространственной сетки целей: ячейки GRID_CELL метров, только живые.
+# Вызывается в конце spawn() и каждый физкадр после _place (позиции актуальны).
+func _rebuild_grid() -> void:
+	_grid.clear()
 	for tg in targets:
 		if not tg.alive:
 			continue
-		var tp: Vector3 = tg.pos
-		if tp.x < lo_x or tp.x > hi_x or tp.z < lo_z or tp.z > hi_z:
-			continue
-		if not is_exposed(tg):
+		var key := Vector2i(floori(tg.pos.x / GRID_CELL), floori(tg.pos.z / GRID_CELL))
+		var lst = _grid.get(key)
+		if lst == null:
+			_grid[key] = [tg]
+		else:
+			lst.append(tg)
+
+# Параметр t на отрезке a→a+ab (длина² = l2), при котором ближайшая точка к сфере
+# цели попадает внутрь её радиуса. -1 — нет пересечения/спрятана.
+func _seg_t(tg: Target, a: Vector3, ab: Vector3, l2: float) -> float:
+	if not tg.alive or not is_exposed(tg):
+		return -1.0
+	var c: Vector3 = tg.pos + Vector3(0, tg.radius * 0.55, 0)
+	var t := 0.0 if l2 < 0.000001 else clampf((c - a).dot(ab) / l2, 0.0, 1.0)
+	return t if (a + ab * t).distance_to(c) <= tg.radius else -1.0
+
+# Первое пересечение отрезка a→b с целью: {} или {"id", "pos"}. Идёт только по ячейкам сетки у отрезка.
+func hit_segment(a: Vector3, b: Vector3) -> Dictionary:
+	var ab := b - a
+	var l2 := ab.length_squared()
+	var best_t := 2.0
+	var best_tg = null
+	var x0 := floori((minf(a.x, b.x) - 20.0) / GRID_CELL)
+	var x1 := floori((maxf(a.x, b.x) + 20.0) / GRID_CELL)
+	var z0 := floori((minf(a.z, b.z) - 20.0) / GRID_CELL)
+	var z1 := floori((maxf(a.z, b.z) + 20.0) / GRID_CELL)
+	if (x1 - x0 + 1) * (z1 - z0 + 1) > 100:   # очень длинный отрезок — полный перебор
+		for tg in targets:
+			var t := _seg_t(tg, a, ab, l2)
+			if t >= 0.0 and t < best_t:
+				best_t = t
+				best_tg = tg
+	else:
+		for cx in range(x0, x1 + 1):
+			for cz in range(z0, z1 + 1):
+				var lst = _grid.get(Vector2i(cx, cz))
+				if lst == null:
+					continue
+				for tg in lst:
+					var t := _seg_t(tg, a, ab, l2)
+					if t >= 0.0 and t < best_t:
+						best_t = t
+						best_tg = tg
+	if best_tg == null:
+		return {}
+	return {"id": best_tg.id, "pos": a + ab * best_t}
+
+# Луч (dir нормализован) против сфер целей: аналитически, один проход по целям
+func ray_target(o: Vector3, d: Vector3, max_t: float) -> Dictionary:
+	var best_t := max_t
+	var best_id := -1
+	for tg in targets:
+		if not tg.alive:
 			continue
 		var c: Vector3 = tg.pos + Vector3(0, tg.radius * 0.55, 0)
-		var t := 0.0 if l2 < 0.000001 else clampf((c - a).dot(ab) / l2, 0.0, 1.0)
-		var q := a + ab * t
-		if q.distance_to(c) <= tg.radius and t < best_t:
-			best_t = t
-			best = {"id": tg.id, "pos": q}
-	return best
+		var oc := c - o
+		var tc := oc.dot(d)
+		if tc < -tg.radius or tc > best_t + tg.radius:
+			continue
+		var d2 := oc.length_squared() - tc * tc
+		var r2: float = tg.radius * tg.radius
+		if d2 > r2:
+			continue
+		var t0 := maxf(tc - sqrt(r2 - d2), 0.0)
+		if t0 < best_t and is_exposed(tg):
+			best_t = t0
+			best_id = tg.id
+	if best_id < 0:
+		return {}
+	return {"id": best_id, "t": best_t}
 
 # Единая точка нанесения урона (weapon — тип боеприпаса, определяет урон по броне).
 # На клиенте урон только запрашивается.
@@ -1001,20 +1060,15 @@ func _fx_far(p: Vector3) -> bool:
 	var dz: float = p.z - heli.pos.z
 	return dx * dx + dz * dz > FX_DIST2
 
-func _paint_wreck(n: Node) -> void:
-	for c in n.get_children():
-		if c is MeshInstance3D:
-			c.material_override = wreck_mat
-		_paint_wreck(c)
-
+# Уничтожение: скрыть или превратить в обгоревший остов, поднять дым (если рядом).
+# Пехота, погибшая в кузове, просто исчезает — остов не остаётся.
 func _destroy(tg: Target) -> void:
 	tg.alive = false
 	tg.hp = 0.0
-	if tg.kind == "squad":
-		tg.node.visible = false
+	if tg.kind == "squad" and tg.aux < 0.0 and tg.dismount_t < 0.0:
+		tg.node.visible = false   # погиб в кузове — ничего не остаётся
 		return
-	_paint_wreck(tg.node)
-	# дым — один затягивающийся клуб (one_shot), через 4 с узел освобождается; вдали от игрока не создаём
+	_make_wreck(tg)
 	if _fx_far(tg.pos):
 		return
 	var sm := CPUParticles3D.new()
@@ -1036,6 +1090,79 @@ func _destroy(tg: Target) -> void:
 	tg.node.add_child(sm)
 	sm.emitting = true
 	get_tree().create_timer(4.0).timeout.connect(sm.queue_free)
+
+# Замена модели юнита на обгоревший остов (без колёс/гусениц, плоский на земле).
+# Остов лежит на земле там, где стоял, с детерминированным небольшим поворотом.
+func _make_wreck(tg: Target) -> void:
+	for c in tg.node.get_children():
+		c.queue_free()
+	var kind := "truck" if tg.kind == "convoy" else tg.kind
+	var mi := MeshInstance3D.new()
+	mi.mesh = _wreck_mesh(kind)
+	mi.material_override = bake_mat
+	tg.node.add_child(mi)
+	tg.node.visible = true
+	var yaw := Basis(Vector3.UP, sin(float(tg.id) * 2.3) * 0.4)
+	tg.node.global_transform = Transform3D(yaw * Basis.looking_at(tg.dir, Vector3.UP), tg.pos)
+
+# Обгоревший остов по типу юнита: без колёс/гусениц, детали рассыпаны/упали, сверху пепел.
+# Меш кэшируется по типу — пересобирается только один раз.
+func _wreck_mesh(kind: String) -> ArrayMesh:
+	if _wreck_cache.has(kind):
+		return _wreck_cache[kind]
+	_bake_boxes = []
+	var burnt := Color(0.07, 0.065, 0.06)
+	var rust := Color(0.16, 0.11, 0.07)
+	var ash := Color(0.03, 0.03, 0.03)
+	match kind:
+		"tank":
+			_box(null, Vector3(3.0, 0.9, 6.8), Vector3(0, 0.45, 0), burnt)
+			_box(null, Vector3(0.8, 0.7, 7.4), Vector3(-1.5, 0.35, 0), rust)
+			_box(null, Vector3(0.8, 0.7, 7.4), Vector3(1.5, 0.35, 0), rust)
+			_box(null, Vector3(2.3, 0.7, 3.0), Vector3(1.0, 1.25, 0.9), burnt)   # сорванная башня
+			_box(null, Vector3(0.2, 0.2, 3.4), Vector3(2.6, 0.15, -1.8), rust)   # ствол на земле
+			_box(null, Vector3(5.0, 0.06, 9.0), Vector3(0, 0.03, 0), ash)
+		"brdm":
+			_box(null, Vector3(2.4, 0.9, 5.4), Vector3(0, 0.45, 0), burnt)
+			_box(null, Vector3(1.8, 0.5, 1.8), Vector3(0.4, 1.15, -0.8), rust)
+			_box(null, Vector3(4.0, 0.06, 7.0), Vector3(0, 0.03, 0), ash)
+		"aa":
+			_box(null, Vector3(2.4, 0.5, 6.5), Vector3(0, 0.4, 0), burnt)
+			_box(null, Vector3(2.4, 1.2, 1.8), Vector3(0, 1.1, -2.2), burnt)
+			_box(null, Vector3(2.5, 0.9, 3.8), Vector3(0, 0.95, 1.2), rust)
+			_box(null, Vector3(0.14, 0.14, 3.2), Vector3(-0.8, 1.6, -0.4), rust)
+			_box(null, Vector3(4.0, 0.06, 8.0), Vector3(0, 0.03, 0), ash)
+		"truck":
+			_box(null, Vector3(2.4, 0.5, 6.5), Vector3(0, 0.4, 0), burnt)
+			_box(null, Vector3(2.4, 1.2, 1.8), Vector3(0, 1.0, -2.2), burnt)
+			_box(null, Vector3(2.5, 1.0, 3.8), Vector3(0, 1.0, 1.2), rust)
+			_box(null, Vector3(4.0, 0.06, 8.0), Vector3(0, 0.03, 0), ash)
+		"arty":
+			_box(null, Vector3(0.5, 0.4, 3.4), Vector3(-1.1, 0.3, 0.8), burnt)
+			_box(null, Vector3(0.5, 0.4, 3.4), Vector3(1.1, 0.3, 0.8), burnt)
+			_box(null, Vector3(2.2, 1.0, 0.25), Vector3(0, 0.5, 1.6), rust)
+			_box(null, Vector3(0.22, 0.22, 5.2), Vector3(0.5, 0.2, -1.6), rust)
+			_box(null, Vector3(4.0, 0.06, 7.5), Vector3(0, 0.03, 0), ash)
+		"squad":
+			for off in [Vector3.ZERO, Vector3(-1.1, 0, 1.0), Vector3(1.1, 0, 1.0), Vector3(-2.0, 0, 2.0), Vector3(2.0, 0, 2.0)]:
+				_box(null, Vector3(0.5, 0.2, 1.5), off + Vector3(0, 0.1, 0), burnt)
+		"depot":
+			_box(null, Vector3(14, 1.6, 8), Vector3(-8, 0.8, -4), burnt)
+			_box(null, Vector3(14, 2.2, 8), Vector3(8, 1.1, -4), rust)
+			_box(null, Vector3(10, 1.0, 6), Vector3(0, 0.5, 6), burnt)
+			_box(null, Vector3(4, 2.0, 4), Vector3(14, 1.0, 5), rust)
+			_box(null, Vector3(36, 0.06, 24), Vector3(0, 0.03, 2), ash)
+		"factory":
+			_box(null, Vector3(30, 3.0, 16), Vector3(0, 1.5, 0), burnt)
+			_box(null, Vector3(14, 2.0, 12), Vector3(-20, 1.0, 10), rust)
+			_box(null, Vector3(3, 3.0, 16), Vector3(14, 1.5, -10), rust)   # упавшая труба
+			_box(null, Vector3(8, 1.5, 8), Vector3(20, 0.75, 8), burnt)
+			_box(null, Vector3(60, 0.06, 40), Vector3(0, 0.03, 0), ash)
+		_:
+			_box(null, Vector3(2.4, 0.9, 5.0), Vector3(0, 0.45, 0), burnt)
+	var mesh := _boxes_mesh(Color(1, 1, 1))
+	_wreck_cache[kind] = mesh
+	return mesh
 
 # ---------------------------------------------------------------- сеть
 
