@@ -97,13 +97,12 @@ var head_max := Vector2.ZERO
 var shake_t := 0.0
 var _prev_rot := Quaternion.IDENTITY   # кадр назад — для стабилизатора прицела
 var _rot_init := false
-var stab_head := Vector2.ZERO    # стабилизатор пилота: компенсация в камере (T)
+var _reticle_smooth := PackedVector2Array()   # сглаженный контур прицельного стекла
 
 const OBS_SPEED := 70.0        # скорость свободного полёта наблюдателя, м/с
-const STAB_GAIN := 0.6         # доля компенсации у стрелка (не идеальный)
-const STAB_PILOT_GAIN := 1.0   # пилот: полное удержание точки на медленных вращениях
-const STAB_HOLD_RATE := 0.5    # до этой скорости вращения — полное удержание, рад/с
-const STAB_BREAK_RATE := 1.8   # выше — почти ничего не удерживается (резкие манёвры)
+const STAB_GAIN := 0.9         # доля компенсации у стрелка
+const STAB_HOLD_RATE := 0.35   # до этой скорости вращения — полное удержание, рад/с
+const STAB_BREAK_RATE := 2.6   # выше — почти ничего не удерживается (резкие манёвры)
 
 var lp := 0.0
 var ph_b := 0.0
@@ -203,7 +202,7 @@ func set_seat(s: int) -> void:
 	seat = s
 	rmb_zoom = false
 	gun_cam_on = false
-	stab_head = Vector2.ZERO
+	_reticle_smooth = PackedVector2Array()
 	_rot_init = false
 
 func reset_view() -> void:
@@ -214,7 +213,7 @@ func reset_view() -> void:
 	rmb_zoom = false
 	gun_cam_on = false
 	thermal_on = false
-	stab_head = Vector2.ZERO
+	_reticle_smooth = PackedVector2Array()
 	obs_pos = Vector3(0, 60, 120)
 	_rot_init = false
 
@@ -333,10 +332,7 @@ func update(d: float) -> void:
 	if seat == Roles.Seat.OBSERVER:
 		cb = Basis.from_euler(Vector3(head.y, head.x, 0.0))
 	else:
-		var pb := hb
-		if seat == Roles.Seat.PILOT and stab_head != Vector2.ZERO:
-			pb = Basis.from_euler(Vector3(stab_head.y, stab_head.x, 0.0)) * hb
-		cb = Basis(rot) * (weapons.gun_basis() if gun_cam else pb)
+		cb = Basis(rot) * (weapons.gun_basis() if gun_cam else hb)
 	# эффект камеры тепловизора: лёгкое дрожание картинки
 	if gun_cam and thermal_on:
 		cb = cb * Basis.from_euler(Vector3(sin(shake_t * 7.3) * 0.002, sin(shake_t * 5.1) * 0.002, sin(shake_t * 9.7) * 0.0015))
@@ -383,8 +379,12 @@ func update(d: float) -> void:
 				"friend": tg.side != targets.Side.OPFOR})
 		hud.units = units
 	fill_audio()
-	update_reticle(pos, rot)
+	update_reticle(pos, rot, d)
 	update_sight(pos, rot)
+	if hud.thermal:
+		_update_heat_spots(targets)
+	elif not hud.heat_spots.is_empty():
+		hud.heat_spots = []
 
 # Баллистический вычислитель. Пилот: CCIP — непрерывный расчёт точки падения
 # С-8 и пушки от текущих положения/скорости вертолёта, без дальномера.
@@ -471,32 +471,23 @@ func stab_compensation(dt: float, active: bool) -> Vector2:
 		_rot_init = true
 		_prev_rot = sim.heli.rot
 		return Vector2.ZERO
-	var fwd_p: Vector3 = _prev_rot * Vector3(0, 0, -1)
-	var fwd_c: Vector3 = sim.heli.rot * Vector3(0, 0, -1)
+	var rel: Quaternion = _prev_rot.inverse() * sim.heli.rot
 	_prev_rot = sim.heli.rot
 	if not active or dt <= 0.0:
-		# у пилота компенсация живёт в камере — при выключении плавно возвращаем
-		if seat == Roles.Seat.PILOT:
-			stab_head = stab_head.move_toward(Vector2.ZERO, 1.5 * dt)
 		return Vector2.ZERO
-	var dq: Quaternion = sim.heli.rot
-	var dd := fwd_c - fwd_p
-	var dyaw := -dd.dot(dq * Vector3.RIGHT)
-	var dpitch := dd.dot(dq * Vector3.UP)
-	var rate := dd.length() / dt
+	# дельта поворота корпуса в осях тела: крен не смешивает рыскание с тангажом,
+	# поэтому компенсация не начинает тянуть турель вбок при развороте вертолёта
+	var f: Vector3 = rel * Vector3(0, 0, -1)
+	var dyaw := atan2(-f.x, -f.z)
+	var dpitch := asin(clampf(f.y, -1.0, 1.0))
+	var rate := rel.get_angle() / maxf(dt, 0.0001)
 	# медленные вращения — полное удержание точки; резкие манёвры — стабилизатор сдаётся
 	var t := clampf((rate - STAB_HOLD_RATE) / (STAB_BREAK_RATE - STAB_HOLD_RATE), 0.0, 1.0)
 	t = t * t * (3.0 - 2.0 * t)
-	var kmax := STAB_PILOT_GAIN if seat == Roles.Seat.PILOT else STAB_GAIN
-	var k := kmax * (1.0 - (kmax - 0.15) * t)
-	var v := Vector2(-dyaw * k, -dpitch * k)
-	if seat == Roles.Seat.PILOT:
-		# компенсация уходит в камеру (голову), а не в турель
-		stab_head.x = wrapf(stab_head.x + v.x, -PI, PI)
-		stab_head.y = clampf(stab_head.y + v.y, -1.2, 1.2)
-	return v
+	var k := STAB_GAIN * (1.0 - (STAB_GAIN - 0.2) * t)
+	return Vector2(-dyaw * k, -dpitch * k)
 
-func update_reticle(pos: Vector3, rot: Quaternion) -> void:
+func update_reticle(pos: Vector3, rot: Quaternion, d: float) -> void:
 	# прицел на стекле — только у пилота; у стрелка в камере из пушки свой HUD
 	if seat != Roles.Seat.PILOT:
 		hud.reticle_visible = false
@@ -508,10 +499,36 @@ func update_reticle(pos: Vector3, rot: Quaternion) -> void:
 		var w := pos + rot * v
 		if cam.is_position_behind(w):
 			hud.reticle_visible = false
+			_reticle_smooth = PackedVector2Array()
 			return
 		poly.append(cam.unproject_position(w))
-	hud.glass_poly = poly
+	# лёгкое сглаживание — контур не дёргается от расхождения физики и рендера
+	if _reticle_smooth.size() != poly.size():
+		_reticle_smooth = poly.duplicate()
+	else:
+		var k := 1.0 - exp(-22.0 * d)
+		for i in poly.size():
+			_reticle_smooth[i] = _reticle_smooth[i].lerp(poly[i], k)
+	hud.glass_poly = _reticle_smooth
 	hud.reticle_visible = true
+
+# Тепловизор: «горячие пятна» только юнитов (техника и пехота, свои и чужие).
+# Здания и рельеф в кадре остаются холодными — их подсвечивает шейдер HUD.
+func _update_heat_spots(targets) -> void:
+	var arr: Array = []
+	var eye := cam.global_position
+	for tg in targets.targets:
+		if not tg.alive or tg.kind == "depot" or tg.kind == "factory":
+			continue
+		var p: Vector3 = tg.pos + Vector3(0, 1.5, 0)
+		if cam.is_position_behind(p):
+			continue
+		var dist := p.distance_to(eye)
+		if dist > 3000.0:
+			continue
+		arr.append({"p": cam.unproject_position(p),
+			"r": clampf(1100.0 / maxf(dist, 20.0), 3.0, 30.0)})
+	hud.heat_spots = arr
 
 # Звук двигателя: секунда шума с модуляцией лопастей записана один раз и зациклена;
 # обороты — это pitch_scale, громкость — volume_db (раньше каждый кадр считались тысячи сэмплов)

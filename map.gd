@@ -8,9 +8,10 @@ extends Control
 
 const Campaign = preload("res://campaign.gd")
 const Targets = preload("res://targets.gd")
+const Terrain = preload("res://terrain.gd")
 
-const EXT_X := 8200.0            # половина ширины карты, м (завод стоит на ±7600)
-const EXT_Y := 3400.0            # половина высоты карты, м
+const EXT_X := 12000.0           # половина ширины карты, м (завод стоит на ±10500)
+const EXT_Y := 5600.0            # половина высоты карты, м
 const COL_GRID := Color(1, 1, 1, 0.05)
 const COL_FRONT := Color(1, 1, 1, 0.35)
 const COL_TEXT := Color(0.75, 0.8, 0.7)
@@ -79,6 +80,11 @@ func _draw() -> void:
 		draw_circle(_px(a.lerp(b, 0.4), sc, off), 3.0, side_col(int(cv["side"])))
 	for st in state.get("structures", []):
 		_draw_structure(f, st, sc, off)
+	# наша база
+	var base_p := _px(Vector2(Terrain.BASE_X, Terrain.BASE_Z), sc, off)
+	draw_rect(Rect2(base_p - Vector2(8, 8), Vector2(16, 16)), Color(COL_ALLY, 0.2))
+	draw_rect(Rect2(base_p - Vector2(8, 8), Vector2(16, 16)), COL_ALLY, false, 1.5)
+	draw_string(f, base_p + Vector2(-4.0, 4.0), "Б", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.85))
 	for reg in state.get("regiments", []):
 		_draw_regiment(f, reg, sc, off, hardcore, spotted)
 	var ly := size.y - legend_h + 16.0

@@ -46,6 +46,7 @@ var heli_pos := Vector2.ZERO
 var heli_fwd := Vector2(0, 1)
 var obs_pos := Vector2.ZERO
 var thermal := false            # активен тепловизор стрелка (N)
+var heat_spots: Array = []      # «горячие» юниты в кадре: [{p: Vector2, r: float}]
 
 # Прицельный комплекс: баллистические марки, захват, упреждение
 var rng_valid := false
@@ -188,13 +189,12 @@ float hash(vec2 p) {
 void fragment() {
 \tvec3 c = textureLod(screen_tex, SCREEN_UV, 0.5).rgb;
 \tfloat lum = dot(c, vec3(0.35, 0.5, 0.15));
-\tfloat v = pow(clamp(lum, 0.0, 1.0), 1.6);
-\tv = smoothstep(0.05, 0.85, v);
-\tv += (hash(SCREEN_UV * vec2(1280.0, 720.0)) - 0.5) * 0.09;
+\tfloat v = clamp(lum, 0.0, 1.0) * 0.18;
+\tv += (hash(SCREEN_UV * vec2(1280.0, 720.0)) - 0.5) * 0.05;
 \tvec2 d = SCREEN_UV - 0.5;
 \tv -= dot(d, d) * 0.9;
 \tv -= 0.05 * sin(SCREEN_UV.y * 480.0 * 3.14159);
-\tvec3 col = mix(vec3(0.02, 0.04, 0.02), vec3(1.0, 0.98, 0.9), clamp(v, 0.0, 1.0));
+\tvec3 col = mix(vec3(0.02, 0.05, 0.02), vec3(0.25, 0.4, 0.22), clamp(v, 0.0, 1.0));
 \tCOLOR = vec4(col, 1.0);
 }
 """
@@ -568,6 +568,13 @@ func _process(_d: float) -> void:
 
 func _draw() -> void:
 	var vp_size := get_viewport_rect().size
+	if thermal:
+		for hs in heat_spots:
+			var hp: Vector2 = hs["p"]
+			var hr: float = hs["r"]
+			draw_circle(hp, hr * 2.2, Color(0.9, 1.0, 0.7, 0.18))
+			draw_circle(hp, hr * 1.4, Color(1.0, 0.95, 0.6, 0.45))
+			draw_circle(hp, hr, Color(1.0, 1.0, 0.92, 0.95))
 	draw_reticle()
 	var x0 := vp_size.x * 0.5 - 230.0
 	var y0 := vp_size.y - 150.0
