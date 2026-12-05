@@ -39,7 +39,6 @@
 - Винты вырезаны из модели в `assets/mi-35m/source/rotor_main.obj` (несущий) и `rotor_tail.obj` (рулевой) скриптом `tools/split_rotors.py` (разовый; объекты `vehicle#prop01_1_8`/`vehicle#prop01_2_26` из `Mi-35M.obj` удалены). Вращаются в `cockpit.gd` (`_build_rotors`/`update_rotors`) вокруг пивотов `ROTOR_MAIN_PIVOT` (-0.186131, 1.917330, -0.733028, rotation.y) и `ROTOR_TAIL_PIVOT` (0.710855, 2.124516, -11.108792, rotation.x, соотношение 4.6); скорость синхронизируется по `heli.i_col` (тяга уже в снапшоте), раскрутка/останов с инерцией, при аварии останавливаются
 - Физическая камера стрелка (прицел) вырезана из модели в `assets/mi-35m/source/optic_turret.obj` (основание) и `optic_gun.obj` (головка) скриптом `tools/split_optic.py` (разовый; объекты `vehicle#optic1_turret_12`/`vehicle#optic1_gun_13` из `Mi-35M.obj` удалены)
 - Кабинные фрагменты: `cabin_*.obj` в корне
-- Танк-мишень: `assets/opfor/t-55.glb` — Т-55, извлечён из `assets/opfor/strike-fighters-tanks-pack/source/sf_tanks_pack.fbx` (ноды `T-55`/`turret.006`/`barrel`); текстуры (`t55-2.png` корпус, `t55-1.png` башня/ствол) запечены в GLB, ствол смотрит в −Z (вперёд игры), низ в y=0, габарит ~3.1×1.8×7.5 м. Грузится в `targets.gd` (`T55_MODEL`) вместо боксов; пока Godot не импортирует glb, работает фолбэк на боксы. Остальные модели opfor (`bmp-1p.glb`, `ural-4320.glb`, `zsu-23-4_shilka.glb`, прочие танки FBX-пака) не подключены
 - В репо лежат и сами ассеты, и их `.import`-файлы (это норма); папка `.godot/` и `*.tmp` — игнорируются (см. `.gitignore`)
 
 ## Критичные детали (не ломать)
