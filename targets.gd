@@ -596,7 +596,7 @@ func _update_regiments(dt: float) -> void:
 		var a: float = reg.phase + reg.omega * clock
 		# в бою (st -> 1) полк замирает: орбита якоря плавно стягивается к центру полка;
 		# центр — чистая функция clock, поэтому детерминизм коопа сохраняется
-		var hold := 1.0 - reg.st
+		var hold: float = 1.0 - reg.st
 		reg.apos = reg.center + Vector2(cos(a), sin(a)) * reg.r_path * hold
 		reg.vel = Vector2(-sin(a), cos(a)) * reg.omega * reg.r_path * hold
 		reg.marched += reg.vel.length() * dt   # расход топлива — по пройденному пути
