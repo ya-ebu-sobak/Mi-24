@@ -28,15 +28,27 @@ var info := ""
 var hardcore := false            # режим разведки (шаг 6): свои — только позиция, враги — если видны
 var spotted: Array = []          # uid полков противника, видимых союзникам (main.gd, targets.spot_enemies)
 
+var live: Array = []             # живые данные полков текущего вылета: центр, цель, приказ (main.gd)
+var _mouse := Vector2.INF
+
 func _ready() -> void:
 	resized.connect(queue_redraw)
 
-func set_state(st: Dictionary, info_text: String, hc := false, spotted_uids := []) -> void:
+func set_state(st: Dictionary, info_text: String, hc := false, spotted_uids := [], live_arr := []) -> void:
 	state = st
 	info = info_text
 	hardcore = hc
 	spotted = spotted_uids
+	live = live_arr
 	queue_redraw()
+
+func _process(_d: float) -> void:
+	if state.is_empty():
+		return
+	var mp := get_local_mouse_position()
+	if mp != _mouse:
+		_mouse = mp
+		queue_redraw()
 
 func side_col(side: int) -> Color:
 	return COL_OPFOR if side == Targets.Side.OPFOR else COL_ALLY
@@ -85,8 +97,11 @@ func _draw() -> void:
 	draw_rect(Rect2(base_p - Vector2(8, 8), Vector2(16, 16)), Color(COL_ALLY, 0.2))
 	draw_rect(Rect2(base_p - Vector2(8, 8), Vector2(16, 16)), COL_ALLY, false, 1.5)
 	draw_string(f, base_p + Vector2(-4.0, 4.0), "Б", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.85))
+	var live_by_uid := {}
+	for lv in live:
+		live_by_uid[int(lv["uid"])] = lv
 	for reg in state.get("regiments", []):
-		_draw_regiment(f, reg, sc, off, hardcore, spotted)
+		_draw_regiment(f, reg, sc, off, hardcore, spotted, live_by_uid.get(int(reg["uid"])))
 	var ly := size.y - legend_h + 16.0
 	draw_string(f, Vector2(m, ly), "Полк: Т — танковый, А — артиллерия, В — ПВО; крест — уничтожен, серый обод — сломлен (отступает).", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
 	draw_string(f, Vector2(m, ly + 17.0), "Д — депо, З — завод (заливка — склад); пунктир — маршрут конвоя. Полосы под полком: б/к · дух · усталость.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
@@ -111,12 +126,15 @@ func _draw_structure(f: Font, st: Dictionary, sc: float, off: Vector2) -> void:
 	draw_rect(Rect2(p - Vector2(s, s), Vector2(s, s) * 2.0), col, false, 1.5)
 	draw_string(f, p + Vector2(-4.0, 4.0), "Д" if kind == "depot" else "З", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.85))
 
-func _draw_regiment(f: Font, reg: Dictionary, sc: float, off: Vector2, hc := false, spotted_uids := []) -> void:
+func _draw_regiment(f: Font, reg: Dictionary, sc: float, off: Vector2, hc := false, spotted_uids := [], lv = null) -> void:
 	var alive := 0
 	for u in reg.get("units", []):
 		if bool(u.get("alive", true)):
 			alive += 1
-	var p := _px(_v2(reg["center"]), sc, off)
+	var center := _v2(reg["center"])
+	if lv != null:
+		center = _v2(lv["center"])
+	var p := _px(center, sc, off)
 	var col := side_col(int(reg["side"]))
 	var is_ally := int(reg["side"]) == Targets.Side.ALLY
 	if hc:
@@ -128,7 +146,8 @@ func _draw_regiment(f: Font, reg: Dictionary, sc: float, off: Vector2, hc := fal
 			var rr := 9.0 + minf(float(alive), 24.0) * 0.5
 			draw_circle(p, rr, Color(col, 0.25))
 			draw_arc(p, rr, 0.0, TAU, 40, col, 1.5)
-			return   # свои — только местоположение полка, без подробностей
+			_hover(f, reg, lv, alive, p, sc, off, col)
+			return   # свои — местоположение полка и карточка при наведении
 	if alive == 0:
 		draw_circle(p, 8.0, Color(COL_DEAD, 0.4))
 		draw_line(p + Vector2(-5, -5), p + Vector2(5, 5), COL_DEAD, 2.0)
@@ -151,9 +170,52 @@ func _draw_regiment(f: Font, reg: Dictionary, sc: float, off: Vector2, hc := fal
 	_bar(bx, by, bw, float(reg.get("ammo", 1.0)), COL_AMMO)
 	_bar(bx, by + 5.0, bw, float(reg.get("morale", 1.0)), COL_MORALE)
 	_bar(bx, by + 10.0, bw, float(reg.get("fatigue", 0.0)), COL_FATIG)
+	_hover(f, reg, lv, alive, p, sc, off, col)
 
 func _bar(x: float, y: float, w: float, v: float, col: Color) -> void:
 	draw_rect(Rect2(x, y, w, 3.0), Color(0, 0, 0, 0.55))
 	var vv := clampf(v, 0.0, 1.0)
 	if vv > 0.01:
 		draw_rect(Rect2(x, y, w * vv, 3.0), col)
+
+# Карточка полка при наведении: состав, дух/боезапас/усталость и стрелочка — куда полк едет
+func _hover(f: Font, reg: Dictionary, lv, alive: int, p: Vector2, sc: float, off: Vector2, col: Color) -> void:
+	if _mouse == Vector2.INF:
+		return
+	var r := 9.0 + minf(float(alive), 24.0) * 0.5
+	if p.distance_to(_mouse) > maxf(14.0, r + 5.0):
+		return
+	var goal = (lv["goal"] if lv != null else reg.get("goal"))
+	if goal != null:
+		var gp := _px(_v2(goal), sc, off)
+		draw_dashed_line(p, gp, Color(col, 0.9), 2.0, 8.0)
+		var dv := gp - p
+		if dv.length() > 12.0:
+			dv = dv.normalized()
+			var pv := dv.orthogonal()
+			draw_colored_polygon(PackedVector2Array([gp, gp - dv * 10.0 + pv * 5.0, gp - dv * 10.0 - pv * 5.0]), Color(col, 0.9))
+	var names := {"line": "Танковый полк", "arty": "Артиллерийский полк", "aa": "Зенитный полк"}
+	var orders := {"attack": "атака", "defend": "оборона"}
+	var lines: Array = [
+		str(names.get(str(reg["type"]), "Полк")) + ", машин: " + str(alive),
+		"Б/к %d%%   дух %d%%   усталость %d%%" % [
+			int(round(float(reg.get("ammo", 1.0)) * 100.0)),
+			int(round(float(reg.get("morale", 1.0)) * 100.0)),
+			int(round(float(reg.get("fatigue", 0.0)) * 100.0))],
+		"Приказ: " + str(orders.get(str(reg.get("order", "hold")), "держать позицию")),
+	]
+	var w := 0.0
+	for l in lines:
+		w = maxf(w, f.get_string_size(l, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x)
+	var pad := 7.0
+	var rect := Rect2(p + Vector2(14.0, -float(lines.size()) * 16.0 - pad), Vector2(w + pad * 2.0, float(lines.size()) * 16.0 + pad * 2.0))
+	if rect.position.x + rect.size.x > size.x:
+		rect.position.x = p.x - rect.size.x - 14.0
+	if rect.position.y < 0.0:
+		rect.position.y = p.y + 14.0
+	draw_rect(rect, Color(0, 0, 0, 0.72))
+	draw_rect(rect, Color(1, 1, 1, 0.25), false, 1.0)
+	var ty := rect.position.y + 15.0
+	for l in lines:
+		draw_string(f, rect.position + Vector2(pad, ty), l, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
+		ty += 16.0

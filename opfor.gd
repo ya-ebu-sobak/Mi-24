@@ -24,12 +24,12 @@ signal fired_rocket(pos: Vector3, vel: Vector3, dir: Vector3, power: float)
 const Terrain = preload("res://terrain.gd")
 
 const GRAVITY := 9.81
-const VIS_DIST := 1200.0          # дальше от игрока трассеры/снаряды без визуального узла (не видно)
+const VIS_DIST := 2000.0          # дальше от игрока трассеры/снаряды без визуального узла (не видно)
 const VIS_DIST2 := VIS_DIST * VIS_DIST
 const AI_FAR := 2200.0            # дальше от игрока ИИ юнита тикает редко (AI_FAR_TICK)
 const AI_FAR2 := AI_FAR * AI_FAR
 const AI_FAR_TICK := 0.2          # период редкого тика ИИ, с (темп огня сохраняется накоплением dt)
-const FX_DIST := 900.0            # дальше от игрока искры не создаются
+const FX_DIST := 2500.0           # дальше от игрока искры не создаются
 const FX_DIST2 := FX_DIST * FX_DIST
 const HELI_RADIUS := 4.0          # сфера вертолёта для вражеских пуль
 const BULLET_LIFE := 1.6
