@@ -7,6 +7,8 @@ const Terrain = preload("res://terrain.gd")
 
 var rng := RandomNumberGenerator.new()
 var terrain := Terrain.new()
+# AABB построек (центр + половинные размеры) — отдаётся weapons.gd для попаданий
+var building_boxes: Array = []
 
 func tcol(h: float) -> Color:
 	var c: Color
@@ -79,6 +81,7 @@ func build(world_seed: int) -> void:
 	add_child(terr)
 	_build_water()
 	_build_roads()
+	_build_bridges()
 	# площадка
 	var pad := MeshInstance3D.new()
 	var pm := CylinderMesh.new()
@@ -140,8 +143,11 @@ func build(world_seed: int) -> void:
 			p = Vector2(rng.randf_range(-3000, 3000), rng.randf_range(-3000, 3000))
 			h = Terrain.height(p.x, p.y)
 		var sc := Vector3(rng.randf_range(8, 26), rng.randf_range(5, 16), rng.randf_range(8, 26))
-		bmm.set_instance_transform(i, Transform3D(Basis().scaled(sc), Vector3(p.x, h + sc.y * 0.5 - 1.0, p.y)))
+		var bpos := Vector3(p.x, h + sc.y * 0.5 - 1.0, p.y)
+		bmm.set_instance_transform(i, Transform3D(Basis().scaled(sc), bpos))
 		bmm.set_instance_color(i, Color.from_hsv(rng.randf_range(0.08, 0.14), 0.12, rng.randf_range(0.5, 0.75)))
+		# AABB для попаданий: пуля/ракета бьёт в стену здания, а не в землю под ним
+		building_boxes.append([bpos, sc * 0.5])
 	var bmi := MultiMeshInstance3D.new()
 	bmi.multimesh = bmm
 	var bm := StandardMaterial3D.new()
@@ -180,10 +186,10 @@ func _build_roads() -> void:
 				var p1 := a.lerp(b, t1)
 				var nv := (b - a).normalized()
 				var perp := Vector2(-nv.y, nv.x) * 5.0
-				var q0 := Vector3(p0.x - perp.x, Terrain.surface(p0.x, p0.y) + 0.12, p0.y - perp.y)
-				var q1 := Vector3(p0.x + perp.x, Terrain.surface(p0.x, p0.y) + 0.12, p0.y + perp.y)
-				var q2 := Vector3(p1.x - perp.x, Terrain.surface(p1.x, p1.y) + 0.12, p1.y - perp.y)
-				var q3 := Vector3(p1.x + perp.x, Terrain.surface(p1.x, p1.y) + 0.12, p1.y + perp.y)
+				var q0 := Vector3(p0.x - perp.x, _road_y(p0.x, p0.y), p0.y - perp.y)
+				var q1 := Vector3(p0.x + perp.x, _road_y(p0.x, p0.y), p0.y + perp.y)
+				var q2 := Vector3(p1.x - perp.x, _road_y(p1.x, p1.y), p1.y - perp.y)
+				var q3 := Vector3(p1.x + perp.x, _road_y(p1.x, p1.y), p1.y + perp.y)
 				for v in [q0, q1, q2, q1, q3, q2]:
 					st.set_color(col)
 					st.add_vertex(v)
@@ -194,3 +200,44 @@ func _build_roads() -> void:
 	roads.mesh = st.commit()
 	roads.material_override = rm
 	add_child(roads)
+
+# Высота полотна дороги в точке: настил моста в коридоре переправы, иначе земля + 12 см
+func _road_y(x: float, z: float) -> float:
+	var by := Terrain.bridge_y(x, z)
+	if by > -1.0e8:
+		return by
+	return Terrain.surface(x, z) + 0.12
+
+# Мосты: настил (BoxMesh) и перила над каждым пролётом из terrain.bridges()
+func _build_bridges() -> void:
+	var bm := StandardMaterial3D.new()
+	bm.albedo_color = Color("5a4a38")
+	bm.roughness = 0.9
+	var rm := StandardMaterial3D.new()
+	rm.albedo_color = Color("6e5a42")
+	for br in Terrain.bridges():
+		var a: Vector2 = br["a"]
+		var b: Vector2 = br["b"]
+		var y: float = float(br["y"])
+		var mid := (a + b) * 0.5
+		var ln := a.distance_to(b)
+		var ang := atan2((b - a).normalized().x, (b - a).normalized().y)
+		var basis := Basis(Vector3.UP, ang)
+		# настил
+		var deck := MeshInstance3D.new()
+		var dm := BoxMesh.new()
+		dm.size = Vector3(14.0, 1.0, ln)
+		deck.mesh = dm
+		deck.material_override = bm
+		deck.transform = Transform3D(basis, Vector3(mid.x, y - 0.5, mid.y))
+		add_child(deck)
+		# перила по обоим краям
+		for side in [-1.0, 1.0]:
+			var rail := MeshInstance3D.new()
+			var rlm := BoxMesh.new()
+			rlm.size = Vector3(0.4, 1.1, ln)
+			rail.mesh = rlm
+			rail.material_override = rm
+			var off := basis * Vector3(side * 6.8, 0.0, 0.0)
+			rail.transform = Transform3D(basis, Vector3(mid.x, y + 0.05, mid.y) + off)
+			add_child(rail)
