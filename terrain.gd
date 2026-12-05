@@ -48,3 +48,59 @@ static func height(x: float, z: float) -> float:
 	# море по окружности
 	h = lerpf(h, SEA_DEPTH, _sstep(SEA_START, SEA_END, r))
 	return h
+
+static func _river1_x(z: float) -> float:
+	return -900.0 + 700.0 * sin(z * 0.0007 + 0.8)
+
+static func _river2_z(x: float) -> float:
+	return 1500.0 + 650.0 * sin(x * 0.0008 + 2.0)
+
+# Точная высота поверхности рендер-меша (билинейная интерполяция по ячейке сетки):
+# юниты и камера стоят на видимой земле, а не на аналитическом рельефе.
+static func surface(x: float, z: float) -> float:
+	var step := SIZE / GRID_N
+	var fx := clampf((x + SIZE / 2.0) / step, 0.0, GRID_N - 0.0001)
+	var fz := clampf((z + SIZE / 2.0) / step, 0.0, GRID_N - 0.0001)
+	var i := int(fx)
+	var j := int(fz)
+	var tx := fx - i
+	var tz := fz - j
+	var h00 := height(-SIZE / 2.0 + i * step, -SIZE / 2.0 + j * step)
+	var h10 := height(-SIZE / 2.0 + (i + 1) * step, -SIZE / 2.0 + j * step)
+	var h01 := height(-SIZE / 2.0 + i * step, -SIZE / 2.0 + (j + 1) * step)
+	var h11 := height(-SIZE / 2.0 + (i + 1) * step, -SIZE / 2.0 + (j + 1) * step)
+	return lerpf(lerpf(h00, h10, tx), lerpf(h01, h11, tx), tz)
+
+# ---------------------------------------------------------------- дороги
+
+var _roads: Array = []         # [PackedVector2Array, ...] — полилинии от площадки
+
+# 7 радиальных дорог: точка каждые 250 м до 4100 м, извилистость — боковое смещение
+func roads() -> Array:
+	if not _roads.is_empty():
+		return _roads
+	var dirs := [0.0, 0.75, 1.55, 2.5, 3.5, 4.4, 5.35]
+	for k in dirs.size():
+		var a: float = dirs[k]
+		var d := Vector2(cos(a), sin(a))
+		var pts := PackedVector2Array()
+		for s in range(0, 4101, 250):
+			var side := 300.0 * sin(s * 0.0011 + k * 1.7)
+			pts.append(d * float(s) + Vector2(-d.y, d.x) * side)
+		_roads.append(pts)
+	return _roads
+
+func road_length(idx: int) -> float:
+	var pts: PackedVector2Array = roads()[idx]
+	return float((pts.size() - 1) * 250)
+
+# Точка на дороге idx на дистанции s (м). Возвращает {"p": Vector2, "d": Vector2} —
+# позиция и направление дороги в этой точке (для ориентации и движения юнитов).
+func road_point(idx: int, s: float) -> Dictionary:
+	var pts: PackedVector2Array = roads()[idx]
+	var span := 250.0
+	var m := clampf(s / span, 0.0, float(pts.size() - 1))
+	var i := mini(int(m), pts.size() - 2)
+	var t := m - i
+	var seg := pts[i + 1] - pts[i]
+	return {"p": pts[i] + seg * t, "d": seg.normalized()}
