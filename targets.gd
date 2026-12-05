@@ -25,6 +25,21 @@ extends Node3D
 
 const Terrain = preload("res://terrain.gd")
 
+
+enum Armor { SOFT, LIGHT, HEAVY }
+enum Weapon { MG, HE, AP, RPG, ATGM, AC }
+enum Side { OPFOR, ALLY }
+
+# Множители урона: [пехота, лёгкая броня, тяжёлая броня]
+const DMG_FACTOR := {
+	Weapon.MG: [1.0, 0.5, 0.0],
+	Weapon.AC: [1.0, 0.5, 0.0],
+	Weapon.HE: [1.0, 0.6, 0.0],
+	Weapon.AP: [1.0, 1.0, 0.5],
+	Weapon.RPG: [1.0, 1.0, 1.0],
+	Weapon.ATGM: [1.0, 1.0, 1.0],
+}
+
 signal damaged(id: int, hp: float)
 signal destroyed(id: int, killer: int)
 signal damage_requested(id: int, dmg: float, killer: int, weapon: int)
@@ -150,6 +165,8 @@ var seed_used := 0
 var heli                       # heli.gd, выставляет sim: пехота спешивается, когда вертолёт близко
 var wreck_mat: StandardMaterial3D
 var smoke_mesh: SphereMesh
+var soldier_mesh: BoxMesh
+var _sep_t := 0.0
 
 func _ready() -> void:
 	wreck_mat = StandardMaterial3D.new()
@@ -417,25 +434,84 @@ func _box(parent: Node3D, size: Vector3, p: Vector3, col: Color) -> void:
 	m.material_override = mat
 	parent.add_child(m)
 
+# Техника собирается из простых блоков (_make_node): танки — боксы, без импортных моделей.
 func _make_node(kind: String, rng: RandomNumberGenerator) -> Node3D:
 	var n := Node3D.new()
 	var k := rng.randf_range(0.85, 1.1)
-	if kind == "tank":
-		var g := Color(0.28 * k, 0.33 * k, 0.2 * k)
-		var d := Color(0.18 * k, 0.2 * k, 0.14 * k)
-		_box(n, Vector3(0.8, 0.9, 7.4), Vector3(-1.5, 0.45, 0), d)     # гусеницы
-		_box(n, Vector3(0.8, 0.9, 7.4), Vector3(1.5, 0.45, 0), d)
-		_box(n, Vector3(3.0, 0.9, 6.8), Vector3(0, 1.0, 0), g)         # корпус
-		_box(n, Vector3(2.3, 0.8, 3.0), Vector3(0, 1.85, 0.4), g)      # башня
-		_box(n, Vector3(0.2, 0.2, 3.6), Vector3(0, 1.9, -2.2), d)      # ствол
-	else:
-		var g := Color(0.35 * k, 0.37 * k, 0.26 * k)
-		var d := Color(0.15 * k, 0.15 * k, 0.12 * k)
-		_box(n, Vector3(2.4, 0.4, 6.5), Vector3(0, 0.8, 0), d)         # рама
-		_box(n, Vector3(2.4, 1.5, 1.8), Vector3(0, 1.75, -2.2), g)     # кабина
-		_box(n, Vector3(2.5, 1.8, 3.8), Vector3(0, 1.9, 1.2), g)       # кузов
-		_box(n, Vector3(2.6, 0.7, 0.7), Vector3(0, 0.35, -2.0), d)     # колёса
-		_box(n, Vector3(2.6, 0.7, 0.7), Vector3(0, 0.35, 2.2), d)
+	match kind:
+		"tank":
+			var g := Color(0.28 * k, 0.33 * k, 0.2 * k)
+			var d := Color(0.18 * k, 0.2 * k, 0.14 * k)
+			_box(n, Vector3(0.8, 0.9, 7.4), Vector3(-1.5, 0.45, 0), d)     # гусеницы
+			_box(n, Vector3(0.8, 0.9, 7.4), Vector3(1.5, 0.45, 0), d)
+			_box(n, Vector3(3.0, 0.9, 6.8), Vector3(0, 1.0, 0), g)         # корпус
+			_box(n, Vector3(2.3, 0.8, 3.0), Vector3(0, 1.85, 0.4), g)      # башня
+			_box(n, Vector3(0.2, 0.2, 3.6), Vector3(0, 1.9, -2.2), d)      # ствол
+		"brdm":
+			var g2 := Color(0.32 * k, 0.36 * k, 0.22 * k)
+			var d2 := Color(0.15 * k, 0.15 * k, 0.12 * k)
+			_box(n, Vector3(2.4, 1.1, 5.6), Vector3(0, 1.1, 0), g2)        # низкий корпус
+			_box(n, Vector3(2.0, 0.7, 2.0), Vector3(0, 1.95, -1.2), g2)    # башенка
+			_box(n, Vector3(0.2, 0.2, 1.4), Vector3(0, 2.0, -2.2), d2)     # пулемёт
+			for wx in [-1.25, 1.25]:
+				for wz in [-1.7, 0.0, 1.7]:
+					_box(n, Vector3(0.35, 0.7, 0.7), Vector3(wx, 0.35, wz), d2)  # колёса
+		"aa":
+			var g3 := Color(0.35 * k, 0.37 * k, 0.26 * k)
+			var d3 := Color(0.15 * k, 0.15 * k, 0.12 * k)
+			_box(n, Vector3(2.4, 0.4, 6.5), Vector3(0, 0.8, 0), d3)        # рама
+			_box(n, Vector3(2.4, 1.5, 1.8), Vector3(0, 1.75, -2.2), g3)    # кабина
+			_box(n, Vector3(2.5, 1.8, 3.8), Vector3(0, 1.9, 1.2), g3)      # кузов
+			_box(n, Vector3(1.6, 0.9, 1.2), Vector3(0, 3.2, 1.0), d3)      # основание ЗУ
+			_box(n, Vector3(0.14, 0.14, 3.2), Vector3(-0.3, 3.7, -0.4), d3)  # стволы
+			_box(n, Vector3(0.14, 0.14, 3.2), Vector3(0.3, 3.7, -0.4), d3)
+			_box(n, Vector3(2.6, 0.7, 0.7), Vector3(0, 0.35, -2.0), d3)    # колёса
+			_box(n, Vector3(2.6, 0.7, 0.7), Vector3(0, 0.35, 2.2), d3)
+		"squad":
+			# клин из пяти бойцов; видны только спешившись
+			for off in [Vector3.ZERO, Vector3(-1.1, 0, 1.0), Vector3(1.1, 0, 1.0), Vector3(-2.0, 0, 2.0), Vector3(2.0, 0, 2.0)]:
+				var s := MeshInstance3D.new()
+				s.mesh = soldier_mesh
+				s.position = off + Vector3(0, 0.75, 0)
+				n.add_child(s)
+		"depot":
+			# склад: два ангарa, штабеля ящиков, цистерны
+			var gd := Color(0.30 * k, 0.30 * k, 0.26 * k)
+			var gd2 := Color(0.22 * k, 0.20 * k, 0.15 * k)
+			_box(n, Vector3(14, 5, 8), Vector3(-8, 2.5, -4), gd)     # ангар
+			_box(n, Vector3(14, 5, 8), Vector3(8, 2.5, -4), gd)      # ангар
+			_box(n, Vector3(10, 3, 6), Vector3(0, 1.5, 6), gd2)      # навес
+			for off in [Vector3(-11, 1, 5), Vector3(-8, 1, 5), Vector3(-5, 1, 5), Vector3(-11, 1, 8), Vector3(-8, 1, 8), Vector3(-5, 1, 8)]:
+				_box(n, Vector3(2, 2, 2), off, gd2)                  # ящики
+			_box(n, Vector3(4, 5, 4), Vector3(14, 2.5, 5), gd)       # цистерна
+		"factory":
+			# завод: главный цех, корпус, трубы, склад готового
+			var gf := Color(0.36 * k, 0.35 * k, 0.33 * k)
+			var gf2 := Color(0.20 * k, 0.20 * k, 0.20 * k)
+			_box(n, Vector3(30, 9, 16), Vector3(0, 4.5, 0), gf)      # главный цех
+			_box(n, Vector3(14, 6, 12), Vector3(-20, 3.0, 10), gf)   # корпус
+			_box(n, Vector3(3, 22, 3), Vector3(12, 11, -6), gf2)     # труба
+			_box(n, Vector3(3, 18, 3), Vector3(18, 9, -6), gf2)      # труба
+			_box(n, Vector3(8, 3, 8), Vector3(20, 1.5, 8), gf2)      # склад
+		"arty":
+			# буксируемое орудие: лафет, щит, ствол, сошники, колёса
+			var g5 := Color(0.34 * k, 0.36 * k, 0.25 * k)
+			var d5 := Color(0.15 * k, 0.15 * k, 0.12 * k)
+			_box(n, Vector3(0.5, 0.5, 3.4), Vector3(-1.1, 0.4, 0.8), d5)   # лафет (створы)
+			_box(n, Vector3(0.5, 0.5, 3.4), Vector3(1.1, 0.4, 0.8), d5)
+			_box(n, Vector3(2.2, 1.4, 0.25), Vector3(0, 1.35, 1.4), g5)    # щит
+			_box(n, Vector3(0.22, 0.22, 5.2), Vector3(0, 1.5, -1.6), d5)   # ствол
+			_box(n, Vector3(0.8, 0.5, 1.2), Vector3(0, 0.9, 1.9), d5)      # сошники
+			_box(n, Vector3(0.3, 1.1, 1.1), Vector3(-1.4, 0.55, -0.6), d5) # колёса
+			_box(n, Vector3(0.3, 1.1, 1.1), Vector3(1.4, 0.55, -0.6), d5)
+		_:
+			var g4 := Color(0.35 * k, 0.37 * k, 0.26 * k)
+			var d4 := Color(0.15 * k, 0.15 * k, 0.12 * k)
+			_box(n, Vector3(2.4, 0.4, 6.5), Vector3(0, 0.8, 0), d4)        # рама
+			_box(n, Vector3(2.4, 1.5, 1.8), Vector3(0, 1.75, -2.2), g4)    # кабина
+			_box(n, Vector3(2.5, 1.8, 3.8), Vector3(0, 1.9, 1.2), g4)      # кузов
+			_box(n, Vector3(2.6, 0.7, 0.7), Vector3(0, 0.35, -2.0), d4)    # колёса
+			_box(n, Vector3(2.6, 0.7, 0.7), Vector3(0, 0.35, 2.2), d4)
 	return n
 
 # ---------------------------------------------------------------- движение
@@ -801,30 +877,37 @@ func splash(p: Vector3, radius: float, dmg: float, killer: int = 0, weapon: int 
 		if k > 0.0:
 			apply_damage(tg.id, dmg * f * k, killer)
 
+func _paint_wreck(n: Node) -> void:
+	for c in n.get_children():
+		if c is MeshInstance3D:
+			c.material_override = wreck_mat
+		_paint_wreck(c)
+
 func _destroy(tg: Target) -> void:
 	tg.alive = false
 	tg.hp = 0.0
-	for c in tg.node.get_children():
-		if c is MeshInstance3D:
-			c.material_override = wreck_mat
-	var sm := CPUParticles3D.new()
-	sm.amount = 24
-	sm.lifetime = 3.0
-	sm.direction = Vector3.UP
-	sm.spread = 20.0
-	sm.initial_velocity_min = 2.0
-	sm.initial_velocity_max = 4.0
-	sm.gravity = Vector3(0, 1.0, 0)
-	sm.scale_amount_min = 1.5
-	sm.scale_amount_max = 3.0
-	sm.color = Color(0.1, 0.1, 0.1, 0.7)
-	sm.mesh = smoke_mesh
-	sm.position = Vector3(0, 2.0, 0)
-	sm.local_coords = false
-	tg.node.add_child(sm)
-	sm.emitting = true
+	if tg.kind == "squad":
+		tg.node.visible = false
+	else:
+		_paint_wreck(tg.node)
+		var sm := CPUParticles3D.new()
+		sm.amount = 24
+		sm.lifetime = 3.0
+		sm.direction = Vector3.UP
+		sm.spread = 20.0
+		sm.initial_velocity_min = 2.0
+		sm.initial_velocity_max = 4.0
+		sm.gravity = Vector3(0, 1.0, 0)
+		sm.scale_amount_min = 1.5
+		sm.scale_amount_max = 3.0
+		sm.color = Color(0.1, 0.1, 0.1, 0.7)
+		sm.mesh = smoke_mesh
+		sm.position = Vector3(0, 2.0, 0)
+		sm.local_coords = false
+		tg.node.add_child(sm)
+		sm.emitting = true
 
-# ---------------------------------------------------------------- запросы и сеть
+# ---------------------------------------------------------------- сеть
 
 func get_pos(id: int) -> Vector3:
 	return targets[id].pos
