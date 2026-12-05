@@ -17,7 +17,7 @@ extends RefCounted
 const Ctl = preload("res://ctl.gd")
 const Bindings = preload("res://bindings.gd")
 
-enum Seat { PILOT, GUNNER }
+enum Seat { PILOT, GUNNER, OBSERVER }
 
 # Виртуальная ручка мыши (пилот): движение мыши накапливает отклонение ручки,
 # без ввода ручка медленно возвращается к центру (самовыравнивание).
@@ -33,6 +33,8 @@ var pending_aim := Vector2.ZERO
 var stick := Vector2.ZERO       # накопленное отклонение виртуальной ручки
 var stick_idle := 0.0
 var f_prev := false             # прошлое состояние F (фронт переключения снаряда)
+var t_prev := false             # прошлое состояние T (фронт стабилизатора)
+var stab_on := false            # стабилизатор прицела стрелка (T)
 var shell_sel := 0              # выбранный снаряд: 0 фугас, 1 бронебойный, 2 ПТУР (стрелок)
 
 func _init() -> void:
@@ -69,6 +71,17 @@ func take_shell(gunner: bool) -> int:
 	f_prev = f_now
 	return shell_sel
 
+# T: стабилизатор прицела — только у стрелка
+func take_stab(gunner: bool) -> void:
+	var t_now := Input.is_key_pressed(KEY_T)
+	if gunner and t_now and not t_prev:
+		stab_on = not stab_on
+	t_prev = t_now
+
+# Сдвиг наводки от стабилизатора (раутит main: view.stab_compensation -> сюда)
+func add_stab(v: Vector2) -> void:
+	pending_aim += v
+
 # ЛКМ, клавиша «огонь» (по умолчанию пробел) или кнопка 0 джойстика (курок)
 func fire_pressed() -> bool:
 	return Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) \
@@ -92,10 +105,11 @@ func pilot_cmd(dt: float) -> Dictionary:
 func actions(dt: float, seat: int, solo: bool) -> Dictionary:
 	var gunner := seat == Seat.GUNNER
 	var shell := take_shell(gunner)
+	take_stab(gunner)
 	return {
 		"seat": seat,
 		"pilot": pilot_cmd(dt),
-		"pilot_active": solo or seat == Seat.PILOT,
+		"pilot_active": (solo or seat == Seat.PILOT) and seat != Seat.OBSERVER,
 		"rocket": ctl.pad_button(1) if gunner else fire_pressed(),
 		"cannon": fire_pressed() if gunner else bindings.pressed("cannon"),
 		"shell": shell,

@@ -77,6 +77,7 @@ const REG_LAYOUT := [
 const REG_RADIUS := {"line": 420.0, "arty": 260.0, "aa": 450.0}
 const ENGAGE := {"line": 2400.0, "arty": 5200.0, "aa": 3000.0}
 const REG_SPEED := 8.5            # скорость якоря полка, м/с
+const SLOWDOWN := 0.7             # юниты передвигаются на 30% медленнее
 const SPOT_RANGE := 2500.0        # дальность обнаружения полков союзниками (хардкор, карта)
 const ROUTE_MORALE := 0.3         # ниже — полк сломлен: отступает (кампания, шаг 4)
 const FATIGUE_SLOW := 0.4         # измотанный полк медленнее до этой доли (кампания, шаг 4)
@@ -172,6 +173,9 @@ var seed_used := 0
 var heli                       # heli.gd, выставляет sim: пехота спешивается, когда вертолёт близко
 var wreck_mat: StandardMaterial3D
 var bake_mat: StandardMaterial3D
+var _bake_tint := Color(1, 1, 1)   # краска текущего юнита: враги зелёные, свои чёрные
+const TINT_FOE := Color(0.45, 1.0, 0.5)
+const TINT_ALLY := Color(0.22, 0.22, 0.24)
 var _bake_boxes: Array = []
 var smoke_mesh: SphereMesh
 var soldier_mesh: BoxMesh
@@ -254,6 +258,7 @@ func _spawn_structure(sp: Dictionary, kind: String, rng: RandomNumberGenerator) 
 	tg.max_hp = cfg["hp"]
 	tg.hp = tg.max_hp
 	tg.radius = cfg["radius"]
+	_bake_tint = TINT_FOE if tg.side == Side.OPFOR else TINT_ALLY
 	tg.node = _make_node(kind, rng)
 	add_child(tg.node)
 	var c := _spec_center(sp)
@@ -273,6 +278,7 @@ func _spawn_convoy(sp: Dictionary, rng: RandomNumberGenerator) -> void:
 	tg.max_hp = cfg["hp"]
 	tg.hp = tg.max_hp
 	tg.radius = cfg["radius"]
+	_bake_tint = TINT_FOE if tg.side == Side.OPFOR else TINT_ALLY
 	tg.node = _make_node("truck", rng)   # визуально — обычный грузовик
 	add_child(tg.node)
 	tg.c_from = _spec_xy2(sp["from"])
@@ -310,7 +316,7 @@ func _spawn_regiment(side, type: String, center: Vector2, rng: RandomNumberGener
 	reg.engage = ENGAGE[type]
 	reg.phase = rng.randf() * TAU
 	# мало топлива и усталость — полк маневрирует медленнее (детерминировано у всех клиентов)
-	reg.omega = REG_SPEED / reg.r_path * (1.0 if rng.randf() < 0.5 else -1.0) \
+	reg.omega = REG_SPEED * SLOWDOWN / reg.r_path * (1.0 if rng.randf() < 0.5 else -1.0) \
 		* (0.35 + 0.65 * reg.fuel) * (1.0 - FATIGUE_SLOW * reg.fatigue)
 	reg.fdir = Vector2.from_angle(reg.phase)
 	reg.mdir = reg.fdir
@@ -341,6 +347,7 @@ func _spawn_regiment(side, type: String, center: Vector2, rng: RandomNumberGener
 		tg.max_hp = cfg["hp"]
 		tg.hp = tg.max_hp
 		tg.radius = cfg["radius"]
+		_bake_tint = TINT_FOE if tg.side == Side.OPFOR else TINT_ALLY
 		tg.reg = reg
 		tg.node = _make_node(kind, rng)
 		add_child(tg.node)
@@ -461,7 +468,7 @@ func _bake(n: Node3D) -> void:
 				var q := [ctr - u - v, ctr + u - v, ctr + u + v, ctr - u + v]
 				for qi in [0, 1, 2, 0, 2, 3]:
 					st.set_normal(nrm)
-					st.set_color(col)
+					st.set_color(col * _bake_tint)
 					st.add_vertex(q[qi])
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
@@ -581,14 +588,17 @@ func _update_regiments(dt: float) -> void:
 			# (у клиента та же); дошёл — стоит и держит круг вокруг новой точки
 			var gdist: float = reg.base_center.distance_to(reg.goal)
 			if gdist > 1.0:
-				var gspd: float = REG_SPEED * (0.35 + 0.65 * reg.fuel) * (1.0 - FATIGUE_SLOW * reg.fatigue)
+				var gspd: float = REG_SPEED * SLOWDOWN * (0.35 + 0.65 * reg.fuel) * (1.0 - FATIGUE_SLOW * reg.fatigue)
 				var gadv: float = minf(maxf(0.0, clock - reg.move_t) * gspd, gdist)
 				var gnew: Vector2 = reg.base_center + (reg.goal - reg.base_center) / gdist * gadv
 				reg.marched += gnew.distance_to(reg.center)
 				reg.center = gnew
 		var a: float = reg.phase + reg.omega * clock
-		reg.apos = reg.center + Vector2(cos(a), sin(a)) * reg.r_path
-		reg.vel = Vector2(-sin(a), cos(a)) * reg.omega * reg.r_path
+		# в бою (st -> 1) полк замирает: орбита якоря плавно стягивается к центру полка;
+		# центр — чистая функция clock, поэтому детерминизм коопа сохраняется
+		var hold := 1.0 - reg.st
+		reg.apos = reg.center + Vector2(cos(a), sin(a)) * reg.r_path * hold
+		reg.vel = Vector2(-sin(a), cos(a)) * reg.omega * reg.r_path * hold
 		reg.marched += reg.vel.length() * dt   # расход топлива — по пройденному пути
 		if reg.vel.length_squared() > 0.0001:
 			reg.mdir = reg.vel.normalized()
@@ -859,6 +869,12 @@ func _is_mover(tg: Target) -> bool:
 
 func is_foe(id: int) -> bool:
 	return id >= 0 and id < targets.size() and targets[id].side == Side.OPFOR
+
+# Русское имя юнита для журнала уничтоженных (sim.kill_log)
+func kind_of(id: int) -> String:
+	if id >= 0 and id < targets.size():
+		return targets[id].title
+	return "—"
 
 # Доступна ли цель для огня: техника — всегда, пехота — спешенная, артиллерия — развёрнутая.
 func is_exposed(tg: Target) -> bool:

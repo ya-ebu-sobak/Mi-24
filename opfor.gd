@@ -41,7 +41,7 @@ const MG_SPEED := 800.0
 const MG_BURST := 5
 const MG_TEMPO := 0.11            # темп внутри очереди, с
 const MG_INTERVAL := 2.4          # пауза между очередями, с
-const MG_SPREAD := 0.03
+const MG_SPREAD := 0.06            # ПВО заметно, но промахивается вдвое чаще (волна 3)
 const MG_DMG := 6.0               # урон узлу вертолёта за попадание
 # зенитка ЗСУ
 const AC_RANGE := 1200.0
@@ -49,7 +49,7 @@ const AC_SPEED := 950.0
 const AC_BURST := 8
 const AC_TEMPO := 0.08
 const AC_INTERVAL := 2.8
-const AC_SPREAD := 0.04
+const AC_SPREAD := 0.08
 const AC_DMG := 10.0
 # пушка танка
 const CANNON_RANGE := 2400.0
@@ -63,7 +63,7 @@ const AK_AGL_MAX := 250.0
 const AK_BURST := 4
 const AK_TEMPO := 0.13
 const AK_INTERVAL := 2.8
-const AK_SPREAD := 0.05
+const AK_SPREAD := 0.10
 const AK_DMG := 4.0
 const RPG_RANGE := 340.0
 const RPG_AGL_MAX := 220.0
@@ -146,10 +146,13 @@ var puff_mesh: SphereMesh
 func _ready() -> void:
 	rng.randomize()
 	tracer_mesh = BoxMesh.new()
-	tracer_mesh.size = Vector3(0.07, 0.07, 3.0)
+	tracer_mesh.size = Vector3(0.2, 0.2, 7.0)   # трассеры ПВО заметны из кабины (волна 3)
 	var tm := StandardMaterial3D.new()
 	tm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	tm.albedo_color = Color(1.0, 0.5, 0.3)
+	tm.albedo_color = Color(1.0, 0.35, 0.15)
+	tm.emission_enabled = true
+	tm.emission = Color(1.0, 0.35, 0.15)
+	tm.emission_energy_multiplier = 2.0
 	tracer_mesh.material = tm
 	rocket_mesh = CylinderMesh.new()
 	rocket_mesh.top_radius = 0.08

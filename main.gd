@@ -44,6 +44,7 @@ func _ready() -> void:
 	menu.bindings = roles.bindings
 	view.hud.add_child(menu)
 	menu.mode_selected.connect(_on_mode_selected)
+	menu.join_requested.connect(_on_menu_join)
 	menu.save_requested.connect(_on_campaign_save)
 	# мир до выбора режима — стандартная расстановка; клиент получит мир хоста событием "w"
 	_update_world_info()
@@ -90,6 +91,30 @@ func _begin(hard: bool) -> void:
 	view.hud.close_start()
 	menu.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+# Присоединение к кооп-игре со стартового экрана: локальный игрок — стрелок
+func join_coop(ip: String, port: int) -> void:
+	if started:
+		return
+	net.join_game(ip, port)
+	started = true
+	view.hud.close_start()
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+# Кнопка «Присоединиться к кооп игре» в главном меню (menu.gd)
+func _on_menu_join(ip: String, port: int) -> void:
+	join_coop(ip, port)
+
+# «Выйти в меню» из меню в игре: разорвать кооп и вернуться на стартовый экран
+func to_menu() -> void:
+	net.leave()
+	started = false
+	view.hud.crash_msg = ""
+	view.hud.open_start()
+	menu.visible = true
+	view.reset_view()
+	sim.heli.reset()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 # Доставка конвоя (шаг 3): груз в депо или полк; б/к полка обновляем сразу.
 # На клиенте и вне кампании — только визуал конвоя, груза нет.
@@ -163,7 +188,7 @@ func _input(e: InputEvent) -> void:
 			view.toggle_free_look()
 			get_viewport().set_input_as_handled()
 		elif e.keycode == KEY_TAB and not view.hud.menu_open and net.is_solo():
-			view.toggle_seat()
+			view.cycle_seat()
 			get_viewport().set_input_as_handled()
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -178,6 +203,10 @@ func _unhandled_input(e: InputEvent) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if view.hud.menu_open else Input.MOUSE_MODE_CAPTURED
 		elif e.keycode == KEY_C:
 			view.reset_view()
+		elif e.keycode == KEY_M:
+			view.hud.toggle_terrain_map()
+		elif e.keycode == KEY_N:
+			view.toggle_fx()
 		elif e.keycode == KEY_X:
 			view.reset_head_stats()
 		elif e.keycode == KEY_F4:
@@ -197,6 +226,8 @@ func _physics_process(dt: float) -> void:
 		return
 	if view.cockpit:
 		view.cockpit.set_gun_pose(sim.weapons.gun_yaw, sim.weapons.gun_pitch)   # до step: пуля летит из дула текущей наводки
+	# стабилизатор прицела (T): компенсация части движений вертолёта, не идеальная
+	roles.add_stab(view.stab_compensation(dt, view.is_gun_sight() and roles.stab_on and not sim.heli.is_crashed))
 	var actions: Dictionary = roles.actions(dt, view.seat, net.is_solo())
 	if view.hud.menu_open and net.is_client():
 		# меню открыто: локальный игрок ничего не делает, но сеть и накат снапшотов живут

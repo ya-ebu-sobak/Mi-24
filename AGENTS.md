@@ -84,3 +84,14 @@
 2. **Кооп на разных вертолётах**: второй экземпляр sim/heli, снапшоты на каждую машину.
 
 Задел, который уже в коде: `weapons.gd` — события `rocket_launched`/`cannon_fired` и флаг `local` у снарядов; `targets.gd` — `authority`/`snapshot()`/`apply_snapshot()`/`damage_requested`; общий `WORLD_SEED` (мир и цели у всех одинаковые); `sim.gd` принимает действия словарём — на хосте просто вызывается дважды с разными ролями.
+
+## Волна 3 (мир, HUD, наблюдатель)
+- **Карта ландшафта — клавиша M**: `main.gd` KEY_M → `hud.toggle_terrain_map()` (флаг `map_open`); рисование в `hud._draw` (`heli_pos`/`heli_fwd`/`obs_pos`/`units` кормит `view.gd`), линии дорог — `Terrain.roads()`. «Карта войны» (campaign) осталась кнопкой в меню F1 (`hud.toggle_map`, `map_overlay`) — не путать.
+- **Ландшафт** (`terrain.gd`): море по краям (`SEA_START/SEA_END/SEA_DEPTH`), горы/холмы, реки (`_river1_x`, `_river2_z`), дороги (`roads()`/`road_point()`); рельеф уплощён вокруг базы (`Terrain.BASE_X/BASE_Z`) и начала координат через `minf`. Дымка снижена. Дороги в мир (`world.gd`) и на карту.
+- **Юниты** (`targets.gd`): `SLOWDOWN := 0.7` — полки на 30% медленнее; стагнация в бою через `hold := 1.0 - reg.st` (орбита стягивается к `reg.center` — центр остаётся чистой функцией clock, детерминизм коопа сохранён); покраска в `_bake`: враги `TINT_FOE` (зелёный), свои `TINT_ALLY` (чёрный); `kind_of(id)` — заголовок цели для журнала.
+- **Журнал**: `sim.kill_log` (cap 40, запись в `_on_target_destroyed`: kind/killer/t), рисуется в `hud._draw`, «Журнал войны» — кнопка в F1 (`toggle_log`, `log_overlay`).
+- **Стабилизатор прицела стрелка — T**: `roles.take_stab/add_stab` + `view.stab_compensation(dt, ...)` — компенсирует часть движений, не идеален.
+- **Тепловизор — N** (`view.toggle_fx`): неидеальный, с эффектом камеры; экран-шейдер — `hud.build_thermal` (`thermal_rect`).
+- **Наблюдатель** (`view.gd` `_obs_move`): свободная камера; маркеры/точки/«У» над целями удалены (`build_markers`, `_marker_t`, `lock_vis`, `lead_vis` не существуют).
+- **ПВО** (`opfor.gd`): трассеры крупнее и ярче (`tracer_mesh` 0.2×0.2×7, emission ×2), спреды удвоены — `MG_SPREAD` 0.06, `AC_SPREAD` 0.08, `AK_SPREAD` 0.10.
+- **Меню**: `menu.gd` — главное меню (стартовый экран переехал из hud.gd; хардкор — флажок); «Присоединиться к кооп игре…» → сигнал `join_requested` → `main._on_menu_join` → `join_coop`; в меню F1 — «Карта войны», «Журнал войны», «Выйти в меню» (`hud._on_to_menu` → `main.to_menu`, снова показывает `menu`).

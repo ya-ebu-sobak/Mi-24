@@ -1,14 +1,25 @@
 extends Node3D
-# Декорации: небо, солнце, рельеф, площадка, деревья, здания.
+# Декорации: небо, солнце, рельеф, вода, дороги, площадка, деревья, здания.
 # Только построение сцены, никакой логики; детерминировано по seed,
 # чтобы в мультиплеере у всех клиентов мир был одинаковый.
 
 const Terrain = preload("res://terrain.gd")
 
 var rng := RandomNumberGenerator.new()
+var terrain := Terrain.new()
 
 func tcol(h: float) -> Color:
-	var c := Color("61753f").lerp(Color("8a7a58"), clampf(h / 28.0, 0.0, 1.0))
+	var c: Color
+	if h < Terrain.WATER_LEVEL + 0.3:
+		c = Color("61753f").darkened(0.55)   # дно под водой
+	elif h < 1.8:
+		c = Color("8a7a58")                  # песок у воды
+	elif h > 120.0:
+		c = Color("cfd4d8")                  # снег
+	elif h > 40.0:
+		c = Color("6e6a5e")                  # скалы
+	else:
+		c = Color("61753f")
 	var k := rng.randf_range(0.93, 1.07)
 	return Color(c.r * k, c.g * k, c.b * k)
 
@@ -28,8 +39,8 @@ func build(world_seed: int) -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.fog_enabled = true
 	env.fog_light_color = Color("a9bfcc")
-	env.fog_density = 0.0004
-	env.fog_sky_affect = 0.4
+	env.fog_density = 0.00016
+	env.fog_sky_affect = 0.25
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -37,8 +48,8 @@ func build(world_seed: int) -> void:
 	sun.rotation_degrees = Vector3(-50, -30, 0)
 	add_child(sun)
 	# рельеф
-	var n := 160
-	var size := 8000.0
+	var n := Terrain.GRID_N
+	var size := Terrain.SIZE
 	var grid_step := size / n
 	var hs := PackedFloat32Array()
 	hs.resize((n + 1) * (n + 1))
@@ -66,6 +77,8 @@ func build(world_seed: int) -> void:
 	terr.mesh = st.commit()
 	terr.material_override = tm
 	add_child(terr)
+	_build_water()
+	_build_roads()
 	# площадка
 	var pad := MeshInstance3D.new()
 	var pm := CylinderMesh.new()
@@ -99,13 +112,15 @@ func build(world_seed: int) -> void:
 	var tmm := MultiMesh.new()
 	tmm.transform_format = MultiMesh.TRANSFORM_3D
 	tmm.mesh = cone
-	tmm.instance_count = 900
-	for i in 900:
-		var p := Vector2(rng.randf_range(-2800, 2800), rng.randf_range(-2800, 2800))
-		while p.length() < 90.0:
-			p = Vector2(rng.randf_range(-2800, 2800), rng.randf_range(-2800, 2800))
+	tmm.instance_count = 1100
+	for i in 1100:
+		var p := Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(90.0, 4800.0)
+		var h := Terrain.height(p.x, p.y)
+		while p.length() < 90.0 or h < 1.0 or h > 80.0:
+			p = Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(90.0, 4800.0)
+			h = Terrain.height(p.x, p.y)
 		var s := rng.randf_range(0.7, 1.7)
-		tmm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(s, s, s)), Vector3(p.x, Terrain.height(p.x, p.y) + 4.5 * s, p.y)))
+		tmm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(s, s, s)), Vector3(p.x, h + 4.5 * s, p.y)))
 	var tmi := MultiMeshInstance3D.new()
 	tmi.multimesh = tmm
 	var trm := StandardMaterial3D.new()
@@ -119,11 +134,13 @@ func build(world_seed: int) -> void:
 	bmm.mesh = BoxMesh.new()
 	bmm.instance_count = 70
 	for i in 70:
-		var p := Vector2(rng.randf_range(-1800, 1800), rng.randf_range(-1800, 1800))
-		while p.length() < 120.0:
-			p = Vector2(rng.randf_range(-1800, 1800), rng.randf_range(-1800, 1800))
+		var p := Vector2(rng.randf_range(-3000, 3000), rng.randf_range(-3000, 3000))
+		var h := Terrain.height(p.x, p.y)
+		while p.length() < 120.0 or h < 1.0:
+			p = Vector2(rng.randf_range(-3000, 3000), rng.randf_range(-3000, 3000))
+			h = Terrain.height(p.x, p.y)
 		var sc := Vector3(rng.randf_range(8, 26), rng.randf_range(5, 16), rng.randf_range(8, 26))
-		bmm.set_instance_transform(i, Transform3D(Basis().scaled(sc), Vector3(p.x, Terrain.height(p.x, p.y) + sc.y * 0.5 - 1.0, p.y)))
+		bmm.set_instance_transform(i, Transform3D(Basis().scaled(sc), Vector3(p.x, h + sc.y * 0.5 - 1.0, p.y)))
 		bmm.set_instance_color(i, Color.from_hsv(rng.randf_range(0.08, 0.14), 0.12, rng.randf_range(0.5, 0.75)))
 	var bmi := MultiMeshInstance3D.new()
 	bmi.multimesh = bmm
@@ -131,3 +148,49 @@ func build(world_seed: int) -> void:
 	bm.vertex_color_use_as_albedo = true
 	bmi.material_override = bm
 	add_child(bmi)
+
+func _build_water() -> void:
+	var wm := PlaneMesh.new()
+	wm.size = Vector2(Terrain.SIZE * 2.4, Terrain.SIZE * 2.4)
+	var mat := StandardMaterial3D.new()
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(0.1, 0.25, 0.35, 0.82)
+	mat.roughness = 0.15
+	wm.material = mat
+	var water := MeshInstance3D.new()
+	water.mesh = wm
+	water.position = Vector3(0, Terrain.WATER_LEVEL, 0)
+	add_child(water)
+
+# Ленты дорог по полилиниям terrain: шаг ~40 м, ширина ±5 м, чуть над рельефом
+func _build_roads() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var col := Color("3d3830")
+	for pts in terrain.roads():
+		for i in pts.size() - 1:
+			var a: Vector2 = pts[i]
+			var b: Vector2 = pts[i + 1]
+			var seg: float = a.distance_to(b)
+			var steps := maxi(1, int(ceil(seg / 40.0)))
+			for k in steps:
+				var t0 := float(k) / steps
+				var t1 := float(k + 1) / steps
+				var p0 := a.lerp(b, t0)
+				var p1 := a.lerp(b, t1)
+				var nv := (b - a).normalized()
+				var perp := Vector2(-nv.y, nv.x) * 5.0
+				var q0 := Vector3(p0.x - perp.x, Terrain.surface(p0.x, p0.y) + 0.12, p0.y - perp.y)
+				var q1 := Vector3(p0.x + perp.x, Terrain.surface(p0.x, p0.y) + 0.12, p0.y + perp.y)
+				var q2 := Vector3(p1.x - perp.x, Terrain.surface(p1.x, p1.y) + 0.12, p1.y - perp.y)
+				var q3 := Vector3(p1.x + perp.x, Terrain.surface(p1.x, p1.y) + 0.12, p1.y + perp.y)
+				for v in [q0, q1, q2, q1, q3, q2]:
+					st.set_color(col)
+					st.add_vertex(v)
+	var rm := StandardMaterial3D.new()
+	rm.vertex_color_use_as_albedo = true
+	rm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var roads := MeshInstance3D.new()
+	roads.mesh = st.commit()
+	roads.material_override = rm
+	add_child(roads)

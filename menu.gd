@@ -7,6 +7,7 @@ extends Control
 
 signal mode_selected(mode: int, hard: bool, save: String)
 signal save_requested()
+signal join_requested(ip: String, port: int)
 
 enum Mode { BATTLE, CAMPAIGN_NEW, CAMPAIGN_LOAD }
 
@@ -22,6 +23,8 @@ var _bind_btns := {}
 var _save_list: VBoxContainer
 var _save_btn: Button
 var _status: Label
+var _join_ip: LineEdit
+var _join_port: LineEdit
 var _map_info: Label
 var _log_info: Label
 var _log_box: Label
@@ -42,6 +45,7 @@ func _ready() -> void:
 	root.add_theme_constant_override("separation", 12)
 	panel.add_child(root)
 	root.add_child(_build_main())
+	root.add_child(_build_coop())
 	root.add_child(_build_campaign())
 	root.add_child(_build_map())
 	root.add_child(_build_log())
@@ -63,12 +67,38 @@ func _build_main() -> VBoxContainer:
 	v.add_child(_hard)
 	v.add_child(btn("Случайная битва", func(): _select(Mode.BATTLE, "")))
 	v.add_child(btn("Кампания…", func(): _show("camp")))
+	v.add_child(btn("Присоединиться к кооп игре…", func(): _show("coop")))
 	v.add_child(btn("Настройки управления…", func(): _show("ctr")))
 	v.add_child(btn("Выход", func(): get_tree().quit()))
 	var hint := lbl("Случайная битва — полигон с несколькими своими и вражескими полками.\nВ коопе мир задаёт хост: клиент выбирает любой режим, подключается через F1\nи получает полки/кампанию от хоста.", 13)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(hint)
 	return v
+
+func _build_coop() -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	_pages["coop"] = v
+	v.add_child(lbl("Кооп игра", 26))
+	v.add_child(lbl("Локальный игрок — стрелок. Мир (полки, кампания) придёт от хоста.", 14))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 6)
+	_join_ip = LineEdit.new()
+	_join_ip.text = "127.0.0.1"
+	_join_ip.custom_minimum_size = Vector2(200, 40)
+	h.add_child(_join_ip)
+	_join_port = LineEdit.new()
+	_join_port.text = "7777"
+	_join_port.custom_minimum_size = Vector2(90, 40)
+	h.add_child(_join_port)
+	v.add_child(h)
+	v.add_child(btn("Подключиться", _join_coop))
+	v.add_child(btn("Назад", func(): _show("main")))
+	return v
+
+func _join_coop() -> void:
+	var p := _join_port.text.strip_edges().to_int()
+	join_requested.emit(_join_ip.text.strip_edges(), clampi(p, 1, 65535) if p > 0 else 7777)
 
 func _build_campaign() -> VBoxContainer:
 	var v := VBoxContainer.new()
