@@ -77,6 +77,8 @@ var cockpit
 var snd: AudioStreamPlayer
 
 var seat: int = Roles.Seat.PILOT
+var obs_pos := Vector3(0, 60, 120)   # свободный полёт наблюдателя
+var thermal_on := false         # неидеальный тепловизор камеры стрелка (N)
 var gun_fov := GUN_FOV0
 var pilot_fov := FOV_PILOT
 var seat_fov := FOV_PILOT   # fov стрелка, пока он сидит в кабине (колесо мыши)
@@ -92,6 +94,11 @@ var hat_active := false
 var head_min := Vector2.ZERO
 var head_max := Vector2.ZERO
 var shake_t := 0.0
+var _prev_rot := Quaternion.IDENTITY   # кадр назад — для стабилизатора прицела
+var _rot_init := false
+
+const OBS_SPEED := 70.0        # скорость свободного полёта наблюдателя, м/с
+const STAB_GAIN := 0.6         # какую долю движений гасит стабилизатор (не идеальный)
 
 var lp := 0.0
 var ph_b := 0.0
@@ -104,7 +111,7 @@ func setup(sim_ref, ctl_ref) -> void:
 	cam = Camera3D.new()
 	cam.fov = 80.0
 	cam.near = 0.03
-	cam.far = 9000.0
+	cam.far = 24000.0
 	add_child(cam)
 	cam.make_current()
 	cockpit = Cockpit.new()
@@ -149,6 +156,7 @@ func handle_button(e: InputEventMouseButton) -> void:
 		# ПКМ — переключатель: у пилота зум, у стрелка камера из пушки
 		if seat == Roles.Seat.GUNNER:
 			gun_cam_on = not gun_cam_on
+			_rot_init = false
 		else:
 			rmb_zoom = not rmb_zoom
 	elif e.button_index == MOUSE_BUTTON_MIDDLE:
@@ -168,14 +176,15 @@ func toggle_free_look() -> void:
 	if not free_look:
 		head = Vector2.ZERO
 
-func toggle_seat() -> void:
-	set_seat(Roles.Seat.GUNNER if seat == Roles.Seat.PILOT else Roles.Seat.PILOT)
+func cycle_seat() -> void:
+	set_seat((seat + 1) % 3)   # пилот → стрелок → наблюдатель → пилот
 
 # Смена места без сброса накопленного обзора (кооп: seat = net.role)
 func set_seat(s: int) -> void:
 	seat = s
 	rmb_zoom = false
 	gun_cam_on = false
+	_rot_init = false
 
 func reset_view() -> void:
 	head = Vector2.ZERO
@@ -184,6 +193,13 @@ func reset_view() -> void:
 	gun_fov = GUN_FOV0
 	rmb_zoom = false
 	gun_cam_on = false
+	thermal_on = false
+	obs_pos = Vector3(0, 60, 120)
+	_rot_init = false
+
+# N: неидеальный тепловизор камеры стрелка (эффект живёт только в камере пушки)
+func toggle_fx() -> void:
+	thermal_on = not thermal_on
 
 func reset_head_stats() -> void:
 	head_min = head
@@ -222,9 +238,9 @@ func update(d: float) -> void:
 	var weapons = sim.weapons
 	var targets = sim.targets
 	# после сворачивания/разворачивания окна система снимает захват мыши — возвращаем
-	if not hud.menu_open and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+	if not hud.menu_open and not hud.start_open and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	var vib: float = 0.0 if heli.is_crashed else (0.003 * heli.i_col + 0.00004 * heli.vel.length()) * SHAKE
+	var vib: float = 0.0 if heli.is_crashed or seat == Roles.Seat.OBSERVER else (0.003 * heli.i_col + 0.00004 * heli.vel.length()) * SHAKE
 	# голова: ограниченный поворот вокруг шеи (мышь, хэт джойстика)
 	var hv: Vector2 = ctl.hat()
 	if hv != Vector2.ZERO:
@@ -266,7 +282,11 @@ func update(d: float) -> void:
 	# у краёв обзора голова не наклоняется, а смещается к борту, куда смотрит пилот
 	var lean_v := Vector3(-signf(head.x) * ax_stop / HEAD_YAW * HEAD_SIDE * edge_stop, 0.0, -edge_stop * HEAD_LEAN)
 	var eye: Vector3
-	if gun_cam:
+	if seat == Roles.Seat.OBSERVER:
+		# наблюдатель: свободный полёт, обзор мышью
+		_obs_move(d)
+		eye = obs_pos
+	elif gun_cam:
 		# обзор стрелка — от «глаза» физической камеры-прицела справа: как глаз в голове,
 		# он крутится вместе с головкой и физически перемещается; подстройка — gunner_eye_off (F1)
 		var cam_off: Vector3 = weapons.GUN_MOUNT
@@ -287,10 +307,18 @@ func update(d: float) -> void:
 		sin(shake_t * TAU * (SHAKE_HZ * 0.83)) * 0.4
 	) * vib
 	eye.y = maxf(eye.y, Terrain.height(eye.x, eye.z) + 0.3)     # камера не уходит под землю
-	var cb: Basis = Basis(rot) * (weapons.gun_basis() if gun_cam else hb)
+	var cb: Basis
+	if seat == Roles.Seat.OBSERVER:
+		cb = Basis.from_euler(Vector3(head.y, head.x, 0.0))
+	else:
+		cb = Basis(rot) * (weapons.gun_basis() if gun_cam else hb)
+	# эффект камеры тепловизора: лёгкое дрожание картинки
+	if gun_cam and thermal_on:
+		cb = cb * Basis.from_euler(Vector3(sin(shake_t * 7.3) * 0.002, sin(shake_t * 5.1) * 0.002, sin(shake_t * 9.7) * 0.0015))
 	cam.global_transform = Transform3D(cb, eye)
 	if cockpit:
 		cockpit.global_transform = Transform3D(Basis(rot), pos)
+		cockpit.visible = seat != Roles.Seat.OBSERVER
 		cockpit.update_rotors(heli.i_col, heli.is_crashed, d)
 
 	hud.pitch = heli.pitch_rad()
@@ -317,7 +345,19 @@ func update(d: float) -> void:
 	hud.tgt_alive = targets.alive_count()
 	hud.tgt_total = targets.total()
 	hud.kills = sim.kills
-	hud.markers = build_markers()
+	hud.thermal = thermal_on and gun_cam
+	hud.kill_log = sim.kill_log
+	if hud.map_open:
+		hud.heli_pos = Vector2(pos.x, pos.z)
+		var fwd := rot * Vector3(0, 0, -1)
+		hud.heli_fwd = Vector2(fwd.x, fwd.z)
+		hud.obs_pos = Vector2(obs_pos.x, obs_pos.z)
+		var units := []
+		for tg in targets.targets:
+			units.append({"p": Vector2(tg.pos.x, tg.pos.z), "alive": tg.alive, "friend": false})
+		for fr in targets.friends:
+			units.append({"p": Vector2(fr["pos"].x, fr["pos"].z), "alive": true, "friend": true})
+		hud.units = units
 	fill_audio()
 	update_reticle(pos, rot)
 	update_sight(pos, rot)
@@ -331,10 +371,11 @@ func update_sight(pos: Vector3, rot: Quaternion) -> void:
 	var targets = sim.targets
 	hud.rng_valid = false
 	hud.ball_vis = false
-	hud.lead_vis = false
-	hud.lock_vis = false
+	hud.pilot_gun_vis = false
 	hud.tof = 0.0
 	if heli.is_crashed:
+		return
+	if seat == Roles.Seat.OBSERVER:
 		return
 	var gunner := seat == Roles.Seat.GUNNER and gun_cam_on
 	if gunner:
@@ -358,15 +399,6 @@ func update_sight(pos: Vector3, rot: Quaternion) -> void:
 		if not cam.is_position_behind(pip):
 			hud.ball_pos = cam.unproject_position(pip)
 			hud.ball_vis = true
-		if t_id >= 0:
-			var lt: Vector3 = targets.get_pos(t_id) + Vector3(0, 1.6, 0)
-			if not cam.is_position_behind(lt):
-				hud.lock_pos = cam.unproject_position(lt)
-				hud.lock_vis = true
-			var lead := Ballistics.lead_point(lt, targets.target_vel(t_id), origin, heli.vel, v0)
-			if not cam.is_position_behind(lead["pos"]):
-				hud.lead_pos = cam.unproject_position(lead["pos"])
-				hud.lead_vis = true
 	else:
 		var fwd := rot * Vector3(0, 0, -1)
 		var rdir: Vector3 = (fwd + rot * Vector3.UP * weapons.LAUNCH_ELEV).normalized()
@@ -377,25 +409,56 @@ func update_sight(pos: Vector3, rot: Quaternion) -> void:
 			hud.ball_kind = "С-8"
 			hud.tof = rsol["tof"]
 			hud.ball_vis = true
+		# пилоту: куда смотрит прицел стрелка (перекрестие на ИЛС, стрелка — если вне ИЛС)
+		var gp: Vector3 = weapons.gun_muzzle_world() + weapons.gun_dir_world() * 2000.0
+		hud.pilot_gun_vis = not cam.is_position_behind(gp)
+		if hud.pilot_gun_vis:
+			hud.pilot_gun_pos = cam.unproject_position(gp)
 
-func build_markers() -> Array:
-	var targets = sim.targets
-	var out := []
-	for tg in targets.targets:
-		if not tg.alive:
-			continue
-		var p: Vector3 = tg.pos + Vector3(0, 2.5, 0)
-		if cam.is_position_behind(p):
-			continue
-		var dist := cam.global_position.distance_to(p)
-		if dist > 3500.0:
-			continue
-		out.append({"p": cam.unproject_position(p), "d": dist, "hp": tg.hp / tg.max_hp, "kind": tg.kind})
-	return out
+# Свободный полёт наблюдателя: WASD вдоль камеры, E/Q вверх/вниз, Shift — быстрее
+func _obs_move(d: float) -> void:
+	var b := Basis.from_euler(Vector3(head.y, head.x, 0.0))
+	var v := Vector3.ZERO
+	if Input.is_key_pressed(KEY_W):
+		v += -b.z
+	if Input.is_key_pressed(KEY_S):
+		v += b.z
+	if Input.is_key_pressed(KEY_A):
+		v += -b.x
+	if Input.is_key_pressed(KEY_D):
+		v += b.x
+	if Input.is_key_pressed(KEY_E):
+		v += Vector3.UP
+	if Input.is_key_pressed(KEY_Q):
+		v += Vector3.DOWN
+	if v != Vector3.ZERO:
+		var sp := OBS_SPEED * (2.0 if Input.is_key_pressed(KEY_SHIFT) else 1.0)
+		obs_pos += v.normalized() * sp * d
+	obs_pos.y = maxf(obs_pos.y, Terrain.surface(obs_pos.x, obs_pos.z) + 2.0)
+
+# Накопленная компенсация наводки за кад (рад). Не идеальный стабилизатор:
+# гасит часть медленных движений, при резких манёврах остаток уводит прицел.
+func stab_compensation(dt: float, active: bool) -> Vector2:
+	if not _rot_init:
+		_rot_init = true
+		_prev_rot = sim.heli.rot
+		return Vector2.ZERO
+	var fwd_p: Vector3 = _prev_rot * Vector3(0, 0, -1)
+	var fwd_c: Vector3 = sim.heli.rot * Vector3(0, 0, -1)
+	_prev_rot = sim.heli.rot
+	if not active or dt <= 0.0:
+		return Vector2.ZERO
+	var dq: Quaternion = sim.heli.rot
+	var dd := fwd_c - fwd_p
+	var dyaw := -dd.dot(dq * Vector3.RIGHT)
+	var dpitch := dd.dot(dq * Vector3.UP)
+	var rate := dd.length() / dt
+	var k := STAB_GAIN * clampf(1.0 - (rate - 0.4) / 1.6, 0.25, 1.0)
+	return Vector2(-dyaw * k, -dpitch * k)
 
 func update_reticle(pos: Vector3, rot: Quaternion) -> void:
-	# у стрелка прицел пилота не показывается: в камере из пушки у него свой HUD
-	if seat == Roles.Seat.GUNNER:
+	# прицел на стекле — только у пилота; у стрелка в камере из пушки свой HUD
+	if seat != Roles.Seat.PILOT:
 		hud.reticle_visible = false
 		return
 	# реальный контур прицельного стекла из модели: проецируем его на экран,

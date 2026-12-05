@@ -31,6 +31,14 @@ var e_yaw := 0.0
 
 var is_crashed := false
 var hardcore := false          # хардкор: сильнее инерция, слабее демпфирование и драг — вертолёт тяжелее
+var hp := 100.0                # прочность (ПВО, см. targets.gd)
+
+func hit(dmg: float) -> void:
+	if is_crashed:
+		return
+	hp = maxf(0.0, hp - dmg)
+	if hp <= 0.0:
+		_crash("Подбит огнём с земли")
 
 func reset(spawn := Vector3(0, GEAR, 0)) -> void:
 	pos = spawn
@@ -45,6 +53,7 @@ func reset(spawn := Vector3(0, GEAR, 0)) -> void:
 	e_rol = 0.0
 	e_yaw = 0.0
 	is_crashed = false
+	hp = 100.0
 	reset_done.emit()
 
 func _crash(m: String) -> void:

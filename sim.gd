@@ -17,6 +17,7 @@ var heli
 var weapons
 var targets
 var kills := [0, 0]             # счёт сбитого по ролям: [пилот, стрелок]
+var kill_log: Array = []        # журнал уничтоженных вертолётом: {kind, killer, t}
 
 func _init() -> void:
 	heli = Heli.new()
@@ -27,6 +28,7 @@ func _init() -> void:
 	targets = Targets.new()
 	add_child(targets)
 	weapons.targets = targets
+	targets.heli = heli
 	targets.destroyed.connect(_on_target_destroyed)
 
 func spawn(world_seed: int) -> void:
@@ -36,6 +38,9 @@ func _on_target_destroyed(id: int, killer: int) -> void:
 	weapons._explode(targets.get_pos(id))
 	if killer >= 0 and killer < kills.size():
 		kills[killer] += 1
+	kill_log.append({"kind": targets.kind_of(id), "killer": killer, "t": targets.clock})
+	if kill_log.size() > 40:
+		kill_log.pop_front()
 
 func step(dt: float, a: Dictionary) -> void:
 	var aim: Vector2 = a["aim"]
@@ -63,3 +68,4 @@ func reset() -> void:
 func respawn() -> void:
 	targets.respawn()
 	kills = [0, 0]
+	kill_log.clear()

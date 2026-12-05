@@ -3,6 +3,7 @@ extends Control
 
 const Ctl = preload("res://ctl.gd")
 const Weapons = preload("res://weapons.gd")
+const Terrain = preload("res://terrain.gd")
 const AMBER := Color("ffb000")
 
 var ctl
@@ -33,7 +34,13 @@ var fov := 80.0
 var tgt_alive := 0
 var tgt_total := 0
 var kills := [0, 0]             # сбито по ролям: [пилот, стрелок]
-var markers: Array = []
+var kill_log: Array = []        # журнал уничтоженных вертолётом: [{kind, killer, t}]
+var map_open := false           # карта на M
+var units: Array = []           # юниты для карты: [{p, alive, friend}]
+var heli_pos := Vector2.ZERO
+var heli_fwd := Vector2(0, 1)
+var obs_pos := Vector2.ZERO
+var thermal := false            # активен тепловизор стрелка (N)
 
 # Прицельный комплекс: баллистические марки, захват, упреждение
 var rng_valid := false
@@ -43,10 +50,8 @@ var ball_vis := false
 var ball_pos := Vector2.ZERO
 var ball_kind := ""
 var tof := 0.0
-var lead_vis := false
-var lead_pos := Vector2.ZERO
-var lock_vis := false
-var lock_pos := Vector2.ZERO
+var pilot_gun_vis := false      # прицел стрелка проецируется на ИЛС пилота
+var pilot_gun_pos := Vector2.ZERO
 
 # Переменные для прицела
 var glass_poly := PackedVector2Array()   # экранный контур стекла (проецируется из модели)
@@ -70,6 +75,12 @@ var ip_edit: LineEdit
 var port_edit: LineEdit
 var net_status: Label
 var start_center: CenterContainer
+var terrain                     # terrain.gd — для карты (дороги, константы)
+var thermal_rect: ColorRect
+var road_lines: Array = []
+var join_box: HBoxContainer
+var join_ip: LineEdit
+var join_port: LineEdit
 
 class Adi extends Control:
 	var pitch := 0.0
@@ -122,6 +133,9 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	adi = Adi.new()
 	add_child(adi)
+	terrain = Terrain.new()
+	road_lines = terrain.roads()
+	build_thermal()
 	build_menu()
 	build_start()
 
@@ -151,6 +165,28 @@ func build_start() -> void:
 	hb.custom_minimum_size = Vector2(320, 44)
 	hb.pressed.connect(func(): _on_start_mode(true))
 	v.add_child(hb)
+	var cbtn := Button.new()
+	cbtn.text = "Присоединиться к кооп игре"
+	cbtn.custom_minimum_size = Vector2(320, 44)
+	cbtn.pressed.connect(func(): join_box.visible = not join_box.visible)
+	v.add_child(cbtn)
+	join_box = HBoxContainer.new()
+	join_box.visible = false
+	join_box.add_theme_constant_override("separation", 6)
+	v.add_child(join_box)
+	join_ip = LineEdit.new()
+	join_ip.text = "127.0.0.1"
+	join_ip.custom_minimum_size = Vector2(170, 44)
+	join_box.add_child(join_ip)
+	join_port = LineEdit.new()
+	join_port.text = "7777"
+	join_port.custom_minimum_size = Vector2(80, 44)
+	join_box.add_child(join_port)
+	var jjb := Button.new()
+	jjb.text = "Подключиться"
+	jjb.custom_minimum_size = Vector2(140, 44)
+	jjb.pressed.connect(_on_join_coop)
+	join_box.add_child(jjb)
 
 func _on_start_mode(hard: bool) -> void:
 	if game != null:
@@ -159,6 +195,56 @@ func _on_start_mode(hard: bool) -> void:
 func close_start() -> void:
 	start_open = false
 	start_center.visible = false
+
+func open_start() -> void:
+	start_open = true
+	start_center.visible = true
+
+func toggle_map() -> void:
+	map_open = not map_open
+
+func _on_join_coop() -> void:
+	if game != null:
+		var p := join_port.text.strip_edges().to_int()
+		game.join_coop(join_ip.text.strip_edges(), clampi(p, 1, 65535) if p > 0 else 7777)
+
+func _on_to_menu() -> void:
+	if game != null:
+		game.to_menu()
+
+func build_thermal() -> void:
+	# Неидеальный тепловизор стрелка: экранный шейдер поверх мира, под прицелами HUD
+	thermal_rect = ColorRect.new()
+	add_child(thermal_rect)
+	thermal_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	thermal_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	thermal_rect.show_behind_parent = true
+	thermal_rect.visible = false
+	var sh := Shader.new()
+	sh.code = """
+shader_type canvas_item;
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
+
+float hash(vec2 p) {
+\treturn fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+void fragment() {
+\tvec3 c = textureLod(screen_tex, SCREEN_UV, 0.5).rgb;
+\tfloat lum = dot(c, vec3(0.35, 0.5, 0.15));
+\tfloat v = pow(clamp(lum, 0.0, 1.0), 1.6);
+\tv = smoothstep(0.05, 0.85, v);
+\tv += (hash(SCREEN_UV * vec2(1280.0, 720.0)) - 0.5) * 0.09;
+\tvec2 d = SCREEN_UV - 0.5;
+\tv -= dot(d, d) * 0.9;
+\tv -= 0.05 * sin(SCREEN_UV.y * 480.0 * 3.14159);
+\tvec3 col = mix(vec3(0.02, 0.04, 0.02), vec3(1.0, 0.98, 0.9), clamp(v, 0.0, 1.0));
+\tCOLOR = vec4(col, 1.0);
+}
+"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	thermal_rect.material = m
 
 func lbl(t: String, s: int) -> Label:
 	var l := Label.new()
@@ -257,6 +343,10 @@ func build_menu() -> void:
 		net_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		net_status.custom_minimum_size.x = 460
 		v.add_child(net_status)
+	var mb := Button.new()
+	mb.text = "Выйти в меню"
+	mb.pressed.connect(_on_to_menu)
+	v.add_child(mb)
 	var cb := Button.new()
 	cb.text = "Закрыть (F1)"
 	cb.pressed.connect(toggle_menu)
@@ -320,6 +410,29 @@ func draw_reticle() -> void:
 		_draw_clip_seg(ball_pos + Vector2(-13, 0), ball_pos + Vector2(-8, 0), bc, 1.5)
 		_draw_clip_seg(ball_pos + Vector2(8, 0), ball_pos + Vector2(13, 0), bc, 1.5)
 
+	# прицел стрелка на ИЛС пилота: перекрестие без подписей, вне стекла — стрелка направления
+	if pilot_gun_vis:
+		var pc := Color(0.45, 1.0, 0.5, 0.9)
+		if Geometry2D.is_point_in_polygon(pilot_gun_pos, glass_poly):
+			draw_line(pilot_gun_pos + Vector2(-16, 0), pilot_gun_pos + Vector2(-5, 0), pc, 2.0)
+			draw_line(pilot_gun_pos + Vector2(5, 0), pilot_gun_pos + Vector2(16, 0), pc, 2.0)
+			draw_line(pilot_gun_pos + Vector2(0, -16), pilot_gun_pos + Vector2(0, -5), pc, 2.0)
+			draw_line(pilot_gun_pos + Vector2(0, 5), pilot_gun_pos + Vector2(0, 16), pc, 2.0)
+		else:
+			var ctr := Vector2.ZERO
+			for p in glass_poly:
+				ctr += p
+			ctr /= float(glass_poly.size())
+			var pdir := pilot_gun_pos - ctr
+			if pdir.length() > 1.0:
+				pdir = pdir.normalized()
+				var seg := _clip_seg(ctr, ctr + pdir * 6000.0, glass_poly)
+				if seg.size() == 2:
+					var tip: Vector2 = seg[1]
+					var pv := pdir.orthogonal()
+					draw_line(seg[0], tip - pdir * 10.0, pc, 2.0)
+					draw_colored_polygon(PackedVector2Array([tip, tip - pdir * 14.0 + pv * 6.0, tip - pdir * 14.0 - pv * 6.0]), pc)
+
 func _clip_seg(a: Vector2, b: Vector2, poly: PackedVector2Array) -> Array:
 	# Лианг-Барски по выпуклому контуру: возвращает [p0, p1] видимой части отрезка
 	var n := poly.size()
@@ -368,6 +481,7 @@ func _draw_clip_circle(c: Vector2, r: float, col: Color, w: float) -> void:
 			draw_line(seg[0], seg[1], col, w)
 
 func _process(_d: float) -> void:
+	thermal_rect.visible = thermal
 	adi.visible = show_panel
 	adi.pitch = pitch
 	adi.roll = roll
@@ -407,7 +521,7 @@ func _draw() -> void:
 		draw_line(Vector2(x0 + 385, y0 + 65), Vector2(x0 + 413, y0 + 65), Color.WHITE, 2.0)
 		draw_string(font, Vector2(x0 + 372, y0 + 134), "шаг %d%%" % int(col * 100.0), HORIZONTAL_ALIGNMENT_CENTER, 54, 13, AMBER)
 	
-	draw_string(font, Vector2(12, 24), "F1 джойстик · мышь — управление · ЛКAlt — свободный обзор · C сброс зума · F4 HUD · R сброс · TAB стрелок/пилот · G пушка · F снаряд · F5 цели заново", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.85, 0.82, 0.7))
+	draw_string(font, Vector2(12, 24), "F1 джойстик · мышь — управление · ЛКAlt — свободный обзор · C сброс зума · F4 HUD · R сброс · TAB место · M карта · G пушка · F снаряд · F5 цели заново", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.85, 0.82, 0.7))
 	if head_info != "":
 		draw_string(font, Vector2(12, 84), head_info, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("9fe0ff"))
 	if ctl.device() < 0:
@@ -439,16 +553,21 @@ func _draw() -> void:
 		else:
 			draw_string(font, Vector2(vp_size.x - 220, 64), "Пинг: …", HORIZONTAL_ALIGNMENT_RIGHT, 208, 14, Color("8a9478"))
 
-	# рамки целей
-	for m in markers:
-		var q: Vector2 = m["p"]
-		var dist: float = m["d"]
-		var hp: float = m["hp"]
-		var s := clampf(900.0 / maxf(dist, 1.0), 6.0, 16.0)
-		var tc := Color("ff6a4a")
-		draw_rect(Rect2(q - Vector2(s, s), Vector2(s, s) * 2.0), tc, false, 1.5)
-		draw_rect(Rect2(q.x - s, q.y + s + 3.0, s * 2.0 * hp, 3.0), tc)
-		draw_string(font, q + Vector2(s + 4.0, 4.0), "%s %d м" % [m["kind"], int(dist)], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, tc)
+	# журнал уничтоженных вертолётом (новейшие сверху)
+	var ly := 104.0
+	var shown := 0
+	for i in range(kill_log.size() - 1, -1, -1):
+		if shown >= 6:
+			break
+		var e: Dictionary = kill_log[i]
+		var who := "—"
+		if int(e["killer"]) == 0:
+			who = "пилот"
+		elif int(e["killer"]) == 1:
+			who = "стрелок"
+		draw_string(font, Vector2(12, ly), "%s уничтожен · %s" % [e["kind"], who], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.75, 0.5))
+		ly += 18.0
+		shown += 1
 
 	if seat == 1 and gun_cam:
 		var sc := vp_size * 0.5
@@ -472,30 +591,18 @@ func _draw() -> void:
 			draw_arc(ball_pos, 5.0, 0.0, TAU, 20, bc, 1.5)
 			draw_line(ball_pos + Vector2(-11, 0), ball_pos + Vector2(-6, 0), bc, 1.5)
 			draw_line(ball_pos + Vector2(6, 0), ball_pos + Vector2(11, 0), bc, 1.5)
-		# захват цели лазерным дальномером
-		if lock_vis:
-			var lc := Color(1.0, 0.4, 0.2, 0.95)
-			var hb := 18.0
-			for sx: float in [-1.0, 1.0]:
-				for sy: float in [-1.0, 1.0]:
-					var corner := lock_pos + Vector2(hb * sx, hb * sy)
-					draw_line(corner, corner - Vector2(8.0 * sx, 0), lc, 2.0)
-					draw_line(corner, corner - Vector2(0, 8.0 * sy), lc, 2.0)
-			draw_string(font, lock_pos + Vector2(hb + 5.0, -hb + 12.0), "%d м" % int(rng_dist), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, lc)
-		# точка упреждения по движущейся цели
-		if lead_vis:
-			draw_circle(lead_pos, 2.5, Color(1.0, 0.95, 0.2))
-			draw_string(font, lead_pos + Vector2(6.0, -4.0), "У", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.95, 0.2))
 		# телеметрия вычислителя
 		if rng_valid:
 			draw_string(font, Vector2(0, 48), "Д %d м · t %.1f с" % [int(rng_dist), tof], HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, Color(0.3, 1.0, 0.3, 0.9))
-		draw_string(font, Vector2(0, vp_size.y - 24), "СТРЕЛОК · камера пушки · зум x%.1f · азимут %+.0f° возвышение %+.0f° · ЛКМ огонь · F снаряд/ПТУР · колесо зум · ПКМ — назад в кабину" % [80.0 / fov, rad_to_deg(gun_yaw), rad_to_deg(gun_pitch)], HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, gc)
+		draw_string(font, Vector2(0, vp_size.y - 24), "СТРЕЛОК · камера пушки · зум x%.1f · азимут %+.0f° возвышение %+.0f° · ЛКМ огонь · F снаряд/ПТУР · N тепловизор · колесо зум · ПКМ — назад в кабину" % [80.0 / fov, rad_to_deg(gun_yaw), rad_to_deg(gun_pitch)], HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, gc)
 	elif seat == 1:
-		draw_string(font, Vector2(0, vp_size.y - 24), "СТРЕЛОК · в кабине · ПКМ — камера из пушки вкл/выкл (наводка и огонь) · ЛКМ пушка/ПТУР · F снаряд · кн. 1 джойстика — ракеты · TAB к пилоту", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, Color(0.3, 1.0, 0.3, 0.85))
+		draw_string(font, Vector2(0, vp_size.y - 24), "СТРЕЛОК · в кабине · ПКМ — камера из пушки вкл/выкл (наводка и огонь) · ЛКМ пушка/ПТУР · F снаряд · T стабилизатор · N тепловизор · кн. 1 джойстика — ракеты · TAB место", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, Color(0.3, 1.0, 0.3, 0.85))
 		if gun_limited:
 			draw_string(font, Vector2(0, vp_size.y * 0.5 + 110.0), "ПРЕДЕЛ НАВОДКИ", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 18, Color("ffb000"))
 	elif seat == 0:
-		draw_string(font, Vector2(0, vp_size.y - 24), "ПИЛОТ · мышь — управление · ЛКAlt — свободный обзор · ЛКМ/пробел ракеты · G пушка · F снаряд · ПКМ — зум · TAB к стрелку", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, Color(0.3, 1.0, 0.3, 0.85))
+		draw_string(font, Vector2(0, vp_size.y - 24), "ПИЛОТ · мышь — управление · ЛКAlt — свободный обзор · ЛКМ/пробел ракеты · G пушка · F снаряд · ПКМ — зум · TAB место", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, Color(0.3, 1.0, 0.3, 0.85))
+	elif seat == 2:
+		draw_string(font, Vector2(0, vp_size.y - 24), "НАБЛЮДАТЕЛЬ · мышь — обзор · WASD · E/Q вверх/вниз · Shift быстрее · M карта · TAB к пилоту", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, Color(0.3, 1.0, 0.3, 0.85))
 
 	# --- БЛОК АВАРИИ ---
 	if crash_msg != "":
@@ -503,3 +610,33 @@ func _draw() -> void:
 		draw_string(font, Vector2(0, vp_size.y * 0.5 - 20), "Авария", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 42, Color("ff7a5c"))
 		draw_string(font, Vector2(0, vp_size.y * 0.5 + 20), crash_msg, HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 18, Color.WHITE)
 		draw_string(font, Vector2(0, vp_size.y * 0.5 + 54), "R или кнопка 1 на джойстике — взлететь снова", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 16, Color(0.9, 0.85, 0.7))
+	if map_open:
+		_draw_map(vp_size)
+
+func _draw_map(vp: Vector2) -> void:
+	var ms := minf(vp.x, vp.y) * 0.78
+	var mc := vp * 0.5
+	var sc := ms / float(Terrain.SIZE)
+	draw_rect(Rect2(mc - Vector2(ms, ms) * 0.5 - Vector2(8, 8), Vector2(ms, ms) + Vector2(16, 16)), Color(0.08, 0.16, 0.24, 0.88))
+	draw_circle(mc, Terrain.SEA_END * sc, Color(0.1, 0.22, 0.32, 0.95))
+	draw_circle(mc, Terrain.SEA_START * sc, Color(0.22, 0.3, 0.16, 0.95))
+	for pts in road_lines:
+		var pp := PackedVector2Array()
+		for p in pts:
+			pp.append(mc + p * sc)
+		if pp.size() >= 2:
+			draw_polyline(pp, Color(0.5, 0.47, 0.4, 0.9), 1.5)
+	for u in units:
+		var up: Vector2 = mc + Vector2(u["p"]) * sc
+		if not u["alive"]:
+			continue
+		draw_circle(up, 3.0, Color(0.1, 0.1, 0.12) if u["friend"] else Color(0.2, 0.9, 0.25))
+	if seat == 2:
+		draw_circle(mc + obs_pos * sc, 3.5, Color.WHITE)
+	else:
+		var hp2 := mc + heli_pos * sc
+		var ang := atan2(heli_fwd.y, heli_fwd.x)
+		draw_set_transform(hp2, ang, Vector2.ONE)
+		draw_colored_polygon(PackedVector2Array([Vector2(9, 0), Vector2(-6, 6), Vector2(-6, -6)]), Color(1.0, 0.85, 0.2))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	draw_string(font, mc + Vector2(-ms, -ms) * 0.5 - Vector2(0, 22), "КАРТА · M — закрыть", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.85, 0.92, 1.0))

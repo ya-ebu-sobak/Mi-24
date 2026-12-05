@@ -83,7 +83,8 @@ class Rocket:
 	var shooter := 0
 	var dir := Vector3.ZERO       # фиксированное направление пуска (ось тяги)
 	var inherit := Vector3.ZERO   # скорость вертолёта на пуске (выклинивается за MOTOR_BLEND)
-	var guided := false           # ПТУР: наведение на линию прицеливания турели
+	var guided := false
+	var light: OmniLight3D          # яркий двигатель ПТУР (видит стрелок)
 
 var heli
 var pods := [POD_CAPACITY, POD_CAPACITY]
@@ -288,13 +289,13 @@ func spawn_rocket(rpos: Vector3, rvel: Vector3, local: bool = true, shooter: int
 # ПТУР: та же ракета, но с наведением на линию прицеливания турели.
 func spawn_atgm(tpos: Vector3, tvel: Vector3, tdir: Vector3, tinherit: Vector3,
 		local: bool = true, shooter: int = 0) -> Rocket:
-	var r := _make_rocket(tpos, tvel, local, shooter)
+	var r := _make_rocket(tpos, tvel, local, shooter, true)
 	r.dir = tdir
 	r.inherit = tinherit
 	r.guided = true
 	return r
 
-func _make_rocket(rpos: Vector3, rvel: Vector3, local: bool, shooter: int) -> Rocket:
+func _make_rocket(rpos: Vector3, rvel: Vector3, local: bool, shooter: int, atgm := false) -> Rocket:
 	var r := Rocket.new()
 	r.local = local
 	r.shooter = shooter
@@ -308,22 +309,31 @@ func _make_rocket(rpos: Vector3, rvel: Vector3, local: bool, shooter: int) -> Ro
 	r.flame = MeshInstance3D.new()
 	r.flame.mesh = flame_mesh
 	r.flame.position = Vector3(0, 0, 0.9)
+	if atgm:
+		r.flame.scale = Vector3.ONE * 2.4   # выраженный двигатель ПТУР
+		r.light = OmniLight3D.new()
+		r.light.light_color = Color(1.0, 0.7, 0.35)
+		r.light.light_energy = 5.0
+		r.light.omni_range = 30.0
+		r.light.position = Vector3(0, 0, 0.9)
+		r.node.add_child(r.light)
 	r.node.add_child(r.flame)
 	add_child(r.node)
 	_orient(r)
 
-	r.trail = _make_trail()
+	r.trail = _make_trail(atgm)
 	add_child(r.trail)
 	r.trail.global_position = r.pos
 	r.trail.emitting = true
 	rockets.append(r)
 	return r
 
-func _make_trail() -> CPUParticles3D:
+# У ПТУР дымный след заметно легче (48×1.6 с тяжёлыми С-8 сильно роняли FPS)
+func _make_trail(light_trail := false) -> CPUParticles3D:
 	var t := CPUParticles3D.new()
 	t.local_coords = false
-	t.amount = 48
-	t.lifetime = 1.6
+	t.amount = 10 if light_trail else 30
+	t.lifetime = 0.7 if light_trail else 1.2
 	t.direction = Vector3.ZERO
 	t.spread = 180.0
 	t.initial_velocity_min = 0.0
@@ -353,6 +363,8 @@ func _update_rockets(dt: float) -> void:
 			if r.age >= MOTOR_TIME and r.flame.visible:
 				r.flame.visible = false
 				r.trail.emitting = false
+				if r.light != null:
+					r.light.visible = false
 		elif r.age < MOTOR_TIME:
 			# маршевая скорость вдоль фиксированной оси пуска: тяга не тянет ракету за носом
 			# вертолёта, наследованная скорость выклинивается за MOTOR_BLEND
@@ -383,7 +395,7 @@ func _update_rockets(dt: float) -> void:
 			_kill(i)
 			continue
 		var life := ATGM_LIFE if r.guided else LIFETIME
-		if r.age > life or absf(r.pos.x) > 4500.0 or absf(r.pos.z) > 4500.0:
+		if r.age > life or absf(r.pos.x) > 6200.0 or absf(r.pos.z) > 6200.0:
 			_kill(i)
 			continue
 		_orient(r)
