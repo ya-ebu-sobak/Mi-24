@@ -86,7 +86,7 @@ const FATIGUE_FIRE := 0.5       # макс. штраф темпа огня от 
 
 var state := {}
 
-func new_campaign(seed: int) -> void:
+func new_campaign(world_seed: int) -> void:
 	var uid := 0
 	var regs: Array = []
 	for entry in Targets.REG_LAYOUT:
@@ -98,7 +98,7 @@ func new_campaign(seed: int) -> void:
 		var c: Vector2 = entry[2]
 		regs.append({"uid": regs.size(), "side": entry[0], "type": entry[1], "center": [c.x, c.y],
 			"ammo": 1.0, "fuel": 1.0, "morale": 1.0, "fatigue": 0.0, "losses": 0, "units": units})
-	state = {"version": VERSION, "seed": seed, "created": Time.get_unix_time_from_system(),
+	state = {"version": VERSION, "seed": world_seed, "created": Time.get_unix_time_from_system(),
 		"sorties": 0, "ledger": [], "money": [MONEY_START, MONEY_START], "log": [], "log_n": 0,
 		"regiments": regs, "structures": _default_structures(), "convoys": []}
 	log_event("Война началась. Полки заняли позиции на границе.")
@@ -325,14 +325,14 @@ func record_outcome(tg, shots: Dictionary = {}) -> int:
 func log_event(text: String) -> void:
 	if state.is_empty():
 		return
-	var log: Array = state.get("log", [])
+	var entries: Array = state.get("log", [])
 	var n := int(state.get("log_n", 0)) + 1
 	state["log_n"] = n
 	var stamp := Time.get_datetime_string_from_system()
-	log.append({"n": n, "t": stamp, "text": text})
-	while log.size() > LOG_MAX:
-		log.pop_front()
-	state["log"] = log
+	entries.append({"n": n, "t": stamp, "text": text})
+	while entries.size() > LOG_MAX:
+		entries.pop_front()
+	state["log"] = entries
 	var path := LOG_DIR + "/" + save_name() + ".log"
 	var f := FileAccess.open(path, FileAccess.READ_WRITE if FileAccess.file_exists(path) else FileAccess.WRITE)
 	if f == null:
@@ -392,7 +392,7 @@ func _command_phase() -> void:
 		var mon: Array = state["money"]
 		mon[side] = money
 		if bought > 0:
-			log_event("Командир %s: куплено пополнение — %d юнитов" % [_side_name(side), bought])
+			log_event("Командир %s: куплено пополнение — %d юнитов за %d" % [_side_name(side), bought, roundi(spent)])
 		# 2) новый полк, если казна позволяет и полков меньше лимита
 		var alive_regs := 0
 		for reg in regs:

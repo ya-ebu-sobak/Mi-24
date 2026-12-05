@@ -81,6 +81,7 @@ var gun_fov := GUN_FOV0
 var pilot_fov := FOV_PILOT
 var seat_fov := FOV_PILOT   # fov стрелка, пока он сидит в кабине (колесо мыши)
 var rmb_zoom := false     # ПКМ у пилота — переключатель зума
+var _marker_t := 0.0      # накопитель: маркеры над техникой пересчитываются ~15 Гц, а не каждый кадр
 var gun_cam_on := false   # ПКМ у стрелка — переключатель камеры из пушки
 var gunner_seat_off := Vector3(0, -0.51, -0.70)   # кресло стрелка (дефолт по замерам игрока)
 var gunner_eye_off := Vector3(-0.053, -0.149, -0.054) # тонкая подстройка от «глаза» прицела (линзы); дефолт = прежняя калибровка игрока
@@ -320,7 +321,10 @@ func update(d: float) -> void:
 	hud.tgt_alive = targets.alive_count()
 	hud.tgt_total = targets.total()
 	hud.kills = sim.kills
-	hud.markers = build_markers()
+	_marker_t -= d
+	if _marker_t <= 0.0:
+		_marker_t = 0.07
+		hud.markers = build_markers()
 	fill_audio()
 	update_reticle(pos, rot)
 	update_sight(pos, rot)

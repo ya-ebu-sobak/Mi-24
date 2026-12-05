@@ -105,7 +105,7 @@ func _draw_structure(f: Font, st: Dictionary, sc: float, off: Vector2) -> void:
 	draw_rect(Rect2(p - Vector2(s, s), Vector2(s, s) * 2.0), col, false, 1.5)
 	draw_string(f, p + Vector2(-4.0, 4.0), "Д" if kind == "depot" else "З", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.85))
 
-func _draw_regiment(f: Font, reg: Dictionary, sc: float, off: Vector2, hc := false, spotted := []) -> void:
+func _draw_regiment(f: Font, reg: Dictionary, sc: float, off: Vector2, hc := false, spotted_uids := []) -> void:
 	var alive := 0
 	for u in reg.get("units", []):
 		if bool(u.get("alive", true)):
@@ -114,7 +114,7 @@ func _draw_regiment(f: Font, reg: Dictionary, sc: float, off: Vector2, hc := fal
 	var col := side_col(int(reg["side"]))
 	var is_ally := int(reg["side"]) == Targets.Side.ALLY
 	if hc:
-		if not is_ally and not spotted.has(int(reg["uid"])):
+		if not is_ally and not spotted_uids.has(int(reg["uid"])):
 			return   # разведка: врага рисуем, только если его видят союзники
 		if alive == 0:
 			return   # в разведрежиме погибшие полки не отмечаем

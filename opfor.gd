@@ -24,6 +24,13 @@ signal fired_rocket(pos: Vector3, vel: Vector3, dir: Vector3, power: float)
 const Terrain = preload("res://terrain.gd")
 
 const GRAVITY := 9.81
+const VIS_DIST := 1800.0          # дальше от игрока трассеры/снаряды без визуального узла (не видно)
+const VIS_DIST2 := VIS_DIST * VIS_DIST
+const AI_FAR := 2200.0            # дальше от игрока ИИ юнита тикает редко (AI_FAR_TICK)
+const AI_FAR2 := AI_FAR * AI_FAR
+const AI_FAR_TICK := 0.2          # период редкого тика ИИ, с (темп огня сохраняется накоплением dt)
+const FX_DIST := 2500.0           # дальше от игрока искры не создаются
+const FX_DIST2 := FX_DIST * FX_DIST
 const HELI_RADIUS := 4.0          # сфера вертолёта для вражеских пуль
 const BULLET_LIFE := 3.0
 const ROCKET_LIFE := 10.0
@@ -113,6 +120,7 @@ var targets
 var weapons                       # weapons.gd: визуал взрывов (_explode без урона себе)
 var rng := RandomNumberGenerator.new()
 var cd := {}                      # id цели -> {ключ оружия -> {cd, left}}
+var ai_acc := {}                  # id цели -> накопитель dt для редкого тика ИИ вдали от игрока (LOD)
 var ammo_factor := {}             # uid цели -> 0..1 остаток б/к полка (campaign.gd, шаг 2); пусто — полный
 var shots := {}                   # uid цели -> {b, r} выстрелов за вылет (только местная стрельба ИИ)
 var bullets: Array = []
@@ -168,6 +176,19 @@ func _ai(dt: float) -> void:
 	for tg in targets.targets:
 		if not tg.alive:
 			continue
+		# LOD: вдали от игрока ИИ тикает 5 раз/с с накопленным dt — темп огня тот же,
+		# но проверок дальностей и выбора целей в ~12 раз меньше
+		var udt := dt
+		if heli_ok:
+			var dx: float = tg.pos.x - heli.pos.x
+			var dz: float = tg.pos.z - heli.pos.z
+			if dx * dx + dz * dz > AI_FAR2:
+				var acc: float = ai_acc.get(tg.id, rng.randf() * AI_FAR_TICK) + dt
+				if acc < AI_FAR_TICK:
+					ai_acc[tg.id] = acc
+					continue
+				ai_acc[tg.id] = 0.0
+				udt = acc
 		# боезапас полка (шаг 2): темп огня растёт по мере истощения пула, пустой — молчит
 		var f: float = ammo_factor.get(tg.uid, 1.0)
 		if f <= 0.01:
@@ -178,28 +199,28 @@ func _ai(dt: float) -> void:
 		match tg.kind:
 			"tank":
 				if vs_heli:
-					_mg_ai(tg, dt, "mg", MG_RANGE, MG_BURST, MG_TEMPO * tempo_k, MG_INTERVAL * tempo_k, MG_SPREAD, MG_SPEED, MG_DMG)
-					_cannon_ai(tg, dt, tempo_k)
-				_ground_mg(tg, dt, "gmg", GROUND_MG_BURST, MG_TEMPO * tempo_k, GROUND_MG_INTERVAL * tempo_k, MG_SPREAD, MG_SPEED)
-				_ground_cannon(tg, dt, tempo_k)
+					_mg_ai(tg, udt, "mg", MG_RANGE, MG_BURST, MG_TEMPO * tempo_k, MG_INTERVAL * tempo_k, MG_SPREAD, MG_SPEED, MG_DMG)
+					_cannon_ai(tg, udt, tempo_k)
+				_ground_mg(tg, udt, "gmg", GROUND_MG_BURST, MG_TEMPO * tempo_k, GROUND_MG_INTERVAL * tempo_k, MG_SPREAD, MG_SPEED)
+				_ground_cannon(tg, udt, tempo_k)
 			"brdm":
 				if vs_heli:
-					_mg_ai(tg, dt, "mg", MG_RANGE * 0.85, MG_BURST, MG_TEMPO * tempo_k, MG_INTERVAL * tempo_k, MG_SPREAD, MG_SPEED, MG_DMG)
-				_ground_mg(tg, dt, "gmg", GROUND_MG_BURST, MG_TEMPO * tempo_k, GROUND_MG_INTERVAL * tempo_k, MG_SPREAD, MG_SPEED)
+					_mg_ai(tg, udt, "mg", MG_RANGE * 0.85, MG_BURST, MG_TEMPO * tempo_k, MG_INTERVAL * tempo_k, MG_SPREAD, MG_SPEED, MG_DMG)
+				_ground_mg(tg, udt, "gmg", GROUND_MG_BURST, MG_TEMPO * tempo_k, GROUND_MG_INTERVAL * tempo_k, MG_SPREAD, MG_SPEED)
 			"aa":
 				if vs_heli:
-					_mg_ai(tg, dt, "ac", AC_RANGE, AC_BURST, AC_TEMPO * tempo_k, AC_INTERVAL * tempo_k, AC_SPREAD, AC_SPEED, AC_DMG)
-				_ground_mg(tg, dt, "gmg", AC_BURST, AC_TEMPO * tempo_k, GROUND_MG_INTERVAL * tempo_k, AC_SPREAD, AC_SPEED)
+					_mg_ai(tg, udt, "ac", AC_RANGE, AC_BURST, AC_TEMPO * tempo_k, AC_INTERVAL * tempo_k, AC_SPREAD, AC_SPEED, AC_DMG)
+				_ground_mg(tg, udt, "gmg", AC_BURST, AC_TEMPO * tempo_k, GROUND_MG_INTERVAL * tempo_k, AC_SPREAD, AC_SPEED)
 			"squad":
 				if not targets.is_exposed(tg):
 					continue
 				if vs_heli:
-					_mg_ai(tg, dt, "ak", AK_RANGE, AK_BURST, AK_TEMPO * tempo_k, AK_INTERVAL * tempo_k, AK_SPREAD, MG_SPEED, AK_DMG, AK_AGL_MAX)
-					_rpg_ai(tg, dt, tempo_k)
-				_ground_mg(tg, dt, "gak", AK_G_BURST, AK_TEMPO * tempo_k, AK_G_INTERVAL * tempo_k, AK_SPREAD, MG_SPEED)
-				_ground_rpg(tg, dt, tempo_k)
+					_mg_ai(tg, udt, "ak", AK_RANGE, AK_BURST, AK_TEMPO * tempo_k, AK_INTERVAL * tempo_k, AK_SPREAD, MG_SPEED, AK_DMG, AK_AGL_MAX)
+					_rpg_ai(tg, udt, tempo_k)
+				_ground_mg(tg, udt, "gak", AK_G_BURST, AK_TEMPO * tempo_k, AK_G_INTERVAL * tempo_k, AK_SPREAD, MG_SPEED)
+				_ground_rpg(tg, udt, tempo_k)
 			"arty":
-				_arty_ai(tg, dt, tempo_k)
+				_arty_ai(tg, udt, tempo_k)
 
 # Очередь из пулемёта/автомата/зенитки: tracers с упреждением и разбросом.
 func _mg_ai(tg, dt: float, key: String, r_max: float, burst: int, tempo: float, interval: float,
@@ -400,10 +421,12 @@ func spawn_bullet(bpos: Vector3, bvel: Vector3, local: bool = true, dmg: float =
 	b.local = local
 	b.dmg = dmg
 	b.g_id = g_id
-	b.node = MeshInstance3D.new()
-	b.node.mesh = tracer_mesh
-	add_child(b.node)
-	_orient_bullet(b)
+	# LOD: вдали от игрока трассер не виден — создаём пулю без визуального узла
+	if heli == null or Vector2(bpos.x - heli.pos.x, bpos.z - heli.pos.z).length_squared() <= VIS_DIST2:
+		b.node = MeshInstance3D.new()
+		b.node.mesh = tracer_mesh
+		add_child(b.node)
+		_orient_bullet(b)
 	bullets.append(b)
 	return b
 
@@ -416,22 +439,28 @@ func spawn_rocket(rpos: Vector3, rvel: Vector3, local: bool = true, dmg: float =
 	rk.dmg = dmg
 	rk.r = r
 	rk.g_id = g_id
-	rk.node = Node3D.new()
-	var body := MeshInstance3D.new()
-	body.mesh = rocket_mesh
-	body.rotation.x = PI / 2.0
-	rk.node.add_child(body)
-	add_child(rk.node)
-	_orient_rocket(rk)
+	# LOD: вдали от игрока снаряд без визуального узла
+	if heli == null or Vector2(rpos.x - heli.pos.x, rpos.z - heli.pos.z).length_squared() <= VIS_DIST2:
+		rk.node = Node3D.new()
+		var body := MeshInstance3D.new()
+		body.mesh = rocket_mesh
+		body.rotation.x = PI / 2.0
+		rk.node.add_child(body)
+		add_child(rk.node)
+		_orient_rocket(rk)
 	rockets.append(rk)
 	return rk
 
 func _orient_bullet(b: Bullet) -> void:
+	if b.node == null:
+		return
 	var d := b.vel.normalized()
 	var upv := Vector3.UP if absf(d.y) < 0.99 else Vector3.RIGHT
 	b.node.global_transform = Transform3D(Basis.looking_at(d, upv), b.pos)
 
 func _orient_rocket(rk: Rocket) -> void:
+	if rk.node == null:
+		return
 	var d := rk.vel.normalized()
 	var upv := Vector3.UP if absf(d.y) < 0.99 else Vector3.RIGHT
 	rk.node.global_transform = Transform3D(Basis.looking_at(d, upv), rk.pos)
@@ -511,16 +540,23 @@ func _update_rockets(dt: float) -> void:
 			if weapons != null:
 				var pw := rk.power if rk.power > 0.0 else (0.9 if rk.dmg <= RPG_DMG else 1.2)
 				weapons._explode(hit_p, pw, false)
-			rk.node.queue_free()
+			if rk.node:
+				rk.node.queue_free()
 			rockets.remove_at(i)
 			continue
 		if rk.age > rk.life or absf(rk.pos.x) > rk.bound or absf(rk.pos.z) > rk.bound:
-			rk.node.queue_free()
+			if rk.node:
+				rk.node.queue_free()
 			rockets.remove_at(i)
 			continue
 		_orient_rocket(rk)
 
 func _spark(p: Vector3) -> void:
+	if heli != null:
+		var dx: float = p.x - heli.pos.x
+		var dz: float = p.z - heli.pos.z
+		if dx * dx + dz * dz > FX_DIST2:
+			return
 	var d := CPUParticles3D.new()
 	d.one_shot = true
 	d.explosiveness = 1.0

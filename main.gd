@@ -207,9 +207,15 @@ func _physics_process(dt: float) -> void:
 		actions["aim"] = Vector2.ZERO
 	net.step(dt, actions, sim)
 
+var _menu_t := 0.0                 # накопитель: карта/журнал в меню обновляются 5 раз/с
+
 func _process(d: float) -> void:
 	view.update(d)
 	# живая карта войны в меню F1 (шаг 5): только хост кампании, данные читаются из campaign.state
+	_menu_t -= d
+	if view.hud.menu_open and _menu_t > 0.0:
+		return
+	_menu_t = 0.2
 	if view.hud.menu_open:
 		if campaign != null and not net.is_client():
 			# хардкор (шаг 6): карта в режиме разведки — враги только там, где их видят союзники
