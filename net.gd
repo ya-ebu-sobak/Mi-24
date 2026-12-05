@@ -16,13 +16,19 @@ extends Node
 #     Раскладка: [0] t; [1..3] pos; [4..6] vel; [7..10] rot xyzw; [11..14] ic/ip/ir/iy;
 #     [15] cr (0/1); [16] длина cm; затем коды символов cm; затем am, ghe, gap (пулы пушки),
 #     atm (боезапас ПТУР), dg (5 живучестей узлов damage.gd),
-#     kl0, kl1, ck; затем число целей и их hp (targets.snapshot()). На клиенте декодируется обратно в словарь.
+#     kl0, kl1, ck; затем число целей и их состояние (targets.snapshot(): пары [hp, aux]). На клиенте декодируется обратно в словарь.
 #     Наводка турели: клиент — авторитет (локальное prediction + абсолютные углы в actions),
 #     хост выставляет их напрямую и стреляет по ним.
 #   хост -> клиент, по событию, reliable: выстрел —
 #     "r" ракета С-8 (pos, vel, dir, inherit), "m" ПТУР (то же; гайдится у клиента локально —
 #     клиент авторитет aim), "c" пуля (pos, vel, shell). У клиента спавнится визуал
-#     (local=false, урон не наносит; урон авторитетен на хосте).
+#     "g" пуля противника (pos, vel), "o" снаряд/граната противника (pos, vel, dir).
+#     (local=false, урон не наносит; урон авторитетен на хосте). "g" — пули наземного боя
+#     (обе стороны), "o" — снаряды наземного боя; в shell передаётся мощность взрыва ×10
+#     (значение ≥ 20 — тяжёлый артиллерийский снаряд, у клиента длиннее время жизни/дальность).
+#     "w" — мир для подключившегося клиента (JSON: seed + спеки полков из кампании/случайной
+#     битвы); хост шлёт при peer_connected, клиент переспавнивает targets — иначе пары
+#     [hp, aux] снапшота по индексам не сойдутся. Кампания в снапшот не входит.
 #
 # Детерминизм: WORLD_SEED общий — мир и спавн целей одинаковы; движение целей —
 # функция targets.clock, он правится снапшотом только при заметном расхождении.
@@ -50,6 +56,7 @@ var state := State.OFF
 var status := "Кооп: одиночная игра"
 var sim                            # sim.gd, выставляет net.step
 var host_crash_msg := ""           # текст аварии (для снапшота)
+var world_info := ""               # JSON {seed, specs} последнего спавна; шлётся клиенту событием "w"
 
 var remote_actions := {}           # последний словарь действий стрелка (на хосте)
 
@@ -136,11 +143,14 @@ func _apply_role_flags() -> void:
 	if sim != null:
 		sim.targets.authority = not is_client()
 
-func _on_peer_connected(_id: int) -> void:
+func _on_peer_connected(id: int) -> void:
 	if mode != Mode.HOST:
 		return
 	state = State.IN_GAME
 	status = "Кооп: стрелок на борту"
+	# мир (расстановка полков/кампания) должен прийти до снапшотов: пары [hp, aux] по индексам
+	if world_info != "":
+		_rpc_event.rpc_id(id, "w", Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, 0, world_info)
 	state_changed.emit()
 
 func _on_peer_disconnected(_id: int) -> void:
@@ -193,6 +203,7 @@ func step(dt: float, actions: Dictionary, sim_ref) -> void:
 			actions["aim_abs"] = true
 			_send_actions(actions)
 			sim.weapons.step_visuals(dt)
+			sim.opfor.step_visuals(dt)   # визуальный полёт вражеских пуль/снарядов; урон — в снапшоте
 			_ping_cd -= dt
 			if _ping_cd <= 0.0 and not multiplayer.get_peers().is_empty():
 				_ping_cd = PING_PERIOD
@@ -209,6 +220,8 @@ func _wire() -> void:
 	sim.weapons.rocket_launched.connect(func(p: Vector3, v: Vector3, d: Vector3, inh: Vector3): _send_event("r", p, v, d, inh))
 	sim.weapons.atgm_launched.connect(func(p: Vector3, v: Vector3, d: Vector3, inh: Vector3): _send_event("m", p, v, d, inh))
 	sim.weapons.cannon_fired.connect(func(p: Vector3, v: Vector3, sh: int): _send_event("c", p, v, Vector3.ZERO, Vector3.ZERO, sh))
+	sim.opfor.fired_bullet.connect(func(p: Vector3, v: Vector3): _send_event("g", p, v))
+	sim.opfor.fired_rocket.connect(func(p: Vector3, v: Vector3, d: Vector3, pw: float): _send_event("o", p, v, d, Vector3.ZERO, int(pw * 10.0)))
 
 # Действия хоста-пилота + действия стрелка по сети в один словарь для sim.step
 func _merge(a: Dictionary) -> Dictionary:
@@ -258,7 +271,7 @@ func _rpc_pong(ms: int) -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _rpc_event(kind: String, pos: Vector3, vel: Vector3, dir: Vector3 = Vector3.ZERO,
-		inherit: Vector3 = Vector3.ZERO, shell: int = 0) -> void:
+		inherit: Vector3 = Vector3.ZERO, shell: int = 0, data: String = "") -> void:
 	if mode != Mode.CLIENT:
 		return
 	match kind:
@@ -269,6 +282,18 @@ func _rpc_event(kind: String, pos: Vector3, vel: Vector3, dir: Vector3 = Vector3
 			sim.weapons.spawn_atgm(pos, vel, dir, inherit, false, 0)
 		"c":
 			sim.weapons.spawn_bullet(pos, vel, false, 0, shell)
+		"g":
+			sim.opfor.spawn_bullet(pos, vel, false)
+		"o":
+			var rk = sim.opfor.spawn_rocket(pos, vel, false)
+			rk.power = float(shell) / 10.0
+			if rk.power >= 2.0:
+				rk.life = 60.0
+				rk.bound = 9000.0
+		"w":
+			var parsed = JSON.parse_string(data)
+			if typeof(parsed) == TYPE_DICTIONARY:
+				sim.targets.load_world(int(parsed.get("seed", 0)), parsed.get("specs", []))
 
 func _send_actions(a: Dictionary) -> void:
 	if multiplayer.has_multiplayer_peer() and not multiplayer.get_peers().is_empty():
@@ -331,10 +356,10 @@ func _decode_snapshot(p: PackedFloat32Array) -> Dictionary:
 	}
 
 func _send_event(kind: String, pos: Vector3, vel: Vector3, dir: Vector3 = Vector3.ZERO,
-		inherit: Vector3 = Vector3.ZERO, shell: int = 0) -> void:
+		inherit: Vector3 = Vector3.ZERO, shell: int = 0, data: String = "") -> void:
 	if mode != Mode.HOST or multiplayer.get_peers().is_empty():
 		return
-	_rpc_event.rpc(kind, pos, vel, dir, inherit, shell)
+	_rpc_event.rpc(kind, pos, vel, dir, inherit, shell, data)
 
 # ---------------------------------------------------------------- клиент: воспроизведение
 
