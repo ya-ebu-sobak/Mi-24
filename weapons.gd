@@ -8,6 +8,9 @@ const Terrain = preload("res://terrain.gd")
 const Ballistics = preload("res://ballistics.gd")
 const TargetsDef = preload("res://targets.gd")
 
+const FX_DIST := 2500.0          # дальше от игрока эффекты (вспышки, искры, грунт) не создаются
+const FX_DIST2 := FX_DIST * FX_DIST
+
 const PYLONS := [Vector3(-2.3, -0.35, -1.2), Vector3(2.3, -0.35, -1.2)]  # в осях корпуса: левый, правый
 const ATGM_RAILS := [Vector3(-3.4, -0.2, -1.6), Vector3(3.4, -0.2, -1.6)]  # пусковые рельсы ПТУР на внешнем крыле
 const POD_CAPACITY := 20
@@ -448,6 +451,12 @@ func _kill(i: int) -> void:
 # Взрыв; power — условная мощность (1 — ракета С-8/ПТУР, 0.55 — фугасный снаряд пушки);
 # hurt_self = false — только визуал (взрывы вражеских снарядов, урон вертолёту считает opfor.gd)
 func _explode(p: Vector3, power: float = 1.0, hurt_self: bool = true) -> void:
+	# LOD: вдали от игрока эффект не виден — пропускаем целиком
+	if heli != null:
+		var fdx: float = p.x - heli.pos.x
+		var fdz: float = p.z - heli.pos.z
+		if fdx * fdx + fdz * fdz > FX_DIST2:
+			return
 	# вспышка + свет
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -497,6 +506,8 @@ func _explode(p: Vector3, power: float = 1.0, hurt_self: bool = true) -> void:
 
 # Попадание бронебойного в грунт: фонтан земли (виден всем, слой 1)
 func _dirt(p: Vector3) -> void:
+	if _fx_far(p):
+		return
 	var d := CPUParticles3D.new()
 	d.one_shot = true
 	d.explosiveness = 1.0
@@ -702,7 +713,16 @@ func _update_bullets(dt: float) -> void:
 		if b.node:
 			_orient_bullet(b)
 
+func _fx_far(p: Vector3) -> bool:
+	if heli == null:
+		return false
+	var dx: float = p.x - heli.pos.x
+	var dz: float = p.z - heli.pos.z
+	return dx * dx + dz * dz > FX_DIST2
+
 func _spark(p: Vector3) -> void:
+	if _fx_far(p):
+		return
 	var d := CPUParticles3D.new()
 	d.one_shot = true
 	d.explosiveness = 1.0

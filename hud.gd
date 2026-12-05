@@ -222,10 +222,10 @@ func build_menu() -> void:
 		hb.text = "Хост (пилот)"
 		hb.pressed.connect(_on_net_host)
 		nh.add_child(hb)
-		var jb := Button.new()
-		jb.text = "Подключиться (стрелок)"
-		jb.pressed.connect(_on_net_join)
-		nh.add_child(jb)
+		var join_btn := Button.new()
+		join_btn.text = "Подключиться (стрелок)"
+		join_btn.pressed.connect(_on_net_join)
+		nh.add_child(join_btn)
 		v.add_child(nh)
 		var lb := Button.new()
 		lb.text = "Выйти из коопа"

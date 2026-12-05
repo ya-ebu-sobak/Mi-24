@@ -87,6 +87,10 @@ const BAIL_DIST := 280.0          # ближе этого — пехота сп�
 const BAIL_AGL := 140.0           # и если вертолёт ниже этого
 const SEP_PERIOD := 0.15          # период пересчёта расталкивания, с
 const SEP_MAX := 8.0              # максимальный сдвиг от расталкивания, м
+const LOD_XZ := 1200.0            # дальше от игрока модель юнита обновляется не каждый кадр (LOD)
+const LOD_XZ2 := LOD_XZ * LOD_XZ
+const FX_DIST := 2500.0           # дальше от игрока частицы (дым, взрывы) не создаются — всё равно не видно
+const FX_DIST2 := FX_DIST * FX_DIST
 
 class Regiment:
 	var side := Side.OPFOR
@@ -167,6 +171,7 @@ var wreck_mat: StandardMaterial3D
 var smoke_mesh: SphereMesh
 var soldier_mesh: BoxMesh
 var _sep_t := 0.0
+var _lod_n := 0                  # счётчик физкадров: слоты отложенного обновления моделей (LOD)
 
 func _ready() -> void:
 	wreck_mat = StandardMaterial3D.new()
@@ -235,7 +240,7 @@ func _spawn_structure(sp: Dictionary, kind: String, rng: RandomNumberGenerator) 
 	tg.kind = kind
 	tg.title = cfg["title"]
 	tg.armor = cfg["armor"]
-	tg.side = int(sp.get("side", Side.OPFOR))
+	tg.side = sp.get("side", Side.OPFOR)
 	tg.max_hp = cfg["hp"]
 	tg.hp = tg.max_hp
 	tg.radius = cfg["radius"]
@@ -254,7 +259,7 @@ func _spawn_convoy(sp: Dictionary, rng: RandomNumberGenerator) -> void:
 	tg.kind = "convoy"
 	tg.title = cfg["title"]
 	tg.armor = cfg["armor"]
-	tg.side = int(sp.get("side", Side.OPFOR))
+	tg.side = sp.get("side", Side.OPFOR)
 	tg.max_hp = cfg["hp"]
 	tg.hp = tg.max_hp
 	tg.radius = cfg["radius"]
@@ -280,7 +285,7 @@ func _spec_xy2(c) -> Vector2:
 		return c
 	return Vector2(float(c[0]), float(c[1]))
 
-func _spawn_regiment(side: int, type: String, center: Vector2, rng: RandomNumberGenerator, units: Array = [],
+func _spawn_regiment(side, type: String, center: Vector2, rng: RandomNumberGenerator, units: Array = [],
 		reg_uid: int = -1, fuel: float = 1.0, morale: float = 1.0, fatigue: float = 0.0,
 		order: String = "", goal = null) -> void:
 	var reg := Regiment.new()
@@ -518,6 +523,7 @@ func _make_node(kind: String, rng: RandomNumberGenerator) -> Node3D:
 
 func _physics_process(dt: float) -> void:
 	clock += dt
+	_lod_n += 1
 	_update_regiments(dt)
 	# пехота ставится после техники: в кузове она берёт позицию своего грузовика
 	for tg in targets:
@@ -597,6 +603,13 @@ func _set_ground(tg: Target, xz: Vector2, face: Vector2) -> void:
 	var d := Vector3(face.x, 0.0, face.y)
 	if d.length_squared() > 0.0001:
 		tg.dir = d
+	# LOD: вдали от игрока transform модели обновляем раз в 8 физкадров (каждому юниту свой слот);
+	# tg.pos/dir остаются точными каждый кадр — на них живёт боёвка
+	if heli != null and not heli.is_crashed:
+		var dx: float = xz.x - heli.pos.x
+		var dz: float = xz.y - heli.pos.z
+		if dx * dx + dz * dz > LOD_XZ2 and (_lod_n + tg.id) % 8 != 0:
+			return
 	tg.node.global_transform = Transform3D(Basis.looking_at(tg.dir, Vector3.UP), tg.pos)
 
 func _place(tg: Target) -> void:
@@ -641,19 +654,19 @@ func _place_vehicle(tg: Target) -> void:
 # (aux синхронизируется снапшотом, только вперёд). На ногах бежит к слоту строя.
 func _place_squad(tg: Target) -> void:
 	var reg: Regiment = tg.reg
-	var tr = _tractor(tg)
-	if tg.aux < 0.0 and (tr == null or not tr.alive or tg.hp < tg.max_hp or _heli_close(tg)):
+	var tractor = _tractor(tg)
+	if tg.aux < 0.0 and (tractor == null or not tractor.alive or tg.hp < tg.max_hp or _heli_close(tg)):
 		tg.aux = clock
 	if tg.aux < 0.0 and reg.st < 0.5:
 		# в кузове: солдаты спрятаны
 		tg.dismount_t = -1.0
 		tg.node.visible = false
-		if tr != null:
-			tg.pos = tr.pos
+		if tractor != null:
+			tg.pos = tractor.pos
 		return
 	if tg.dismount_t < 0.0:
 		tg.dismount_t = clock
-		tg.dpos = tr.pos if tr != null and tr.alive else tg.pos
+		tg.dpos = tractor.pos if tractor != null and tractor.alive else tg.pos
 	tg.node.visible = true
 	var goal := _squad_goal(tg, reg)
 	var seg := goal - Vector2(tg.dpos.x, tg.dpos.z)
@@ -679,8 +692,8 @@ func _squad_goal(tg: Target, reg: Regiment) -> Vector2:
 # разворачивается на слоте тыла и стоит; при отходе снова встаёт на буксир.
 func _place_arty(tg: Target) -> void:
 	var reg: Regiment = tg.reg
-	var tr = _tractor(tg)
-	var tr_ok: bool = tr != null and tr.alive
+	var tractor = _tractor(tg)
+	var tr_ok: bool = tractor != null and tractor.alive
 	if tg.deployed and reg.st < 0.25 and tr_ok:
 		tg.deployed = false
 	if not tg.deployed and (not tr_ok or reg.st >= 0.5):
@@ -694,13 +707,13 @@ func _place_arty(tg: Target) -> void:
 				Vector2(tg.deployed_dir.x, tg.deployed_dir.z))
 		return
 	tg.node.visible = true
-	if tr != null:
-		var back := Vector2(tr.dir.x, tr.dir.z)
+	if tractor != null:
+		var back := Vector2(tractor.dir.x, tractor.dir.z)
 		if back.length_squared() > 0.0001:
 			back = back.normalized()
 		else:
 			back = reg.mdir
-		_set_ground(tg, Vector2(tr.pos.x, tr.pos.z) - back * 7.0, reg.mdir)
+		_set_ground(tg, Vector2(tractor.pos.x, tractor.pos.z) - back * 7.0, reg.mdir)
 	else:
 		_set_ground(tg, Vector2(tg.pos.x, tg.pos.z), reg.mdir)
 
@@ -710,9 +723,9 @@ func _heli_close(tg: Target) -> bool:
 		return false
 	var p: Vector3 = tg.pos
 	if tg.aux < 0.0:
-		var tr = _tractor(tg)
-		if tr != null and tr.alive:
-			p = tr.pos   # пехота в кузове "стоит" там же, где грузовик
+		var tractor = _tractor(tg)
+		if tractor != null and tractor.alive:
+			p = tractor.pos   # пехота в кузове "стоит" там же, где грузовик
 	var d := Vector2(heli.pos.x - p.x, heli.pos.z - p.z).length()
 	return d < BAIL_DIST and heli.agl() < BAIL_AGL
 
@@ -748,10 +761,11 @@ func _separate() -> void:
 			var b: Target = movers[j]
 			var pb := Vector2(b.pos.x, b.pos.z) - b.sep
 			var d := pa - pb
-			var dist := d.length()
 			var min_d := a.radius + b.radius + 2.0
-			if dist >= min_d or dist < 0.01:
+			var dist2 := d.length_squared()
+			if dist2 >= min_d * min_d or dist2 < 0.0001:
 				continue
+			var dist := sqrt(dist2)
 			var push := d / dist * ((min_d - dist) * 0.5)
 			a.sep2 += push
 			b.sep2 -= push
@@ -759,11 +773,11 @@ func _separate() -> void:
 			var ob_t: Target = ob
 			var op := Vector2(ob_t.pos.x, ob_t.pos.z)
 			var d2 := pa - op
-			var dist2 := d2.length()
 			var min_d2 := a.radius + ob_t.radius + 1.0
-			if dist2 >= min_d2 or dist2 < 0.01:
+			var dist2v := d2.length_squared()
+			if dist2v >= min_d2 * min_d2 or dist2v < 0.0001:
 				continue
-			a.sep2 += d2 / dist2 * (min_d2 - dist2)
+			a.sep2 += d2 / sqrt(dist2v) * (min_d2 - dist2v)
 	for m in movers:
 		m.sep2 = m.sep2.limit_length(SEP_MAX)
 
@@ -877,6 +891,14 @@ func splash(p: Vector3, radius: float, dmg: float, killer: int = 0, weapon: int 
 		if k > 0.0:
 			apply_damage(tg.id, dmg * f * k, killer)
 
+# Дальше FX_DIST от вертолёта игрока эффекты не создаются (всё равно за пределами видимости).
+func _fx_far(p: Vector3) -> bool:
+	if heli == null:
+		return false
+	var dx: float = p.x - heli.pos.x
+	var dz: float = p.z - heli.pos.z
+	return dx * dx + dz * dz > FX_DIST2
+
 func _paint_wreck(n: Node) -> void:
 	for c in n.get_children():
 		if c is MeshInstance3D:
@@ -888,24 +910,30 @@ func _destroy(tg: Target) -> void:
 	tg.hp = 0.0
 	if tg.kind == "squad":
 		tg.node.visible = false
-	else:
-		_paint_wreck(tg.node)
-		var sm := CPUParticles3D.new()
-		sm.amount = 24
-		sm.lifetime = 3.0
-		sm.direction = Vector3.UP
-		sm.spread = 20.0
-		sm.initial_velocity_min = 2.0
-		sm.initial_velocity_max = 4.0
-		sm.gravity = Vector3(0, 1.0, 0)
-		sm.scale_amount_min = 1.5
-		sm.scale_amount_max = 3.0
-		sm.color = Color(0.1, 0.1, 0.1, 0.7)
-		sm.mesh = smoke_mesh
-		sm.position = Vector3(0, 2.0, 0)
-		sm.local_coords = false
-		tg.node.add_child(sm)
-		sm.emitting = true
+		return
+	_paint_wreck(tg.node)
+	# дым — один затягивающийся клуб (one_shot), через 4 с узел освобождается; вдали от игрока не создаём
+	if _fx_far(tg.pos):
+		return
+	var sm := CPUParticles3D.new()
+	sm.one_shot = true
+	sm.explosiveness = 0.6
+	sm.amount = 24
+	sm.lifetime = 3.0
+	sm.direction = Vector3.UP
+	sm.spread = 20.0
+	sm.initial_velocity_min = 2.0
+	sm.initial_velocity_max = 4.0
+	sm.gravity = Vector3(0, 1.0, 0)
+	sm.scale_amount_min = 1.5
+	sm.scale_amount_max = 3.0
+	sm.color = Color(0.1, 0.1, 0.1, 0.7)
+	sm.mesh = smoke_mesh
+	sm.position = Vector3(0, 2.0, 0)
+	sm.local_coords = false
+	tg.node.add_child(sm)
+	sm.emitting = true
+	get_tree().create_timer(4.0).timeout.connect(sm.queue_free)
 
 # ---------------------------------------------------------------- сеть
 
@@ -978,7 +1006,7 @@ func apply_snapshot(a: Array) -> void:
 	# хоста (событие "w") чужие снапшоты пропускаем, иначе индексы пар поплывут
 	if a.size() != targets.size() * 2:
 		return
-	var n := mini(a.size() / 2, targets.size())
+	var n := mini(int(a.size() / 2.0), targets.size())
 	for i in n:
 		var tg: Target = targets[i]
 		tg.hp = float(a[i * 2])
