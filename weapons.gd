@@ -5,6 +5,11 @@ extends Node3D
 # Использование: weapons.heli = heli; weapons.step(dt, trigger_pressed)
 
 const Terrain = preload("res://terrain.gd")
+const Ballistics = preload("res://ballistics.gd")
+const TargetsDef = preload("res://targets.gd")
+
+const FX_DIST := 1500.0          # дальше от игрока эффекты (вспышки, искры, грунт) не создаются
+const FX_DIST2 := FX_DIST * FX_DIST
 
 const PYLONS := [Vector3(-2.3, -0.35, -1.2), Vector3(2.3, -0.35, -1.2)]  # в осях корпуса: левый, правый
 const ATGM_RAILS := [Vector3(-3.4, -0.2, -1.6), Vector3(3.4, -0.2, -1.6)]  # пусковые рельсы ПТУР на внешнем крыле
@@ -39,7 +44,7 @@ const HE_DMG := 14.0
 const HE_SPLASH := 4.0          # радиус осколочного поля, м
 const AP_DMG := 26.0
 const ATGM_SPEED := 300.0       # целевая скорость ПТУР, м/с
-const ATGM_TURN := 3.5          # скорость наведения (подвода к линии прицеливания), 1/с
+const ATGM_TURN := 6.0          # скорость наведения (подвода к лазерной точке), 1/с
 const ATGM_LIFE := 12.0
 const ATGM_DMG := 190.0
 const ATGM_SPLASH := 8.0
@@ -49,6 +54,8 @@ const ATGM_MUZZLE := 70.0       # скорость схода с пусково�
 const ATGM_REARM_RATE := 2.0    # ПТУР/с на площадке
 const ATGM_G := 0.1             # доля гравитации у управляемой ракеты
 const GUN_YAW_LIM := 1.606      # ±92° по азимуту
+const SELF_SPLASH_R := 9.0      # радиус поражения конструкции фугасным полем, м
+const SELF_SPLASH_DMG := 70.0   # урон узлам от взрыва рядом с машиной (за power)
 const GUN_PITCH_MIN := -1.05    # вниз ~60°
 # Скошенный угол: до 64° в сторону подъём до ~22°, дальше линия линейно падает до ~−7° у 92°
 const GUN_YAW_FLAT := 1.117     # 64°
@@ -106,6 +113,8 @@ var gun_barrel := 0             # чередование стволов (0 — �
 var shell_type := SHELL_HE      # текущий тип снаряда пушки (F — цикл; в коопе применяет sim/net)
 var atgm_ammo := ATGM_AMMO
 var atgm_acc := 0.0
+var laser_point := Vector3.ZERO  # точка падения лазера прицела (пересчитывается раз в кадр)
+var laser_valid := false
 # Поставщик дула (main отдаёт cockpit.gun_muzzle_body): Callable(right: bool) -> Vector3 в осях корпуса.
 # Если не задан (мешы турели не найдены), пули летят из GUN_MOUNT, как раньше.
 var muzzle_of: Callable = Callable()
@@ -113,6 +122,7 @@ var muzzle_of: Callable = Callable()
 # поэтому не отстаёт при движении; без кабины вспышки нет.
 var flash_of: Callable = Callable()
 var bullets: Array = []
+var _fx_live := 0               # число живых взрывов (лимит)
 var tracer_n := 0
 var tracer_mesh: BoxMesh
 var tracer_mat: StandardMaterial3D
@@ -250,8 +260,29 @@ func step(dt: float, trigger: bool, gun_trigger: bool = false, rocket_shooter: i
 
 # Только полёт уже выпущенных снарядов (клиент коопа: стреляет хост, урон — через снапшоты)
 func step_visuals(dt: float) -> void:
+	_update_laser()
 	_update_rockets(dt)
 	_update_bullets(dt)
+
+# Лазер прицела: луч из дула вдоль турели до цели/рельефа. Считается раз в кадр,
+# ПТУРы наводятся на эту точку (у клиента свой cockpit — лазер есть и там)
+func _update_laser() -> void:
+	laser_valid = false
+	if heli.is_crashed:
+		return
+	# лазер нужен только наводящимся ПТУР — иначе луч на 4.5 км каждый тик впустую
+	var need := false
+	for rk in rockets:
+		if rk.guided:
+			need = true
+			break
+	if not need:
+		return
+	var res: Dictionary = Ballistics.ray_hit(gun_muzzle_world(), gun_dir_world(), 4500.0, targets)
+	if res.is_empty():
+		return
+	laser_point = res["pos"]
+	laser_valid = true
 
 # ---------------------------------------------------------------- пуск
 
@@ -389,9 +420,9 @@ func _update_rockets(dt: float) -> void:
 			_explode(hit, 1.2 if r.guided else 1.0)
 			if r.local and targets != null:
 				if r.guided:
-					targets.splash(hit, ATGM_SPLASH, ATGM_DMG, r.shooter)
+					targets.splash(hit, ATGM_SPLASH, ATGM_DMG, r.shooter, TargetsDef.Weapon.ATGM)
 				else:
-					targets.splash(hit, ROCKET_SPLASH, ROCKET_DMG, r.shooter)
+					targets.splash(hit, ROCKET_SPLASH, ROCKET_DMG, r.shooter, TargetsDef.Weapon.HE)
 			_kill(i)
 			continue
 		var life := ATGM_LIFE if r.guided else LIFETIME
@@ -401,13 +432,22 @@ func _update_rockets(dt: float) -> void:
 		_orient(r)
 		r.trail.global_position = r.pos
 
-# SACLOS: ракета подтягивается на луч из дула вдоль текущего направления турели
+# SACLOS: ракета летит в лазерную точку прицела; без захвата — в ближайшую точку луча турели
+# (но не ближе 30 м от дула, иначе ракета разворачивается назад и крутится у вертолёта);
+# у цели скорость снижается — ракета не проскакивает и не выписывает петлю вокруг точки
 func _guide_atgm(r: Rocket, dt: float) -> void:
 	var origin: Vector3 = gun_muzzle_world()
 	var adir: Vector3 = gun_dir_world()
-	var along: float = maxf(2.0, (r.pos - origin).dot(adir))
-	var aim: Vector3 = origin + adir * along
-	var desired: Vector3 = (aim - r.pos).normalized() * ATGM_SPEED
+	var aim: Vector3
+	if laser_valid:
+		aim = laser_point
+	else:
+		var along: float = maxf(30.0, (r.pos - origin).dot(adir))
+		aim = origin + adir * along
+	var to: Vector3 = aim - r.pos
+	var dist: float = to.length()
+	var vdes: float = clampf(dist * 3.0, 80.0, ATGM_SPEED)
+	var desired: Vector3 = to / maxf(dist, 0.001) * vdes
 	r.vel = r.vel.lerp(desired, minf(1.0, ATGM_TURN * dt))
 
 # Проверка пересечения отрезка с землёй (за кадр ракета пролетает ~5 м, берём шаг 2 м).
@@ -429,8 +469,18 @@ func _kill(i: int) -> void:
 
 # ---------------------------------------------------------------- взрыв
 
-# Взрыв; scale — условная мощность (1 — ракета С-8/ПТУР, 0.55 — фугасный снаряд пушки)
-func _explode(p: Vector3, scale: float = 1.0) -> void:
+# Взрыв; power — условная мощность (1 — ракета С-8/ПТУР, 0.55 — фугасный снаряд пушки);
+# hurt_self = false — только визуал (взрывы вражеских снарядов, урон вертолёту считает opfor.gd)
+func _explode(p: Vector3, power: float = 1.0, hurt_self: bool = true) -> void:
+	# LOD: вдали от игрока эффект не виден — пропускаем целиком
+	if heli != null:
+		var fdx: float = p.x - heli.pos.x
+		var fdz: float = p.z - heli.pos.z
+		if fdx * fdx + fdz * fdz > FX_DIST2:
+			return
+	if _fx_live >= 20:
+		return
+	_fx_live += 1
 	# вспышка + свет
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -442,40 +492,51 @@ func _explode(p: Vector3, scale: float = 1.0) -> void:
 	sm.material = mat
 	var flash := MeshInstance3D.new()
 	flash.mesh = sm
-	var light := OmniLight3D.new()
-	light.light_color = Color(1.0, 0.65, 0.3)
-	light.light_energy = 8.0 * scale
-	light.omni_range = 40.0 * scale
-	flash.add_child(light)
+	var light: OmniLight3D = null
+	if hurt_self and power >= 1.0:   # свет — только у своих крупных взрывов
+		light = OmniLight3D.new()
+		light.light_color = Color(1.0, 0.65, 0.3)
+		light.light_energy = 8.0 * power
+		light.omni_range = 40.0 * power
+		flash.add_child(light)
 	add_child(flash)
 	flash.global_position = p + Vector3(0, 0.5, 0)
 	var tw := flash.create_tween().set_parallel(true)
-	tw.tween_property(flash, "scale", Vector3.ONE * 6.0 * scale, 0.45)
+	tw.tween_property(flash, "scale", Vector3.ONE * 6.0 * power, 0.45)
 	tw.tween_property(mat, "albedo_color:a", 0.0, 0.45)
-	tw.tween_property(light, "light_energy", 0.0, 0.45)
+	if light != null:
+		tw.tween_property(light, "light_energy", 0.0, 0.45)
 	tw.chain().tween_callback(flash.queue_free)
 	# пыль и дым
 	var d := CPUParticles3D.new()
 	d.one_shot = true
 	d.explosiveness = 1.0
-	d.amount = 30
+	d.amount = 30 if hurt_self else 12
 	d.lifetime = 2.5
 	d.direction = Vector3.UP
 	d.spread = 70.0
-	d.initial_velocity_min = 5.0 * scale
-	d.initial_velocity_max = 14.0 * scale
+	d.initial_velocity_min = 5.0 * power
+	d.initial_velocity_max = 14.0 * power
 	d.gravity = Vector3(0, -3.0, 0)
-	d.scale_amount_min = 2.0 * scale
-	d.scale_amount_max = 5.0 * scale
+	d.scale_amount_min = 2.0 * power
+	d.scale_amount_max = 5.0 * power
 	d.color = Color(0.35, 0.3, 0.25, 0.8)
 	d.mesh = puff_mesh
 	add_child(d)
 	d.global_position = p
 	d.emitting = true
-	get_tree().create_timer(3.0).timeout.connect(d.queue_free)
+	get_tree().create_timer(3.0).timeout.connect(func():
+		d.queue_free()
+		_fx_live -= 1)
+	# взрыв рядом со своей машиной бьёт по узлам: двигатели, ротор, хвост, турель
+	if hurt_self and heli != null and not heli.is_crashed:
+		var lp: Vector3 = heli.rot.inverse() * (p - heli.pos)
+		heli.dmg.hit_near(lp, SELF_SPLASH_R * power, SELF_SPLASH_DMG * power)
 
 # Попадание бронебойного в грунт: фонтан земли (виден всем, слой 1)
 func _dirt(p: Vector3) -> void:
+	if _fx_far(p):
+		return
 	var d := CPUParticles3D.new()
 	d.one_shot = true
 	d.explosiveness = 1.0
@@ -502,7 +563,7 @@ func _rearm(dt: float) -> void:
 	if heli.is_crashed or ammo_total() >= capacity():
 		rearm_acc = 0.0
 		return
-	var on_pad: bool = Vector2(heli.pos.x, heli.pos.z).length() < PAD_RADIUS \
+	var on_pad: bool = (Vector2(heli.pos.x, heli.pos.z) - Terrain.BASE).length() < PAD_RADIUS \
 		and heli.agl() < 0.5 and heli.vel.length() < 1.5
 	if not on_pad:
 		rearm_acc = 0.0
@@ -535,8 +596,23 @@ func _yaw_max_for_pitch(pitch: float) -> float:
 	var slope := (GUN_PITCH_AT_YAW_LIM - GUN_PITCH_UP) / (GUN_YAW_LIM - GUN_YAW_FLAT)
 	return clampf(GUN_YAW_FLAT + (pitch - GUN_PITCH_UP) / slope, GUN_YAW_FLAT, GUN_YAW_LIM)
 
+# Абсолютная наводка (рад, по сети от стрелка-клиента). Повреждённая турель не слушается.
+func set_gun_aim_abs(yaw: float, pitch: float) -> void:
+	if heli != null and heli.dmg.turret_jammed():
+		return
+	gun_yaw = yaw
+	gun_pitch = pitch
+
 # Относительное смещение наводки (рад). Для коопа: вызывать от ввода стрелка, значения рассылать по сети.
 func aim_gun(dyaw: float, dpitch: float) -> void:
+	# повреждённый привод турели: скорость наведения падает, разрушенный — заклинен
+	var slew := 1.0
+	if heli != null:
+		if heli.dmg.turret_jammed():
+			return
+		slew = heli.dmg.turret_factor()
+	dyaw *= slew
+	dpitch *= slew
 	# Скошенный угол — физический ползун: ввод, идущий в упор, проецируется на его образующую —
 	# пушка съезжает вдоль скоса (медленнее свободного хода), перпендикулярная составляющая гасится
 	# (вправо-вверх точно в угол — стоим на месте). Вниз ствол уходит только от собственного ввода вниз.
@@ -561,7 +637,7 @@ func aim_gun(dyaw: float, dpitch: float) -> void:
 
 func _fire_gun(shooter: int = 0) -> void:
 	var pool := gun_pool()
-	if pool <= 0:
+	if pool <= 0 or (heli != null and heli.dmg.turret_jammed()):
 		gun_cd = 0.3
 		return
 	if shell_type == SHELL_HE:
@@ -640,9 +716,9 @@ func _update_bullets(dt: float) -> void:
 			if not th.is_empty():
 				if b.local:
 					if b.shell == SHELL_HE:
-						targets.splash(th["pos"], HE_SPLASH, HE_DMG, b.shooter)
+						targets.splash(th["pos"], HE_SPLASH, HE_DMG, b.shooter, TargetsDef.Weapon.HE)
 					else:
-						targets.hit(th["id"], AP_DMG, b.shooter)
+						targets.hit(th["id"], AP_DMG, b.shooter, TargetsDef.Weapon.AP)
 				if b.shell == SHELL_HE:
 					_explode(th["pos"], 0.55)
 				else:
@@ -666,7 +742,16 @@ func _update_bullets(dt: float) -> void:
 		if b.node:
 			_orient_bullet(b)
 
+func _fx_far(p: Vector3) -> bool:
+	if heli == null:
+		return false
+	var dx: float = p.x - heli.pos.x
+	var dz: float = p.z - heli.pos.z
+	return dx * dx + dz * dz > FX_DIST2
+
 func _spark(p: Vector3) -> void:
+	if _fx_far(p):
+		return
 	var d := CPUParticles3D.new()
 	d.one_shot = true
 	d.explosiveness = 1.0
@@ -691,7 +776,7 @@ func _rearm_gun(dt: float) -> void:
 	if heli.is_crashed or (gun_ammo >= GUN_AMMO and gun_ammo_ap >= GUN_AP_AMMO):
 		gun_acc = 0.0
 		return
-	var on_pad: bool = Vector2(heli.pos.x, heli.pos.z).length() < PAD_RADIUS \
+	var on_pad: bool = (Vector2(heli.pos.x, heli.pos.z) - Terrain.BASE).length() < PAD_RADIUS \
 		and heli.agl() < 0.5 and heli.vel.length() < 1.5
 	if not on_pad:
 		gun_acc = 0.0
@@ -708,7 +793,7 @@ func _rearm_atgm(dt: float) -> void:
 	if heli.is_crashed or atgm_ammo >= ATGM_AMMO:
 		atgm_acc = 0.0
 		return
-	var on_pad: bool = Vector2(heli.pos.x, heli.pos.z).length() < PAD_RADIUS \
+	var on_pad: bool = (Vector2(heli.pos.x, heli.pos.z) - Terrain.BASE).length() < PAD_RADIUS \
 		and heli.agl() < 0.5 and heli.vel.length() < 1.5
 	if not on_pad:
 		atgm_acc = 0.0

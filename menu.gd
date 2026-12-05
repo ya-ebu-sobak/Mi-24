@@ -1,0 +1,266 @@
+extends Control
+# Главное меню (стартовый экран): случайная битва, кампания (новая/продолжить/запись итога),
+# карта войны по сохранению (шаг 5, рисует map.gd), настройки управления, выход.
+# Сборка кодом в стиле hud.gd; игровую логику не содержит —
+# выбор режима уходит сигналом в main.gd (точка сборки). Заменяет прежние две кнопки
+# «Аркадный/Хардкор»: хардкор теперь флажок рядом с режимом.
+
+signal mode_selected(mode: int, hard: bool, save: String)
+signal save_requested()
+signal join_requested(ip: String, port: int)
+
+enum Mode { BATTLE, CAMPAIGN_NEW, CAMPAIGN_LOAD }
+
+const Bindings = preload("res://bindings.gd")
+const Campaign = preload("res://campaign.gd")
+const Map = preload("res://map.gd")
+
+var bindings                    # bindings.gd, выставляет main
+var campaign_active := false    # хост ведёт кампанию — показать кнопку записи итога
+var _hard: CheckBox
+var _pages := {}
+var _bind_btns := {}
+var _save_list: VBoxContainer
+var _save_btn: Button
+var _status: Label
+var _join_ip: LineEdit
+var _join_port: LineEdit
+var _map_info: Label
+var _log_info: Label
+var _log_box: Label
+var strat_map                 # map.gd — карта войны (страница "map")
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var bg := ColorRect.new()
+	bg.color = Color(0.05, 0.06, 0.045, 0.92)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(bg)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(center)
+	var panel := PanelContainer.new()
+	center.add_child(panel)
+	var root := VBoxContainer.new()
+	root.add_theme_constant_override("separation", 12)
+	panel.add_child(root)
+	root.add_child(_build_main())
+	root.add_child(_build_coop())
+	root.add_child(_build_campaign())
+	root.add_child(_build_map())
+	root.add_child(_build_log())
+	root.add_child(_build_controls())
+	_show("main")
+
+func _build_main() -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	_pages["main"] = v
+	var t := lbl("МИ-35М", 34)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var s := lbl("Выбери режим полёта", 16)
+	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(s)
+	_hard = CheckBox.new()
+	_hard.text = "Хардкор (сильная инерция, реалистичный полёт)"
+	v.add_child(_hard)
+	v.add_child(btn("Случайная битва", func(): _select(Mode.BATTLE, "")))
+	v.add_child(btn("Кампания…", func(): _show("camp")))
+	v.add_child(btn("Присоединиться к кооп игре…", func(): _show("coop")))
+	v.add_child(btn("Настройки управления…", func(): _show("ctr")))
+	v.add_child(btn("Выход", func(): get_tree().quit()))
+	var hint := lbl("Случайная битва — полигон с несколькими своими и вражескими полками.\nВ коопе мир задаёт хост: клиент выбирает любой режим, подключается через F1\nи получает полки/кампанию от хоста.", 13)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(hint)
+	return v
+
+func _build_coop() -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	_pages["coop"] = v
+	v.add_child(lbl("Кооп игра", 26))
+	v.add_child(lbl("Локальный игрок — стрелок. Мир (полки, кампания) придёт от хоста.", 14))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 6)
+	_join_ip = LineEdit.new()
+	_join_ip.text = "127.0.0.1"
+	_join_ip.custom_minimum_size = Vector2(200, 40)
+	h.add_child(_join_ip)
+	_join_port = LineEdit.new()
+	_join_port.text = "7777"
+	_join_port.custom_minimum_size = Vector2(90, 40)
+	h.add_child(_join_port)
+	v.add_child(h)
+	v.add_child(btn("Подключиться", _join_coop))
+	v.add_child(btn("Назад", func(): _show("main")))
+	return v
+
+func _join_coop() -> void:
+	var p := _join_port.text.strip_edges().to_int()
+	join_requested.emit(_join_ip.text.strip_edges(), clampi(p, 1, 65535) if p > 0 else 7777)
+
+func _build_campaign() -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	_pages["camp"] = v
+	v.add_child(lbl("Кампания", 26))
+	v.add_child(btn("Новая кампания", func(): _select(Mode.CAMPAIGN_NEW, "")))
+	v.add_child(lbl("Продолжить / посмотреть на карте:", 16))
+	_save_list = VBoxContainer.new()
+	_save_list.add_theme_constant_override("separation", 4)
+	v.add_child(_save_list)
+	_save_btn = btn("Записать итог вылета и сохранить", func(): save_requested.emit())
+	_save_btn.visible = campaign_active
+	v.add_child(_save_btn)
+	_status = lbl("", 13)
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status.custom_minimum_size = Vector2(460, 0)
+	v.add_child(_status)
+	v.add_child(btn("Назад", func(): _show("main")))
+	return v
+
+func _build_controls() -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	_pages["ctr"] = v
+	v.add_child(lbl("Настройки управления", 26))
+	for a in Bindings.ACTIONS:
+		var h := HBoxContainer.new()
+		var l := lbl(Bindings.TITLES[a], 14)
+		l.custom_minimum_size.x = 250
+		h.add_child(l)
+		var b := Button.new()
+		b.custom_minimum_size.x = 180
+		b.pressed.connect(_begin_bind.bind(a))
+		h.add_child(b)
+		_bind_btns[a] = b
+		v.add_child(h)
+	var hint := lbl("Нажми «Назначить» и нажми новую клавишу. Esc — отмена.\nМышь (ЛКМ) и джойстик настраиваются в меню F1.", 13)
+	v.add_child(hint)
+	v.add_child(btn("Сбросить по умолчанию", func(): bindings.reset_defaults()))
+	v.add_child(btn("Назад", _controls_back))
+	return v
+
+func _begin_bind(a: String) -> void:
+	if bindings != null:
+		bindings.begin_bind(a)
+
+func _controls_back() -> void:
+	if bindings != null:
+		bindings.cancel_bind()
+	_show("main")
+
+func _show(which: String) -> void:
+	for k in _pages:
+		_pages[k].visible = k == which
+	if which == "camp":
+		_save_btn.visible = campaign_active
+		_refresh_saves()
+	if which == "map" and strat_map != null:
+		strat_map.queue_redraw()
+
+func _refresh_saves() -> void:
+	for c in _save_list.get_children():
+		_save_list.remove_child(c)
+		c.free()
+	for sname in Campaign.list_saves():
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 4)
+		_save_list.add_child(h)
+		var b := btn(sname.replace("campaign_", "Кампания "), _load_save.bind(sname))
+		b.custom_minimum_size = Vector2(250, 40)
+		h.add_child(b)
+		var m := btn("Карта", _open_map.bind(sname))
+		m.custom_minimum_size = Vector2(110, 40)
+		h.add_child(m)
+		var lg := btn("Журнал", _open_log.bind(sname))
+		lg.custom_minimum_size = Vector2(110, 40)
+		h.add_child(lg)
+	if _save_list.get_child_count() == 0:
+		_save_list.add_child(lbl("Пока нет сохранений.", 13))
+
+func _load_save(sname: String) -> void:
+	_select(Mode.CAMPAIGN_LOAD, sname)
+
+# Карта сохранённой войны (шаг 5): читаем сейв во временную кампанию, игру не начинаем
+func _open_map(sname: String) -> void:
+	var c = Campaign.new()
+	if not c.load_save(sname):
+		set_status("Не удалось открыть: " + sname)
+		return
+	_map_info.text = "%s · вылетов: %d · %s" % [sname.replace("campaign_", "Кампания "), int(c.state.get("sorties", 0)), c.summary()]
+	strat_map.set_state(c.state, "")
+	_show("map")
+
+# Журнал войны по сохранению (шаг 6): читаем сейв во временную кампанию, игру не начинаем
+func _open_log(sname: String) -> void:
+	var c = Campaign.new()
+	if not c.load_save(sname):
+		set_status("Не удалось открыть: " + sname)
+		return
+	_log_info.text = "%s · записей: %d" % [sname.replace("campaign_", "Кампания "), int(c.state.get("log_n", 0))]
+	var txt := c.log_text()
+	_log_box.text = txt if txt != "" else "Пока ничего не произошло."
+	_show("log")
+
+func _build_log() -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	_pages["log"] = v
+	v.add_child(lbl("Журнал войны", 26))
+	_log_info = lbl("", 14)
+	_log_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_log_info.custom_minimum_size = Vector2(700, 0)
+	v.add_child(_log_info)
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(860, 440)
+	v.add_child(sc)
+	_log_box = lbl("", 13)
+	_log_box.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_log_box.custom_minimum_size = Vector2(820, 0)
+	sc.add_child(_log_box)
+	v.add_child(btn("Назад", func(): _show("camp")))
+	return v
+
+func _build_map() -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	_pages["map"] = v
+	v.add_child(lbl("Карта войны", 26))
+	_map_info = lbl("", 14)
+	_map_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_map_info.custom_minimum_size = Vector2(700, 0)
+	v.add_child(_map_info)
+	strat_map = Map.new()
+	strat_map.custom_minimum_size = Vector2(860, 520)
+	v.add_child(strat_map)
+	v.add_child(btn("Назад", func(): _show("camp")))
+	return v
+
+func _select(mode: int, save: String) -> void:
+	mode_selected.emit(mode, _hard.button_pressed, save)
+
+func set_status(t: String) -> void:
+	_status.text = t
+
+func lbl(t: String, s: int) -> Label:
+	var l := Label.new()
+	l.text = t
+	l.add_theme_font_size_override("font_size", s)
+	return l
+
+func btn(t: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = t
+	b.custom_minimum_size = Vector2(320, 40)
+	b.pressed.connect(cb)
+	return b
+
+func _process(_d: float) -> void:
+	if not visible:
+		return
+	if _pages["ctr"].visible and bindings != null:
+		for a in Bindings.ACTIONS:
+			var b: Button = _bind_btns[a]
+			b.text = "Нажмите клавишу…" if bindings.binding == a else "Назначить (%s)" % bindings.label(a)

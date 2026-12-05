@@ -15,6 +15,7 @@ extends RefCounted
 #   reset_pad    — кнопка 0 джойстика (сброс после аварии)
 
 const Ctl = preload("res://ctl.gd")
+const Bindings = preload("res://bindings.gd")
 
 enum Seat { PILOT, GUNNER, OBSERVER }
 
@@ -26,6 +27,7 @@ const STICK_RETURN := 0.8       # скорость возврата к цент�
 const STICK_IDLE := 0.35        # столько секунд без ввода — начинаем возврат
 
 var ctl
+var bindings                    # bindings.gd — клавиши F/G/Пробел (переназначаются в главном меню)
 
 var pending_aim := Vector2.ZERO
 var stick := Vector2.ZERO       # накопленное отклонение виртуальной ручки
@@ -37,6 +39,7 @@ var shell_sel := 0              # выбранный снаряд: 0 фугас,
 
 func _init() -> void:
 	ctl = Ctl.new()
+	bindings = Bindings.new()
 
 func add_gun_aim(rel: Vector2, sens: float) -> void:
 	pending_aim += Vector2(-rel.x, -rel.y) * sens
@@ -59,9 +62,9 @@ func take_pilot_stick(dt: float) -> Vector2:
 		stick = stick.move_toward(Vector2.ZERO, STICK_RETURN * dt)
 	return stick
 
-# F: циклическое переключение снаряда пушки. Пилот — без ПТУР (0..1), стрелок — 0..2.
+# Клавиша снаряда (по умолчанию F): циклическое переключение. Пилот — без ПТУР (0..1), стрелок — 0..2.
 func take_shell(gunner: bool) -> int:
-	var f_now := Input.is_key_pressed(KEY_F)
+	var f_now: bool = bindings.just_pressed("shell")
 	if f_now and not f_prev:
 		var m := 2 if gunner else 1
 		shell_sel = (shell_sel + 1) % (m + 1)
@@ -79,10 +82,10 @@ func take_stab(gunner: bool) -> void:
 func add_stab(v: Vector2) -> void:
 	pending_aim += v
 
-# ЛКМ, пробел или кнопка 0 джойстика (курок)
+# ЛКМ, клавиша «огонь» (по умолчанию пробел) или кнопка 0 джойстика (курок)
 func fire_pressed() -> bool:
 	return Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) \
-		or Input.is_key_pressed(KEY_SPACE) \
+		or bindings.pressed("fire") \
 		or ctl.pad_button(0)
 
 func pilot_cmd(dt: float) -> Dictionary:
@@ -97,7 +100,7 @@ func pilot_cmd(dt: float) -> Dictionary:
 		"snappy": r["pad"],
 	}
 
-# Пилот: ЛКМ/пробел/курок — ракеты, G — пушка по текущей наводке, F — снаряд.
+# Пилот: ЛКМ/клавиша огня/курок — ракеты, пушка (по умолчанию G) по текущей наводке, снаряд (F).
 # Стрелок: ЛКМ/пробел/курок — пушка или ПТУР (см. shell), кн. 1 джойстика — ракеты, F — снаряд.
 func actions(dt: float, seat: int, solo: bool) -> Dictionary:
 	var gunner := seat == Seat.GUNNER
@@ -108,7 +111,7 @@ func actions(dt: float, seat: int, solo: bool) -> Dictionary:
 		"pilot": pilot_cmd(dt),
 		"pilot_active": (solo or seat == Seat.PILOT) and seat != Seat.OBSERVER,
 		"rocket": ctl.pad_button(1) if gunner else fire_pressed(),
-		"cannon": fire_pressed() if gunner else Input.is_key_pressed(KEY_G),
+		"cannon": fire_pressed() if gunner else bindings.pressed("cannon"),
 		"shell": shell,
 		"aim": take_gun_aim(),
 		"reset_pad": ctl.pad_button(0),

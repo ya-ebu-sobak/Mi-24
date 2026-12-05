@@ -1,9 +1,13 @@
 extends Control
-# Приборы + экран настройки джойстика (F1).
+# Приборы + экран настройки джойстика (F1) + живая карта войны кампании (map.gd, хост).
+
 
 const Ctl = preload("res://ctl.gd")
 const Weapons = preload("res://weapons.gd")
+
 const Terrain = preload("res://terrain.gd")
+const Damage = preload("res://damage.gd")
+const StratMap = preload("res://map.gd")
 const AMBER := Color("ffb000")
 
 var ctl
@@ -18,6 +22,7 @@ var crash_msg := ""
 var menu_open := false
 var show_panel := true
 var head_info := ""
+var dmg                     # damage.gd, выставляет view.setup; null — панели повреждений нет
 var ammo := 0
 var ammo_max := 0
 var seat := 0                   # 0 — пилот, 1 — стрелок
@@ -74,13 +79,15 @@ var font: Font
 var ip_edit: LineEdit
 var port_edit: LineEdit
 var net_status: Label
-var start_center: CenterContainer
+
 var terrain                     # terrain.gd — для карты (дороги, константы)
 var thermal_rect: ColorRect
 var road_lines: Array = []
-var join_box: HBoxContainer
-var join_ip: LineEdit
-var join_port: LineEdit
+var map_overlay: Control              # полноэкранный оверлей карты войны (шаг 5)
+var map_info: Label
+var log_overlay: Control              # полноэкранный оверлей журнала войны (шаг 6)
+var log_box: Label                    # текст журнала (пушит main.gd, только хост кампании)
+var strat_map                         # map.gd
 
 class Adi extends Control:
 	var pitch := 0.0
@@ -137,76 +144,18 @@ func _ready() -> void:
 	road_lines = terrain.roads()
 	build_thermal()
 	build_menu()
-	build_start()
+	build_map_overlay()
+	build_log_overlay()
 
-# Стартовый экран: выбор режима полёта; игра стоит, пока режим не выбран (кнопки зовут game.start_mode)
-func build_start() -> void:
-	start_center = CenterContainer.new()
-	add_child(start_center)
-	start_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var panel := PanelContainer.new()
-	start_center.add_child(panel)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
-	panel.add_child(v)
-	var t := lbl("МИ-35М", 34)
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(t)
-	var s := lbl("Выбери режим полёта", 16)
-	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(s)
-	var ab := Button.new()
-	ab.text = "Аркадный"
-	ab.custom_minimum_size = Vector2(320, 44)
-	ab.pressed.connect(func(): _on_start_mode(false))
-	v.add_child(ab)
-	var hb := Button.new()
-	hb.text = "Хардкор (сильная инерция, реалистичный полёт)"
-	hb.custom_minimum_size = Vector2(320, 44)
-	hb.pressed.connect(func(): _on_start_mode(true))
-	v.add_child(hb)
-	var cbtn := Button.new()
-	cbtn.text = "Присоединиться к кооп игре"
-	cbtn.custom_minimum_size = Vector2(320, 44)
-	cbtn.pressed.connect(func(): join_box.visible = not join_box.visible)
-	v.add_child(cbtn)
-	join_box = HBoxContainer.new()
-	join_box.visible = false
-	join_box.add_theme_constant_override("separation", 6)
-	v.add_child(join_box)
-	join_ip = LineEdit.new()
-	join_ip.text = "127.0.0.1"
-	join_ip.custom_minimum_size = Vector2(170, 44)
-	join_box.add_child(join_ip)
-	join_port = LineEdit.new()
-	join_port.text = "7777"
-	join_port.custom_minimum_size = Vector2(80, 44)
-	join_box.add_child(join_port)
-	var jjb := Button.new()
-	jjb.text = "Подключиться"
-	jjb.custom_minimum_size = Vector2(140, 44)
-	jjb.pressed.connect(_on_join_coop)
-	join_box.add_child(jjb)
-
-func _on_start_mode(hard: bool) -> void:
-	if game != null:
-		game.start_mode(hard)
-
+# Стартовый экран переехал в menu.gd (главное меню); здесь только флаг для гейтов ввода
 func close_start() -> void:
 	start_open = false
-	start_center.visible = false
 
 func open_start() -> void:
 	start_open = true
-	start_center.visible = true
 
-func toggle_map() -> void:
+func toggle_terrain_map() -> void:
 	map_open = not map_open
-
-func _on_join_coop() -> void:
-	if game != null:
-		var p := join_port.text.strip_edges().to_int()
-		game.join_coop(join_ip.text.strip_edges(), clampi(p, 1, 65535) if p > 0 else 7777)
 
 func _on_to_menu() -> void:
 	if game != null:
@@ -330,10 +279,10 @@ func build_menu() -> void:
 		hb.text = "Хост (пилот)"
 		hb.pressed.connect(_on_net_host)
 		nh.add_child(hb)
-		var jb := Button.new()
-		jb.text = "Подключиться (стрелок)"
-		jb.pressed.connect(_on_net_join)
-		nh.add_child(jb)
+		var join_btn := Button.new()
+		join_btn.text = "Подключиться (стрелок)"
+		join_btn.pressed.connect(_on_net_join)
+		nh.add_child(join_btn)
 		v.add_child(nh)
 		var lb := Button.new()
 		lb.text = "Выйти из коопа"
@@ -343,10 +292,22 @@ func build_menu() -> void:
 		net_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		net_status.custom_minimum_size.x = 460
 		v.add_child(net_status)
+
+	var wb := Button.new()
+	wb.text = "Выйти в меню"
+	wb.pressed.connect(_on_to_menu)
+	v.add_child(wb)
+	v.add_child(HSeparator.new())
 	var mb := Button.new()
-	mb.text = "Выйти в меню"
-	mb.pressed.connect(_on_to_menu)
+	mb.text = "Карта войны"
+	mb.custom_minimum_size.x = 460
+	mb.pressed.connect(toggle_map)
 	v.add_child(mb)
+	var jb := Button.new()
+	jb.text = "Журнал войны"
+	jb.custom_minimum_size.x = 460
+	jb.pressed.connect(toggle_log)
+	v.add_child(jb)
 	var cb := Button.new()
 	cb.text = "Закрыть (F1)"
 	cb.pressed.connect(toggle_menu)
@@ -383,9 +344,98 @@ func _on_net_leave() -> void:
 		return
 	game.net.leave()
 
+# Живая карта войны (шаг 5): данные пушит main.gd каждый кадр открытого меню F1 —
+# только хост кампании; всем остальным map.gd рисует сообщение о недоступности.
+func build_map_overlay() -> void:
+	map_overlay = Control.new()
+	map_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	map_overlay.visible = false
+	add_child(map_overlay)
+	var bg := ColorRect.new()
+	bg.color = Color(0.03, 0.04, 0.03, 0.9)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	map_overlay.add_child(bg)
+	var cc := CenterContainer.new()
+	cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	map_overlay.add_child(cc)
+	var panel := PanelContainer.new()
+	cc.add_child(panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	panel.add_child(v)
+	v.add_child(lbl("Карта войны", 24))
+	map_info = lbl("", 13)
+	map_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	map_info.custom_minimum_size = Vector2(900, 0)
+	v.add_child(map_info)
+	strat_map = StratMap.new()
+	strat_map.custom_minimum_size = Vector2(940, 540)
+	v.add_child(strat_map)
+	var cb := Button.new()
+	cb.text = "Закрыть карту"
+	cb.pressed.connect(toggle_map)
+	v.add_child(cb)
+
+func toggle_map() -> void:
+	if map_overlay != null:
+		map_overlay.visible = not map_overlay.visible
+		if map_overlay.visible and log_overlay != null:
+			log_overlay.visible = false
+		strat_map.queue_redraw()
+
+# Журнал войны (шаг 6): живой текст из campaign.state, пушит main.gd (только хост кампании)
+func build_log_overlay() -> void:
+	log_overlay = Control.new()
+	log_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	log_overlay.visible = false
+	add_child(log_overlay)
+	var bg := ColorRect.new()
+	bg.color = Color(0.03, 0.04, 0.03, 0.9)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	log_overlay.add_child(bg)
+	var cc := CenterContainer.new()
+	cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	log_overlay.add_child(cc)
+	var panel := PanelContainer.new()
+	cc.add_child(panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	panel.add_child(v)
+	v.add_child(lbl("Журнал войны", 24))
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(940, 540)
+	v.add_child(sc)
+	log_box = lbl("", 14)
+	log_box.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	log_box.custom_minimum_size = Vector2(900, 0)
+	sc.add_child(log_box)
+	var cb := Button.new()
+	cb.text = "Закрыть журнал"
+	cb.pressed.connect(toggle_log)
+	v.add_child(cb)
+
+func toggle_log() -> void:
+	if log_overlay != null:
+		log_overlay.visible = not log_overlay.visible
+		if log_overlay.visible and map_overlay != null:
+			map_overlay.visible = false
+
+func set_log_data(text: String) -> void:
+	if log_overlay != null and log_overlay.visible and log_box != null:
+		log_box.text = text
+
+func set_map_data(st: Dictionary, info: String, hc := false, spotted := []) -> void:
+	if map_overlay != null and map_overlay.visible:
+		strat_map.set_state(st, info, hc, spotted)
+		map_info.text = info
+
 func toggle_menu() -> void:
 	menu_open = not menu_open
 	center.visible = menu_open
+	if map_overlay != null:
+		map_overlay.visible = false
+	if log_overlay != null:
+		log_overlay.visible = false
 	ctl.binding = ""
 	if menu_open:
 		mode_opt.select(0 if ctl.col_abs else 1)
@@ -466,19 +516,19 @@ func _clip_seg(a: Vector2, b: Vector2, poly: PackedVector2Array) -> Array:
 		return []
 	return [a + d * t0, a + d * t1]
 
-func _draw_clip_seg(a: Vector2, b: Vector2, col: Color, w: float) -> void:
+func _draw_clip_seg(a: Vector2, b: Vector2, color: Color, w: float) -> void:
 	var seg := _clip_seg(a, b, glass_poly)
 	if seg.size() == 2:
-		draw_line(seg[0], seg[1], col, w)
+		draw_line(seg[0], seg[1], color, w)
 
-func _draw_clip_circle(c: Vector2, r: float, col: Color, w: float) -> void:
+func _draw_clip_circle(c: Vector2, r: float, color: Color, w: float) -> void:
 	var steps := 32
 	for i in steps:
 		var a0 := TAU * float(i) / steps
 		var a1 := TAU * float(i + 1) / steps
 		var seg := _clip_seg(c + Vector2(cos(a0), sin(a0)) * r, c + Vector2(cos(a1), sin(a1)) * r, glass_poly)
 		if seg.size() == 2:
-			draw_line(seg[0], seg[1], col, w)
+			draw_line(seg[0], seg[1], color, w)
 
 func _process(_d: float) -> void:
 	thermal_rect.visible = thermal
@@ -520,8 +570,28 @@ func _draw() -> void:
 		draw_rect(Rect2(x0 + 390, y0 + 114 - col * 100.0, 18, col * 100.0), AMBER)
 		draw_line(Vector2(x0 + 385, y0 + 65), Vector2(x0 + 413, y0 + 65), Color.WHITE, 2.0)
 		draw_string(font, Vector2(x0 + 372, y0 + 134), "шаг %d%%" % int(col * 100.0), HORIZONTAL_ALIGNMENT_CENTER, 54, 13, AMBER)
+		# панель живучести узлов (двигатели, ротор, хвост, турель) — рядом с основной
+		if dmg != null and not dmg.intact():
+			var bx := x0 + 470.0
+			draw_rect(Rect2(bx, y0, 150, 140), Color(0.06, 0.075, 0.055, 0.85))
+			draw_rect(Rect2(bx, y0, 150, 140), Color("3b4632"), false, 2.0)
+			draw_string(font, Vector2(bx + 10, y0 + 22), "ЖИВУЧЕСТЬ УЗЛОВ", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("b79a4a"))
+			for i in dmg.cond.size():
+				var c: float = dmg.cond[i]
+				var y: float = y0 + 44.0 + i * 20.0
+				var pc := AMBER if c > 0.5 else (Color("ff9a6a") if c > Damage.JAM_THRESHOLD else Color("ff7a5c"))
+				draw_string(font, Vector2(bx + 10, y), Damage.PART_NAMES[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("b79a4a"))
+				draw_rect(Rect2(bx + 82, y - 9.0, 58, 9), Color("6b7a45"), false, 1.0)
+				if c > 0.0:
+					draw_rect(Rect2(bx + 82, y - 9.0, 58.0 * c, 9), pc)
 	
-	draw_string(font, Vector2(12, 24), "F1 джойстик · мышь — управление · ЛКAlt — свободный обзор · C сброс зума · F4 HUD · R сброс · TAB место · M карта · G пушка · F снаряд · F5 цели заново", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.85, 0.82, 0.7))
+	# плашка отказов — видна и при скрытой панели (F4)
+	if dmg != null and not dmg.intact():
+		var ft: String = dmg.failed_text()
+		if ft != "":
+			draw_string(font, Vector2(0, y0 - 12.0), "ОТКАЗ: " + ft, HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 16, Color("ff7a5c"))
+	
+	draw_string(font, Vector2(12, 24), "F1 джойстик · мышь — управление · ЛКAlt — свободный обзор · C сброс зума · F4 HUD · R сброс · TAB место · M карта · G пушка · F снаряд · F5 цели заново · 1—5 урон узлов (соло)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.85, 0.82, 0.7))
 	if head_info != "":
 		draw_string(font, Vector2(12, 84), head_info, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("9fe0ff"))
 	if ctl.device() < 0:
@@ -552,6 +622,7 @@ func _draw() -> void:
 			draw_string(font, Vector2(vp_size.x - 220, 64), "Пинг: %d мс" % pms, HORIZONTAL_ALIGNMENT_RIGHT, 208, 14, pc)
 		else:
 			draw_string(font, Vector2(vp_size.x - 220, 64), "Пинг: …", HORIZONTAL_ALIGNMENT_RIGHT, 208, 14, Color("8a9478"))
+
 
 	# журнал уничтоженных вертолётом (новейшие сверху)
 	var ly := 104.0

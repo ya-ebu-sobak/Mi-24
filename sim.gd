@@ -7,6 +7,7 @@ extends Node
 const Heli = preload("res://heli.gd")
 const Weapons = preload("res://weapons.gd")
 const Targets = preload("res://targets.gd")
+const Opfor = preload("res://opfor.gd")
 const Roles = preload("res://roles.gd")
 
 # Команда «управления нет» (шаг/тяга держатся на месте) — для случая, когда
@@ -16,6 +17,7 @@ const NEUTRAL_CMD := {"pit": 0.0, "rol": 0.0, "yaw": 0.0, "col_abs": -1.0, "dcol
 var heli
 var weapons
 var targets
+var opfor
 var kills := [0, 0]             # счёт сбитого по ролям: [пилот, стрелок]
 var kill_log: Array = []        # журнал уничтоженных вертолётом: {kind, killer, t}
 
@@ -30,13 +32,20 @@ func _init() -> void:
 	weapons.targets = targets
 	targets.heli = heli
 	targets.destroyed.connect(_on_target_destroyed)
+	opfor = Opfor.new()
+	opfor.heli = heli
+	opfor.targets = targets
+	opfor.weapons = weapons
+	add_child(opfor)
+	targets.heli = heli
 
 func spawn(world_seed: int) -> void:
 	targets.spawn(world_seed)
 
 func _on_target_destroyed(id: int, killer: int) -> void:
 	weapons._explode(targets.get_pos(id))
-	if killer >= 0 and killer < kills.size():
+	# в счёт идут только сбитые юниты противника (союзники — зеркальные, но не цель)
+	if killer >= 0 and killer < kills.size() and targets.is_foe(id):
 		kills[killer] += 1
 	kill_log.append({"kind": targets.kind_of(id), "killer": killer, "t": targets.clock})
 	if kill_log.size() > 40:
@@ -47,8 +56,7 @@ func step(dt: float, a: Dictionary) -> void:
 	if aim != Vector2.ZERO:
 		if a.get("aim_abs", false):
 			# абсолютные углы от стрелка (по сети, с prediction у клиента) — выставляем напрямую
-			weapons.gun_yaw = aim.x
-			weapons.gun_pitch = aim.y
+			weapons.set_gun_aim_abs(aim.x, aim.y)
 		else:
 			weapons.aim_gun(aim.x, aim.y)
 	# тип снаряда пушки: выбор стрелка (merge), в соло — свой; применяем до weapons.step
@@ -56,6 +64,7 @@ func step(dt: float, a: Dictionary) -> void:
 	# кто нажал гашетку: на хосте merge подставляет rocket_by/cannon_by, иначе — текущее место
 	var seat: int = a.get("seat", 0)
 	weapons.step(dt, a["rocket"], a["cannon"], a.get("rocket_by", seat), a.get("cannon_by", seat))
+	opfor.step(dt)   # огонь врагов — только на авторитете; клиент получает визуал по событиям net.gd
 	if heli.is_crashed:
 		if a["reset_pad"]:
 			heli.reset()

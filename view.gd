@@ -11,7 +11,7 @@ const Terrain = preload("res://terrain.gd")
 const Roles = preload("res://roles.gd")
 const Ballistics = preload("res://ballistics.gd")
 
-const EYE := Vector3(-0.028, 0.45, -3.5)   # глаз лётчика в осях корпуса (кресло пилота в Ми-35М)
+const EYE := Vector3(-0.028, 0.41, -3.5)   # глаз лётчика в осях корпуса (кресло пилота в Ми-35М)
 const GUNNER_SEAT := Vector3(0, 0.32, -4.05)   # кресло стрелка в носовой остеклённой кабине
 # Реальный контур прицельного стекла, снят с грани остекления Mi-35M.obj (материал 2dabbeb3),
 # в осях корпуса: X — вправо, Y — вверх, Z — вперёд. Проецируется на экран в update_reticle.
@@ -90,6 +90,7 @@ var pilot_eye_off := Vector3(0, 0.07, 0.05)       # камера пилота (�
 
 var head := Vector2.ZERO        # x — рыскание (+ влево), y — тангаж (+ вверх)
 var free_look := false          # левый Alt: мышь крутит голову, а не управляет вертолётом
+var hardcore := false            # хардкор (шаг 6): без меток целей
 var hat_active := false
 var head_min := Vector2.ZERO
 var head_max := Vector2.ZERO
@@ -124,10 +125,7 @@ func setup(sim_ref, ctl_ref) -> void:
 		sim.weapons.muzzle_of = cockpit.gun_muzzle_body
 		sim.weapons.flash_of = cockpit.flash_muzzle
 	snd = AudioStreamPlayer.new()
-	var gen := AudioStreamGenerator.new()
-	gen.mix_rate = 22050.0
-	gen.buffer_length = 0.15
-	snd.stream = gen
+	snd.stream = _make_engine_loop()   # один раз считаем секунду звука, дальше она просто зациклена
 	add_child(snd)
 	snd.play()
 	var layer := CanvasLayer.new()
@@ -135,6 +133,7 @@ func setup(sim_ref, ctl_ref) -> void:
 	hud = Hud.new()
 	hud.ctl = ctl
 	hud.game = self
+	hud.dmg = sim.heli.dmg
 	layer.add_child(hud)
 	load_settings()   # повторно — настройки прицела уходят в hud
 
@@ -237,7 +236,8 @@ func update(d: float) -> void:
 	var heli = sim.heli
 	var weapons = sim.weapons
 	var targets = sim.targets
-	# после сворачивания/разворачивания окна система снимает захват мыши — возвращаем
+	# после сворачивания/разворачивания окна система снимает захват мыши — возвращаем,
+	# но только когда стартовый экран с выбором режима уже закрыт (там нужен курсор)
 	if not hud.menu_open and not hud.start_open and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	var vib: float = 0.0 if heli.is_crashed or seat == Roles.Seat.OBSERVER else (0.003 * heli.i_col + 0.00004 * heli.vel.length()) * SHAKE
@@ -473,21 +473,35 @@ func update_reticle(pos: Vector3, rot: Quaternion) -> void:
 	hud.glass_poly = poly
 	hud.reticle_visible = true
 
+# Звук двигателя: секунда шума с модуляцией лопастей записана один раз и зациклена;
+# обороты — это pitch_scale, громкость — volume_db (раньше каждый кадр считались тысячи сэмплов)
+func _make_engine_loop() -> AudioStreamWAV:
+	var rate := 22050
+	var data := PackedByteArray()
+	data.resize(rate * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1
+	var lpv := 0.0
+	for _w in 1000:
+		lpv += (rng.randf() * 2.0 - 1.0 - lpv) * 0.05
+	for i in rate:
+		var t := float(i) / float(rate)
+		lpv += (rng.randf() * 2.0 - 1.0 - lpv) * 0.05
+		var m := pow(0.5 + 0.5 * sin(TAU * 16.0 * t), 3.0)
+		var s := clampf((lpv * 3.0 * (0.3 + m) + (fposmod(190.0 * t, 1.0) * 2.0 - 1.0) * 0.04) * 0.35, -1.0, 1.0)
+		data.encode_s16(i * 2, int(s * 32767.0))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = rate
+	w.stereo = false
+	w.data = data
+	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	w.loop_begin = 0
+	w.loop_end = rate
+	return w
+
 func fill_audio() -> void:
 	var heli = sim.heli
-	var pb := snd.get_stream_playback() as AudioStreamGeneratorPlayback
-	if pb == null:
-		return
 	var col: float = heli.i_col
-	var rate := 22050.0
-	var bf := 12.0 + col * 10.0
-	var tf := 160.0 + col * 60.0
-	var amp := 0.05 if heli.is_crashed else 0.35
-	var a := 0.04 + col * 0.03
-	for i in pb.get_frames_available():
-		lp += (randf() * 2.0 - 1.0 - lp) * a
-		ph_b = fmod(ph_b + bf / rate, 1.0)
-		ph_t = fmod(ph_t + tf / rate, 1.0)
-		var m := pow(0.5 + 0.5 * sin(TAU * ph_b), 3.0)
-		var s := clampf((lp * 3.0 * (0.3 + m) + (ph_t * 2.0 - 1.0) * 0.04) * amp, -1.0, 1.0)
-		pb.push_frame(Vector2(s, s))
+	snd.pitch_scale = 0.8 + col * 0.55
+	snd.volume_db = linear_to_db(0.05 / 0.35) if heli.is_crashed else 0.0

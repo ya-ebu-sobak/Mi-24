@@ -1,0 +1,102 @@
+extends RefCounted
+# Боевая модель повреждений Ми-24. Узлы: два двигателя, несущий ротор, хвост
+# (рулевой винт и его передача), турель. Состояние узла — «живучесть» 0..1
+# (1 — цел, 0 — разрушен). Модель знают только sim/heli/weapons/net;
+# HUD читает состояние напрямую.
+#
+# Реализм:
+#   - двигатели работают суммарно: один разрушен — оставшийся выдаёт аварийную
+#     форсировку 115%, машина летит, если тяги хватает (висение может быть
+#     недоступно, особенно в хардкоре);
+#   - несущий ротор: тяга и эффективность цикликов падают пропорционально
+#     живучести, разрушенный ротор = падение без управления;
+#   - хвост: рулевой винт слабее — педали хуже держат реактивный момент,
+#     авторулдер компенсирует только живую часть; разрушен — машину крутит;
+#   - турель: привод замедляется пропорционально живучести, при разрушении
+#     заклинивает (наведение стоит, огонь из пушки невозможен).
+
+# Ось X — правый борт, Y — вверх, Z — назад (оси корпуса, как в weapons/heli).
+# Опорные точки узлов в осях корпуса (м) — для выбора узла по близости взрыва.
+const PART_POS := [
+	Vector3(-0.9, 1.05, 1.0),   # ENGINE_L — левый двигатель
+	Vector3(0.9, 1.05, 1.0),    # ENGINE_R — правый двигатель
+	Vector3(0.0, 2.0, 0.4),     # ROTOR — втулка несущего винта
+	Vector3(0.0, 0.5, 6.2),     # TAIL — хвостовая балка / рулевой винт
+	Vector3(0.0, -0.75, -4.3),  # TURRET — установка пушки под носом
+]
+const PART_NAMES := ["ДВ ЛЕВ", "ДВ ПРАВ", "РОТОР", "ХВОСТ", "ТУРЕЛЬ"]
+const PART_HP := [80.0, 80.0, 140.0, 100.0, 50.0]   # урон до полного разрушения узла
+const ENGINE_SURGE := 1.15       # аварийная форсировка единственного двигателя
+const JAM_THRESHOLD := 0.05       # ниже — привод турели заклинен
+
+enum Part { ENGINE_L, ENGINE_R, ROTOR, TAIL, TURRET }
+
+var cond := [1.0, 1.0, 1.0, 1.0, 1.0]   # живучесть узлов, 0..1
+
+func reset() -> void:
+	cond = [1.0, 1.0, 1.0, 1.0, 1.0]
+
+# Нанести урон узлу (dmg — «единицы урона», живучесть падает на dmg/hp).
+func hit(part: int, dmg: float) -> void:
+	if part < 0 or part >= cond.size() or dmg <= 0.0:
+		return
+	cond[part] = clampf(cond[part] - dmg / PART_HP[part], 0.0, 1.0)
+
+# Урон по близости: выбирает ближайший узел к точке взрыва (в осях корпуса).
+# Возвращает true, если хоть один узел задет.
+func hit_near(local_p: Vector3, radius: float, dmg: float) -> bool:
+	var any := false
+	for p in cond.size():
+		var d := local_p.distance_to(PART_POS[p])
+		if d < radius:
+			hit(p, dmg * (1.0 - d / radius))
+			any = true
+	return any
+
+# Доля располагаемой мощности двигателей 0..1: суммарная живучесть двух
+# двигателей / 2; единственный оставшийся работает с аварийной форсировкой.
+func thrust_factor() -> float:
+	var c: float = (cond[Part.ENGINE_L] + cond[Part.ENGINE_R]) * 0.5
+	if (cond[Part.ENGINE_L] <= 0.0) != (cond[Part.ENGINE_R] <= 0.0):
+		c *= ENGINE_SURGE
+	return c
+
+func rotor_factor() -> float:
+	return cond[Part.ROTOR]
+
+func tail_factor() -> float:
+	return cond[Part.TAIL]
+
+# Скорость привода турели 0..1 (замедление при повреждении).
+func turret_factor() -> float:
+	return cond[Part.TURRET]
+
+func turret_jammed() -> bool:
+	return cond[Part.TURRET] <= JAM_THRESHOLD
+
+func intact() -> bool:
+	for c in cond:
+		if c < 1.0:
+			return false
+	return true
+
+# Перечень разрушенных узлов текстом (для плашки «ОТКАЗ»).
+func failed_text() -> String:
+	var names: Array[String] = []
+	for p in cond.size():
+		if cond[p] <= JAM_THRESHOLD:
+			var n: String = PART_NAMES[p]
+			names.append(n + " ЗАКЛИНИЛО" if p == Part.TURRET else n + " ОТКАЗ")
+	return " · ".join(PackedStringArray(names))
+
+# --- сеть: состояние в снапшоте (5 живучестей) ---
+
+func snapshot() -> Array:
+	var a := []
+	for c in cond:
+		a.append(c)
+	return a
+
+func apply_snapshot(a) -> void:
+	for i in mini(a.size(), cond.size()):
+		cond[i] = clampf(float(a[i]), 0.0, 1.0)

@@ -9,6 +9,8 @@ const Net = preload("res://net.gd")
 const Sim = preload("res://sim.gd")
 const World = preload("res://world.gd")
 const View = preload("res://view.gd")
+const Menu = preload("res://menu.gd")
+const Campaign = preload("res://campaign.gd")
 
 const WORLD_SEED := 12345                  # общий seed: у всех клиентов мир одинаковый
 
@@ -17,7 +19,10 @@ var world
 var roles
 var net
 var view
-var started := false               # игра стоит, пока на стартовом экране не выбран режим
+var menu                           # menu.gd — главное меню (стартовый экран)
+var campaign                       # campaign.gd — активная кампания; null вне кампании
+var started := false               # игра стоит, пока в главном меню не выбран режим
+var hardcore := false              # хардкор (шаг 6): без меток; карта войны — в режиме разведки
 
 func _ready() -> void:
 	sim = Sim.new()
@@ -34,21 +39,57 @@ func _ready() -> void:
 	view.net = net
 	# меню HUD строится в setup() и читает game.net — net должен существовать раньше
 	view.setup(sim, roles.ctl)
-	# HUD подписывается на события вертолёта, а не наоборот
+	# главное меню (стартовый экран): выбор режима, кампания, настройки управления
+	menu = Menu.new()
+	menu.bindings = roles.bindings
+	view.hud.add_child(menu)
+	menu.mode_selected.connect(_on_mode_selected)
+	menu.join_requested.connect(_on_menu_join)
+	menu.save_requested.connect(_on_campaign_save)
+	# мир до выбора режима — стандартная расстановка; клиент получит мир хоста событием "w"
+	_update_world_info()
 	sim.heli.crashed.connect(func(m: String): view.hud.crash_msg = m)
 	sim.heli.reset_done.connect(func(): view.hud.crash_msg = "")
 	net.state_changed.connect(func(): view.set_seat(net.role))
 	net.crash_msg_changed.connect(func(m: String): view.hud.crash_msg = m)
+	# доставки конвоев (шаг 3): хост записывает груз в кампанию и обновляет б/к полков
+	sim.targets.supply_arrived.connect(_on_supply_arrived)
 	# мышь свободна, пока на стартовом экране не выбран режим
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
-# Выбор режима со стартового экрана (hud.gd); режим хоста авторитетен в коопе — клиент не интегрирует heli
-func start_mode(hard: bool) -> void:
+# Выбор режима из главного меню (menu.gd); режим хоста авторитетен в коопе — клиент не интегрирует heli.
+# Клиент может выбрать что угодно: мир (полки/кампанию) он получит от хоста событием "w" (net.gd).
+func _on_mode_selected(mode: int, hard: bool, save: String) -> void:
 	if started:
 		return
+	match mode:
+		menu.Mode.BATTLE:
+			_begin(hard)
+			_apply_world(sim.targets.battle_specs(WORLD_SEED), {})
+		menu.Mode.CAMPAIGN_NEW:
+			campaign = Campaign.new()
+			campaign.new_campaign(WORLD_SEED)
+			menu.campaign_active = true
+			_begin(hard)
+			_apply_world(campaign.build_specs(), campaign.ammo_factors())
+			menu.set_status("Новая кампания: " + campaign.save_name() + (" · сохранена" if campaign.save() else " · НЕ сохранена"))
+		menu.Mode.CAMPAIGN_LOAD:
+			var c := Campaign.new()
+			if not c.load_save(save):
+				menu.set_status("Не удалось загрузить: " + save)
+				return
+			campaign = c
+			menu.campaign_active = true
+			_begin(hard)
+			_apply_world(campaign.build_specs(), campaign.ammo_factors())
+
+func _begin(hard: bool) -> void:
 	started = true
+	hardcore = hard
 	sim.heli.set_hardcore(hard)
+	view.hardcore = hard
 	view.hud.close_start()
+	menu.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 # Присоединение к кооп-игре со стартового экрана: локальный игрок — стрелок
@@ -60,19 +101,72 @@ func join_coop(ip: String, port: int) -> void:
 	view.hud.close_start()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
+# Кнопка «Присоединиться к кооп игре» в главном меню (menu.gd)
+func _on_menu_join(ip: String, port: int) -> void:
+	join_coop(ip, port)
+
 # «Выйти в меню» из меню в игре: разорвать кооп и вернуться на стартовый экран
 func to_menu() -> void:
 	net.leave()
 	started = false
 	view.hud.crash_msg = ""
 	view.hud.open_start()
+	menu.visible = true
 	view.reset_view()
 	sim.heli.reset()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
+# Доставка конвоя (шаг 3): груз в депо или полк; б/к полка обновляем сразу.
+# На клиенте и вне кампании — только визуал конвоя, груза нет.
+func _on_supply_arrived(ammo: float, fuel: float, dest_reg: int, dest_depot: int) -> void:
+	if campaign == null or net.is_client():
+		return
+	if dest_depot >= 0:
+		campaign.deliver_depot(dest_depot, ammo)
+	if dest_reg >= 0:
+		campaign.deliver_regiment(dest_reg, ammo, fuel)
+		sim.opfor.ammo_factor = campaign.ammo_factors()
+func _apply_world(specs: Array, factors: Dictionary = {}) -> void:
+	sim.targets.load_world(WORLD_SEED, specs)
+	sim.opfor.ammo_factor = factors
+	sim.opfor.shots = {}
+	_update_world_info()
+
+func _update_world_info() -> void:
+	var specs: Array = []
+	for sp in sim.targets.specs_used:
+		if sp.has("kind"):
+			specs.append(sp)   # депо/завод/конвой уже JSON-совместимы
+		else:
+			specs.append({"side": int(sp["side"]), "type": str(sp["type"]), "center": _spec_xy(sp["center"]),
+				"units": sp.get("units", []), "uid": int(sp.get("uid", -1)), "fuel": float(sp.get("fuel", 1.0)),
+				"morale": float(sp.get("morale", 1.0)), "fatigue": float(sp.get("fatigue", 0.0)),
+				"order": str(sp.get("order", ""))})
+			if sp.has("goal"):
+				specs[-1]["goal"] = sp["goal"]
+	net.world_info = JSON.stringify({"seed": int(sim.targets.seed_used), "specs": specs})
+
+func _spec_xy(c) -> Array:
+	if c is Vector2:
+		return [c.x, c.y]
+	return [c[0], c[1]]
+
+# Итог вылета кампании (кнопка в меню): считает только хост — клиент авторитетен снапшотами
+func _on_campaign_save() -> void:
+	if campaign == null or net.is_client():
+		menu.set_status("Итог вылета записывает хост кампании.")
+		return
+	var dead: int = campaign.record_outcome(sim.targets, sim.opfor.take_shots())
+	var ok: bool = campaign.save()
+	menu.set_status("Итог записан: потерь %d · %s · %s · %s" % [dead, campaign.summary(), campaign.title(), "сохранено" if ok else "НЕ сохранено"])
+
 # ---------------------------------------------------------------- ввод
 
 func _input(e: InputEvent) -> void:
+	# режим перепривязки клавиши в главном меню: глотаем клавиши, чтобы не дёргать игру
+	if e is InputEventKey and roles.bindings.feed(e):
+		get_viewport().set_input_as_handled()
+		return
 	if view.hud.start_open:
 		return
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not view.hud.menu_open:
@@ -110,7 +204,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		elif e.keycode == KEY_C:
 			view.reset_view()
 		elif e.keycode == KEY_M:
-			view.hud.toggle_map()
+			view.hud.toggle_terrain_map()
 		elif e.keycode == KEY_N:
 			view.toggle_fx()
 		elif e.keycode == KEY_X:
@@ -119,6 +213,9 @@ func _unhandled_input(e: InputEvent) -> void:
 			view.hud.show_panel = not view.hud.show_panel
 		elif e.keycode == KEY_F5 and net.is_solo():
 			sim.respawn()
+		elif e.keycode >= KEY_1 and e.keycode <= KEY_5 and net.is_solo():
+			# отладка боевой модели: 1—5 — урон узлам (ДВ ЛЕВ, ДВ ПРАВ, РОТОР, ХВОСТ, ТУРЕЛЬ)
+			sim.heli.dmg.hit(e.keycode - KEY_1, 100.0)
 
 # ---------------------------------------------------------------- шаги
 
@@ -141,5 +238,23 @@ func _physics_process(dt: float) -> void:
 		actions["aim"] = Vector2.ZERO
 	net.step(dt, actions, sim)
 
+var _menu_t := 0.0                 # накопитель: карта/журнал в меню обновляются 5 раз/с
+
 func _process(d: float) -> void:
 	view.update(d)
+	# живая карта войны в меню F1 (шаг 5): только хост кампании, данные читаются из campaign.state
+	_menu_t -= d
+	if view.hud.menu_open and _menu_t > 0.0:
+		return
+	_menu_t = 0.2
+	if view.hud.menu_open:
+		if campaign != null and not net.is_client():
+			# хардкор (шаг 6): карта в режиме разведки — враги только там, где их видят союзники
+			var spotted: Array = []
+			if hardcore:
+				spotted = sim.targets.spot_enemies(sim.targets.SPOT_RANGE)
+			view.hud.set_map_data(campaign.state, campaign.summary(), hardcore, spotted)
+			view.hud.set_log_data(campaign.log_text())
+		else:
+			view.hud.set_map_data({}, "Кампания не ведётся — карта войны доступна хосту кампании.")
+			view.hud.set_log_data("Журнал войны доступен хосту кампании.")
