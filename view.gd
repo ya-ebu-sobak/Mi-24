@@ -100,9 +100,9 @@ var _rot_init := false
 var _reticle_smooth := PackedVector2Array()   # сглаженный контур прицельного стекла
 
 const OBS_SPEED := 70.0        # скорость свободного полёта наблюдателя, м/с
-const STAB_GAIN := 0.9         # доля компенсации у стрелка
-const STAB_HOLD_RATE := 0.35   # до этой скорости вращения — полное удержание, рад/с
-const STAB_BREAK_RATE := 2.6   # выше — почти ничего не удерживается (резкие манёвры)
+const STAB_GAIN := 1.0         # доля компенсации у стрелка
+const STAB_HOLD_RATE := 0.45   # до этой скорости вращения — полное удержание, рад/с
+const STAB_BREAK_RATE := 3.2   # выше — почти ничего не удерживается (резкие манёвры)
 
 var lp := 0.0
 var ph_b := 0.0
@@ -110,6 +110,8 @@ var ph_t := 0.0
 
 var _ccip_ms := 0
 var _ccip_sol := {}
+var _ccip_scr := Vector2.ZERO   # сглаженная проекция маркера CCIP на экран
+var _ccip_has := false
 
 func setup(sim_ref, ctl_ref) -> void:
 	sim = sim_ref
@@ -380,7 +382,7 @@ func update(d: float) -> void:
 		hud.units = units
 	fill_audio()
 	update_reticle(pos, rot, d)
-	update_sight(pos, rot)
+	update_sight(pos, rot, d)
 	if hud.thermal:
 		_update_heat_spots(targets)
 	elif not hud.heat_spots.is_empty():
@@ -389,7 +391,7 @@ func update(d: float) -> void:
 # Баллистический вычислитель. Пилот: CCIP — непрерывный расчёт точки падения
 # С-8 и пушки от текущих положения/скорости вертолёта, без дальномера.
 # Стрелок: лазерная дальность, пиппер с поправкой на падение, захват, упреждение.
-func update_sight(pos: Vector3, rot: Quaternion) -> void:
+func update_sight(pos: Vector3, rot: Quaternion, d: float = 0.016) -> void:
 	var heli = sim.heli
 	var weapons = sim.weapons
 	var targets = sim.targets
@@ -428,15 +430,22 @@ func update_sight(pos: Vector3, rot: Quaternion) -> void:
 		var rdir: Vector3 = (fwd + rot * Vector3.UP * weapons.LAUNCH_ELEV).normalized()
 		var launch: Vector3 = pos + rot * (weapons.PYLONS[0] + weapons.PYLONS[1]) * 0.5
 		var now := Time.get_ticks_msec()
-		if now - _ccip_ms >= 50:   # CCIP пересчитываем 20 раз/с, проецируем каждый кадр
+		if now - _ccip_ms >= 33:   # CCIP пересчитываем 30 раз/с, на экран проецируем каждый кадр со сглаживанием
 			_ccip_ms = now
 			_ccip_sol = Ballistics.impact_point(launch, heli.vel, rdir, weapons.MUZZLE_SPEED, weapons.MOTOR_ACCEL, weapons.MOTOR_TIME, weapons.LIFETIME, targets)
 		var rsol: Dictionary = _ccip_sol
 		if not rsol.is_empty() and not cam.is_position_behind(rsol["pos"]):
-			hud.ball_pos = cam.unproject_position(rsol["pos"])
+			var scr: Vector2 = cam.unproject_position(rsol["pos"])
+			if _ccip_has:
+				scr = _ccip_scr.lerp(scr, 1.0 - exp(-12.0 * maxf(d, 0.001)))
+			_ccip_scr = scr
+			_ccip_has = true
+			hud.ball_pos = scr
 			hud.ball_kind = "С-8"
 			hud.tof = rsol["tof"]
 			hud.ball_vis = true
+		else:
+			_ccip_has = false
 		# пилоту: куда смотрит прицел стрелка (перекрестие на ИЛС, стрелка — если вне ИЛС)
 		var gp: Vector3 = weapons.gun_muzzle_world() + weapons.gun_dir_world() * 2000.0
 		hud.pilot_gun_vis = not cam.is_position_behind(gp)
@@ -484,7 +493,7 @@ func stab_compensation(dt: float, active: bool) -> Vector2:
 	# медленные вращения — полное удержание точки; резкие манёвры — стабилизатор сдаётся
 	var t := clampf((rate - STAB_HOLD_RATE) / (STAB_BREAK_RATE - STAB_HOLD_RATE), 0.0, 1.0)
 	t = t * t * (3.0 - 2.0 * t)
-	var k := STAB_GAIN * (1.0 - (STAB_GAIN - 0.2) * t)
+	var k := STAB_GAIN * (1.0 - (STAB_GAIN - 0.3) * t)
 	return Vector2(-dyaw * k, -dpitch * k)
 
 func update_reticle(pos: Vector3, rot: Quaternion, d: float) -> void:
