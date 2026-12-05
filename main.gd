@@ -233,7 +233,7 @@ func _physics_process(dt: float) -> void:
 	# стабилизатор (T): у стрелка — доводка турели, у пилота — удержание прицела на точке
 	var stab_active: bool = roles.stab_on and not sim.heli.is_crashed \
 		and (view.seat == Roles.Seat.PILOT or view.is_gun_sight())
-	var stab_comp := view.stab_compensation(dt, stab_active)
+	var stab_comp: Vector2 = view.stab_compensation(dt, stab_active)   # view нетипизирован — вывод типа недоступен, аннотация обязательна
 	if view.seat != Roles.Seat.PILOT:
 		roles.add_stab(stab_comp)
 	var actions: Dictionary = roles.actions(dt, view.seat, net.is_solo())
