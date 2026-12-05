@@ -495,8 +495,8 @@ func draw_reticle() -> void:
 				if seg.size() == 2:
 					var tip: Vector2 = seg[1]
 					var pv := pdir.orthogonal()
-					draw_line(seg[0], tip - pdir * 10.0, pc, 2.0)
-					draw_colored_polygon(PackedVector2Array([tip, tip - pdir * 14.0 + pv * 6.0, tip - pdir * 14.0 - pv * 6.0]), pc)
+					# минималистично: без линии, только стрелка у кромки стекла
+					draw_colored_polygon(PackedVector2Array([tip, tip - pdir * 16.0 + pv * 7.0, tip - pdir * 16.0 - pv * 7.0]), pc)
 
 func _clip_seg(a: Vector2, b: Vector2, poly: PackedVector2Array) -> Array:
 	# Лианг-Барски по выпуклому контуру: возвращает [p0, p1] видимой части отрезка
