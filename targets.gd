@@ -624,7 +624,7 @@ func _update_regiments(dt: float) -> void:
 			# колонна идёт по дороге: якорь на маршруте, направление — вдоль маршрута
 			reg.apos = reg.center
 			var ahead: Vector2 = Terrain.path_point(reg.route, minf(gadv + 30.0, reg.route_len))
-			var md := ahead - reg.center
+			var md: Vector2 = ahead - reg.center
 			reg.vel = md.normalized() * gspd if md.length_squared() > 0.01 else Vector2.ZERO
 		else:
 			# стоит: круг вокруг центра, в бою (st -> 1) стягивается к центру
