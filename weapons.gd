@@ -8,7 +8,7 @@ const Terrain = preload("res://terrain.gd")
 const Ballistics = preload("res://ballistics.gd")
 const TargetsDef = preload("res://targets.gd")
 
-const FX_DIST := 1500.0          # дальше от игрока эффекты (вспышки, искры, грунт) не создаются
+const FX_DIST := 4000.0          # дальше от игрока эффекты (вспышки, искры, грунт) не создаются
 const FX_DIST2 := FX_DIST * FX_DIST
 
 # AABB построек ([центр: Vector3, половинные размеры: Vector3], ...) — из world.gd.
@@ -378,7 +378,7 @@ func _make_rocket(rpos: Vector3, rvel: Vector3, local: bool, shooter: int, atgm 
 	r.flame.mesh = flame_mesh
 	r.flame.position = Vector3(0, 0, 0.9)
 	if atgm:
-		r.flame.scale = Vector3.ONE * 2.4   # выраженный двигатель ПТУР
+		r.flame.scale = Vector3.ONE * 3.2   # выраженный двигатель ПТУР
 	r.node.add_child(r.flame)
 	add_child(r.node)
 	_orient(r)
@@ -422,9 +422,7 @@ func _update_rockets(dt: float) -> void:
 			# ПТУР: подвод к линии прицеливания турели (SACLOS), гравитация почти не действует
 			_guide_atgm(r, dt)
 			r.vel.y -= GRAVITY * ATGM_G * dt
-			if r.age >= MOTOR_TIME and r.flame.visible:
-				r.flame.visible = false
-				r.trail.emitting = false
+			r.trail.emitting = true
 		elif r.age < MOTOR_TIME:
 			# маршевая скорость вдоль фиксированной оси пуска: тяга не тянет ракету за носом
 			# вертолёта, наследованная скорость выклинивается за MOTOR_BLEND
@@ -549,7 +547,7 @@ func _explode(p: Vector3, power: float = 1.0, hurt_self: bool = true) -> void:
 		var fdz: float = p.z - heli.pos.z
 		if fdx * fdx + fdz * fdz > FX_DIST2:
 			return
-	if _fx_live >= 20:
+	if _fx_live >= 28:
 		return
 	_fx_live += 1
 	# вспышка + свет
@@ -611,22 +609,22 @@ func _dirt(p: Vector3) -> void:
 	var d := CPUParticles3D.new()
 	d.one_shot = true
 	d.explosiveness = 1.0
-	d.amount = 14
-	d.lifetime = 1.2
+	d.amount = 24
+	d.lifetime = 1.5
 	d.direction = Vector3.UP
 	d.spread = 25.0
-	d.initial_velocity_min = 4.0
-	d.initial_velocity_max = 9.0
+	d.initial_velocity_min = 6.0
+	d.initial_velocity_max = 14.0
 	d.gravity = Vector3(0, -16.0, 0)
-	d.scale_amount_min = 0.5
-	d.scale_amount_max = 1.4
+	d.scale_amount_min = 0.8
+	d.scale_amount_max = 2.0
 	d.color = Color(0.42, 0.33, 0.22, 0.9)
 	d.mesh = puff_mesh
 	d.layers = 1
 	add_child(d)
 	d.global_position = p
 	d.emitting = true
-	get_tree().create_timer(1.4).timeout.connect(d.queue_free)
+	get_tree().create_timer(1.7).timeout.connect(d.queue_free)
 
 # ---------------------------------------------------------------- перезарядка на площадке
 

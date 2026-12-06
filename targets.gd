@@ -75,14 +75,14 @@ const REG_LAYOUT := [
 	[Side.ALLY, "aa", Vector2(-5600, -3800)],
 ]
 const REG_RADIUS := {"line": 420.0, "arty": 260.0, "aa": 450.0}
-const ENGAGE := {"line": 3000.0, "arty": 5200.0, "aa": 3200.0}
+const ENGAGE := {"line": 1500.0, "arty": 5200.0, "aa": 1400.0}   # дистанция сближения полка (обзор техники ~1300-1600 м)
+const HOLD_MARGIN := 400.0       # марш замирает на engage - это (ближе — уже огневой контакт)
 const REG_SPEED := 17.0           # скорость якоря полка по дороге, м/с (карта ×2 — скорость тоже)
 const SLOWDOWN := 0.7             # юниты передвигаются на 30% медленнее
 const SPOT_RANGE := 3500.0        # дальность обнаружения полков союзниками (хардкор, карта)
 const ROUTE_MORALE := 0.3         # ниже — полк сломлен: отступает (кампания, шаг 4)
 const FATIGUE_SLOW := 0.4         # измотанный полк медленнее до этой доли (кампания, шаг 4)
-const COL_SPACING := 30.0         # шаг колонны на марше, м
-const COL_WIDTH := 12.0           # ширина колонны (две машины в ряд), м
+const COL_SPACING := 30.0         # шаг колонны на марше, м (одна машина за другой)
 const BLEND := 800.0              # плавность перехода марш<->бой по дистанции, м
 const BAIL_DIST := 280.0          # ближе этого — пехота спешивается навсегда
 const BAIL_AGL := 140.0           # и если вертолёт ниже этого
@@ -92,7 +92,7 @@ const LOD_XZ := 1200.0            # дальше от игрока модель 
 const LOD_XZ2 := LOD_XZ * LOD_XZ
 const LOD_MID := 450.0            # ближе — модель обновляется каждый кадр; до LOD_XZ — раз в 3 кадра
 const LOD_MID2 := LOD_MID * LOD_MID
-const FX_DIST := 1500.0           # дальше от игрока частицы (дым, взрывы) не создаются — всё равно не видно
+const FX_DIST := 3500.0           # дальше от игрока частицы (дым, взрывы) не создаются — всё равно не видно
 const FX_DIST2 := FX_DIST * FX_DIST
 
 # Сетка целей для hit_segment: ячейки GRID_CELL метров, перестраивается каждый физкадр
@@ -132,6 +132,8 @@ class Regiment:
 	# у клиента та же, поэтому позиция остаётся детерминизмом clock
 	var route = null                  # {"pts", "cum", "len"} или null (ленивое построение)
 	var route_len := 0.0
+	var best_d := INF               # дистанция до ближайшего врага на прошлом тике (чистая функция clock)
+	var goal_done := false          # марш к цели завершён
 
 class Target:
 	var id := 0
@@ -365,16 +367,14 @@ func _spawn_regiment(side, type: String, center: Vector2, rng: RandomNumberGener
 		reg.units.append(tg)
 	_assign_slots(reg)
 
-# Слоты построения: на марше — двухфайловая колонна за якорем (танки впереди, техника
+# Слоты построения: на марше — одна колонна за якорем (танки впереди, техника
 # по приоритету), в бою — концентрические кольца вокруг якоря (танки в центре,
 # пехота снаружи, тыл/артиллерия в задней дуге), разброс по золотому углу от id.
 func _assign_slots(reg: Regiment) -> void:
 	var cnt := {}
 	for i in reg.units.size():
 		var tg = reg.units[i]
-		var row := int(i * 0.5)
-		var file := i - row * 2
-		tg.off_march = Vector2((float(file) - 0.5) * COL_WIDTH, -float(row + 1) * COL_SPACING)
+		tg.off_march = Vector2(0.0, -float(i + 1) * COL_SPACING)
 		var k: int = cnt.get_or_add(tg.kind, 0)
 		tg.off_combat = _combat_off(tg.kind, tg.id)
 		cnt[tg.kind] = k + 1
@@ -600,28 +600,37 @@ func set_clock(v: float) -> void:
 func _update_regiments(dt: float) -> void:
 	for reg in regiments:
 		reg.alive_now = _reg_alive(reg)
+		var marching := false
+		var gadv := 0.0
+		var gspd := 0.0
 		if reg.has_goal:
-			# марш к цели командира (шаг 6): позиция — чистая функция общего clock
-			# (у клиента та же); дошёл — стоит и держит круг вокруг новой точки
+			# марш к цели: позиция — чистая функция общего clock (у клиента та же)
 			if reg.route == null:
 				reg.route = Terrain.nav_route(reg.base_center, reg.goal)
 				reg.route_len = float(reg.route["len"])
 			if reg.route_len > 1.0:
-				var gspd: float = REG_SPEED * SLOWDOWN * (0.35 + 0.65 * reg.fuel) * (1.0 - FATIGUE_SLOW * reg.fatigue)
-				# в бою марш замирает: якорь стоит, пока полк ведёт бой (st — чистая функция clock,
-				# move_t замирает детерминированно у хоста и клиентов)
-				if reg.st > 0.5:
+				gspd = REG_SPEED * SLOWDOWN * (0.35 + 0.65 * reg.fuel) * (1.0 - FATIGUE_SLOW * reg.fatigue)
+				# марш замирает только на дистанции огня (best_d — чистая функция clock)
+				if reg.best_d < reg.engage - HOLD_MARGIN:
 					reg.move_t = clock
-				var gadv: float = minf(maxf(0.0, clock - reg.move_t) * gspd, reg.route_len)
+				gadv = minf(maxf(0.0, clock - reg.move_t) * gspd, reg.route_len)
 				var gnew: Vector2 = Terrain.path_point(reg.route, gadv)
 				reg.marched += gnew.distance_to(reg.center)
 				reg.center = gnew
+				marching = gadv < reg.route_len - 1.0
+		reg.goal_done = reg.has_goal and reg.route_len > 1.0 and gadv >= reg.route_len - 1.0
 		var a: float = reg.phase + reg.omega * clock
-		# в бою (st -> 1) полк замирает: орбита якоря плавно стягивается к центру полка;
-		# центр — чистая функция clock, поэтому детерминизм коопа сохраняется
-		var hold: float = 1.0 - reg.st
-		reg.apos = reg.center + Vector2(cos(a), sin(a)) * reg.r_path * hold
-		reg.vel = Vector2(-sin(a), cos(a)) * reg.omega * reg.r_path * hold
+		if marching:
+			# колонна идёт по дороге: якорь на маршруте, направление — вдоль маршрута
+			reg.apos = reg.center
+			var ahead: Vector2 = Terrain.path_point(reg.route, minf(gadv + 30.0, reg.route_len))
+			var md := ahead - reg.center
+			reg.vel = md.normalized() * gspd if md.length_squared() > 0.01 else Vector2.ZERO
+		else:
+			# стоит: круг вокруг центра, в бою (st -> 1) стягивается к центру
+			var hold: float = 1.0 - reg.st
+			reg.apos = reg.center + Vector2(cos(a), sin(a)) * reg.r_path * hold
+			reg.vel = Vector2(-sin(a), cos(a)) * reg.omega * reg.r_path * hold
 		reg.marched += reg.vel.length() * dt   # расход топлива — по пройденному пути
 		if reg.vel.length_squared() > 0.0001:
 			reg.mdir = reg.vel.normalized()
@@ -636,6 +645,7 @@ func _update_regiments(dt: float) -> void:
 			if d < best:
 				best = d
 				reg.enemy = other
+		reg.best_d = best
 		if reg.enemy != null:
 			reg.st = clampf((reg.engage + BLEND - best) / BLEND, 0.0, 1.0)
 			if best > 1.0:
@@ -648,6 +658,24 @@ func _update_regiments(dt: float) -> void:
 			reg.st = 0.0
 			reg.fdir = -reg.fdir
 		reg.rdir = Vector2(-reg.fdir.y, reg.fdir.x)
+		# без приказа полк сам идёт на ближайшего врага; враг уехал — новый марш
+		if reg.enemy != null and best >= reg.engage - HOLD_MARGIN:
+			if not reg.has_goal:
+				reg.base_center = reg.center
+				reg.goal = reg.enemy.center
+				reg.has_goal = true
+				reg.move_t = clock
+				reg.route = null
+				reg.route_len = 0.0
+			elif reg.goal_done and reg.enemy.center.distance_to(reg.goal) > 300.0:
+				reg.base_center = reg.center
+				reg.goal = reg.enemy.center
+				reg.move_t = clock
+				reg.route = null
+				reg.route_len = 0.0
+		elif reg.enemy == null and reg.goal_done:
+			reg.has_goal = false
+			reg.route = null
 
 func _reg_alive(reg: Regiment) -> bool:
 	for tg in reg.units:

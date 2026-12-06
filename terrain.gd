@@ -57,6 +57,15 @@ static func height(x: float, z: float) -> float:
 	var mf := pow(clampf((r - 4400.0) / 3800.0, 0.0, 1.0), 2.0) * (1.0 - _sstep(8200.0, 9800.0, r_sea))
 	var ridge := 1.0 - absf(sin(x * 0.0013 + 0.4) + 0.7 * sin(z * 0.0011 - 0.9))
 	h += mf * (150.0 * maxf(ridge, 0.0) + 30.0 * sin(x * 0.006 + z * 0.005))
+	# дороги идут по равнине: возле дороги рельеф сглажен (строится до рек — мосты остаются)
+	if not _flat_ready:
+		_flat_build()
+	if not _flat_hash.is_empty():
+		var rdist := _road_dist(x, z)
+		if rdist < ROAD_FLAT_FADE:
+			var tf := 1.0 - _sstep(ROAD_FLAT_HALF, ROAD_FLAT_FADE, rdist)
+			var smooth := 12.0 * sin(x * 0.0004 + 1.7) * cos(z * 0.00035 - 0.5)
+			h = lerpf(h, maxf(smooth, 0.0), tf)
 	# реки: широкие извилистые каналы, тянутся от гор до самого моря
 	var d1 := absf(x - _river1_x(z))
 	var d2 := absf(z - _river2_z(x))
@@ -173,11 +182,32 @@ const BRIDGE_MARGIN := 80.0
 const BRIDGE_HALF := 7.0
 const ROAD_HALF := 7.0
 
+# Равнина вдоль дорог: рельеф сглаживается к нулю возле дороги (реки прорезаются позже — там мосты)
+const ROAD_FLAT_HALF := 26.0
+const ROAD_FLAT_FADE := 170.0
+const _FLAT_CELL := 256.0
+const _FLAT_STEP := 60.0
+
 static var _roads: Array = []          # [PackedVector2Array, ...] — по ребру на полилинию
 static var _profiles: Array = []       # [{pts, y, deck}] на ребро
 static var _bridges: Array = []        # [{pts, y, lo, hi}] — пролёты для высоты юнитов
 static var _road_hash: Dictionary = {} # пространственный хэш точек профиля (ячейка 128 м)
+static var _flat_hash: Dictionary = {} # хэш точек дорог для выравнивания рельефа (ячейка 256 м)
+static var _flat_ready := false
 const _ROAD_CELL := 128.0
+
+# Полилиния ребра дороги — чистая геометрия (одна и та же для отрисовки и выравнивания рельефа)
+static func _edge_poly(k: int, pa: Vector2, pb: Vector2) -> PackedVector2Array:
+	var total := pa.distance_to(pb)
+	var n := maxi(1, int(ceil(total / ROAD_STEP)))
+	var nv := (pb - pa) / total
+	var perp := Vector2(-nv.y, nv.x)
+	var pts := PackedVector2Array()
+	for i in n + 1:
+		var s := total * float(i) / float(n)
+		var side := 140.0 * sin(s * 0.0013 + k * 2.1) * sin(PI * float(i) / float(n))
+		pts.append(pa + nv * s + perp * side)
+	return pts
 
 # Полилинии дорог: лёгкая извилистость, к перекрёсткам сходит на нет
 static func roads() -> Array:
@@ -185,18 +215,7 @@ static func roads() -> Array:
 		return _roads
 	for k in ROAD_EDGES.size():
 		var e: Array = ROAD_EDGES[k]
-		var pa: Vector2 = ROAD_NODES[e[0]]
-		var pb: Vector2 = ROAD_NODES[e[1]]
-		var total := pa.distance_to(pb)
-		var n := maxi(1, int(ceil(total / ROAD_STEP)))
-		var nv := (pb - pa) / total
-		var perp := Vector2(-nv.y, nv.x)
-		var pts := PackedVector2Array()
-		for i in n + 1:
-			var s := total * float(i) / float(n)
-			var side := 140.0 * sin(s * 0.0013 + k * 2.1) * sin(PI * float(i) / float(n))
-			pts.append(pa + nv * s + perp * side)
-		_roads.append(pts)
+		_roads.append(_edge_poly(k, ROAD_NODES[e[0]], ROAD_NODES[e[1]]))
 	_build_profiles()
 	return _roads
 
@@ -299,6 +318,37 @@ static func _build_profiles() -> void:
 			if not _road_hash.has(key):
 				_road_hash[key] = []
 			_road_hash[key].append([pp[i].x, pp[i].y, py[i]])
+
+# Минимальная дистанция до дороги (для выравнивания рельефа). Хэш 3x3 ячейки вокруг точки.
+static func _road_dist(x: float, z: float) -> float:
+	var cx := int(floor(x / _FLAT_CELL))
+	var cz := int(floor(z / _FLAT_CELL))
+	var best := INF
+	for dx in range(-1, 2):
+		for dz in range(-1, 2):
+			var arr: Array = _flat_hash.get((cx + dx) * 100000 + (cz + dz), [])
+			for p in arr:
+				var d: float = p.distance_to(Vector2(x, z))
+				if d < best:
+					best = d
+	return best
+
+static func _flat_build() -> void:
+	_flat_hash.clear()
+	for k in ROAD_EDGES.size():
+		var e: Array = ROAD_EDGES[k]
+		var pts := _edge_poly(k, ROAD_NODES[e[0]], ROAD_NODES[e[1]])
+		for i in pts.size() - 1:
+			var a: Vector2 = pts[i]
+			var b: Vector2 = pts[i + 1]
+			var n := maxi(1, int(ceil(a.distance_to(b) / _FLAT_STEP)))
+			for j in n:
+				var p := a.lerp(b, float(j) / n)
+				var key := int(floor(p.x / _FLAT_CELL)) * 100000 + int(floor(p.y / _FLAT_CELL))
+				if not _flat_hash.has(key):
+					_flat_hash[key] = []
+				_flat_hash[key].append(p)
+	_flat_ready = true
 
 # Высота дорожного полотна в точке (или -1e9 если дороги нет). Надмножество bridge_y:
 # включает и настил мостов, и обычные дороги. Хэш 3x3 ячейки вокруг точки.

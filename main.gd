@@ -260,7 +260,12 @@ func _process(d: float) -> void:
 			var spotted: Array = []
 			if hardcore:
 				spotted = sim.targets.spot_enemies(sim.targets.SPOT_RANGE)
-			view.hud.set_map_data(campaign.state, campaign.summary(), hardcore, spotted)
+			var live: Array = []
+			for reg in sim.targets.regiments:
+				live.append({"uid": int(reg.uid), "center": [reg.center.x, reg.center.y],
+					"goal": ([reg.goal.x, reg.goal.y] if reg.has_goal else null),
+					"order": str(reg.order)})
+			view.hud.set_map_data(campaign.state, campaign.summary(), hardcore, spotted, live)
 			view.hud.set_log_data(campaign.log_text())
 		else:
 			view.hud.set_map_data({}, "Кампания не ведётся — карта войны доступна хосту кампании.")
