@@ -99,4 +99,28 @@ static func impact_point(origin: Vector3, inherit: Vector3, dir: Vector3, muzzle
 				else:
 					a = m
 			return {"pos": b, "tof": t}
+	# Не успели за lifetime — добираем баллистику крупным шагом, пока не найдём рельеф/цель
+	var dt2 := 0.15
+	var safety := 0
+	while safety < 1000:               # ~150 с — с запасом на любой тангаж
+		safety += 1
+		var prev2 := p
+		vel.y -= G * dt2
+		p += vel * dt2
+		t += dt2
+		if targets != null:
+			var th2: Dictionary = targets.hit_segment(prev2, p)
+			if not th2.is_empty():
+				return {"pos": th2["pos"], "tof": t}
+		if p.y <= Terrain.surface(p.x, p.z):
+			var a2 := prev2
+			var b2 := p
+			for i in 8:
+				var m2 := a2.lerp(b2, 0.5)
+				if m2.y <= Terrain.surface(m2.x, m2.z):
+					b2 = m2
+				else:
+					a2 = m2
+			return {"pos": b2, "tof": t}
 	return {}
+	

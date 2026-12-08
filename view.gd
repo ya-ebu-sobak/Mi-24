@@ -110,7 +110,7 @@ var ph_t := 0.0
 
 var _ccip_ms := 0
 var _ccip_sol := {}
-var _ccip_scr := Vector2.ZERO   # сглаженная проекция маркера CCIP на экран
+var _ccip_pos := Vector3.ZERO     # сглаженная 3D-точка падения
 var _ccip_has := false
 
 func setup(sim_ref, ctl_ref) -> void:
@@ -434,18 +434,24 @@ func update_sight(pos: Vector3, rot: Quaternion, d: float = 0.016) -> void:
 			_ccip_ms = now
 			_ccip_sol = Ballistics.impact_point(launch, heli.vel, rdir, weapons.MUZZLE_SPEED, weapons.MOTOR_ACCEL, weapons.MOTOR_TIME, weapons.LIFETIME, targets)
 		var rsol: Dictionary = _ccip_sol
-		if not rsol.is_empty() and not cam.is_position_behind(rsol["pos"]):
-			var scr: Vector2 = cam.unproject_position(rsol["pos"])
-			if _ccip_has:
-				scr = _ccip_scr.lerp(scr, 1.0 - exp(-12.0 * maxf(d, 0.001)))
-			_ccip_scr = scr
-			_ccip_has = true
-			hud.ball_pos = scr
-			hud.ball_kind = "С-8"
-			hud.tof = rsol["tof"]
-			hud.ball_vis = true
+		if not rsol.is_empty():
+			var raw: Vector3 = rsol["pos"]
+			if not _ccip_has:
+				_ccip_pos = raw
+				_ccip_has = true
+			else:
+				# 20 Гц в 3D — сглаживает 30 Гц шаги без параллакс-бага
+				_ccip_pos = _ccip_pos.lerp(raw, 1.0 - exp(-20.0 * maxf(d, 0.001)))
+			if not cam.is_position_behind(_ccip_pos):
+				hud.ball_pos = cam.unproject_position(_ccip_pos)
+				hud.ball_kind = "С-8"
+				hud.tof = rsol["tof"]
+				hud.ball_vis = true
+			else:
+				hud.ball_vis = false
 		else:
 			_ccip_has = false
+			hud.ball_vis = false
 		# пилоту: куда смотрит прицел стрелка (перекрестие на ИЛС, стрелка — если вне ИЛС)
 		var gp: Vector3 = weapons.gun_muzzle_world() + weapons.gun_dir_world() * 2000.0
 		hud.pilot_gun_vis = not cam.is_position_behind(gp)
@@ -497,21 +503,30 @@ func stab_compensation(dt: float, active: bool) -> Vector2:
 	return Vector2(-dyaw * k, -dpitch * k)
 
 func update_reticle(pos: Vector3, rot: Quaternion, d: float) -> void:
-	# прицел на стекле — только у пилота; у стрелка в камере из пушки свой HUD
 	if seat != Roles.Seat.PILOT:
 		hud.reticle_visible = false
 		return
-	# реальный контур прицельного стекла из модели: проецируем его на экран,
-	# поэтому контур всегда совпадает со стеклом и даёт честный параллакс
+	# Проекция стекла: вершины за камерой прижимаем к near-plane вдоль луча,
+	# чтобы контур не пропадал при повороте головы. Прячем только если ВСЁ
+	# стекло за камерой (смотрим назад).
+	var glass_ctr := Vector3.ZERO
+	for v in SIGHT_GLASS:
+		glass_ctr += v
+	glass_ctr /= float(SIGHT_GLASS.size())
+	if cam.is_position_behind(pos + rot * glass_ctr):
+		hud.reticle_visible = false
+		_reticle_smooth = PackedVector2Array()
+		return
+	var basis := cam.global_transform.basis
+	var eye := cam.global_position
 	var poly := PackedVector2Array()
 	for v in SIGHT_GLASS:
 		var w := pos + rot * v
-		if cam.is_position_behind(w):
-			hud.reticle_visible = false
-			_reticle_smooth = PackedVector2Array()
-			return
+		var rel := w - eye
+		var depth := -rel.dot(basis.z)
+		if depth < cam.near:
+			w = eye + rel.normalized() * 2000.0
 		poly.append(cam.unproject_position(w))
-	# лёгкое сглаживание — контур не дёргается от расхождения физики и рендера
 	if _reticle_smooth.size() != poly.size():
 		_reticle_smooth = poly.duplicate()
 	else:
@@ -520,7 +535,7 @@ func update_reticle(pos: Vector3, rot: Quaternion, d: float) -> void:
 			_reticle_smooth[i] = _reticle_smooth[i].lerp(poly[i], k)
 	hud.glass_poly = _reticle_smooth
 	hud.reticle_visible = true
-
+	
 # Тепловизор: «горячие пятна» только юнитов (техника и пехота, свои и чужие).
 # Здания и рельеф в кадре остаются холодными — их подсвечивает шейдер HUD.
 func _update_heat_spots(targets) -> void:

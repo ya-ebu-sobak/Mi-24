@@ -462,14 +462,60 @@ func draw_reticle() -> void:
 	if crash_msg != "" or not reticle_visible or seat != 0 or glass_poly.size() < 3:
 		return
 	# CCIP-метки вычислителя — без обрезки: метка видна целиком, даже когда уходит к низу стекла
-	if ball_vis:
+		# CCIP-метка: рисуется только частью, попавшей в контур стекла.
+	# По контуру стекла — режем каждую линию через _clip_seg.
+	# Если метка целиком вне стекла — стрелка на кромке в её сторону.
+	if ball_vis and _glass_clip.size() >= 3:
 		var bc := Color(1.0, 0.85, 0.2, 0.9)
-		draw_arc(ball_pos, 6.0, 0.0, TAU, 24, bc, 1.5)
-		draw_circle(ball_pos, 1.5, bc)
-		draw_string(font, ball_pos + Vector2(15, -8), "С-8", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, bc)
-		draw_line(ball_pos + Vector2(-13, 0), ball_pos + Vector2(-8, 0), bc, 1.5)
-		draw_line(ball_pos + Vector2(8, 0), ball_pos + Vector2(13, 0), bc, 1.5)
-
+		var any_vis := false
+		var rad := 6.0
+		var prev_p := ball_pos + Vector2(rad, 0)
+		for i in range(1, 13):                       # 12 сегментов вместо 16
+			var a := TAU * float(i) / 12.0
+			var nxt_p := ball_pos + Vector2(cos(a), sin(a)) * rad
+			var r := _clip01(prev_p, nxt_p)
+			if r.x <= r.y:
+				var dv := nxt_p - prev_p
+				draw_line(prev_p + dv * r.x, prev_p + dv * r.y, bc, 1.5)
+				any_vis = true
+			prev_p = nxt_p
+		var rx := _clip01(ball_pos + Vector2(-13, 0), ball_pos + Vector2(-8, 0))
+		if rx.x <= rx.y:
+			draw_line(ball_pos + Vector2(-13, 0) + Vector2(5, 0) * rx.x,
+					ball_pos + Vector2(-13, 0) + Vector2(5, 0) * rx.y, bc, 1.5)
+			any_vis = true
+		var ry := _clip01(ball_pos + Vector2(8, 0), ball_pos + Vector2(13, 0))
+		if ry.x <= ry.y:
+			draw_line(ball_pos + Vector2(8, 0) + Vector2(5, 0) * ry.x,
+					ball_pos + Vector2(8, 0) + Vector2(5, 0) * ry.y, bc, 1.5)
+			any_vis = true
+		var inside := Geometry2D.is_point_in_polygon(ball_pos, _glass_clip)
+		if inside:
+			draw_circle(ball_pos, 1.5, bc)
+			var txt := "С-8"
+			var ts := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
+			var lw := ts.x + 2.0
+			var lh := ts.y + 2.0
+			# Позиция жёсткая — подпись не прыгает. Либо влезает целиком, либо не рисуется.
+			var lp := ball_pos + Vector2(15, -8 - lh)
+			var ok := true
+			for c in [lp, lp + Vector2(lw, 0), lp + Vector2(0, lh), lp + Vector2(lw, lh)]:
+				if not Geometry2D.is_point_in_polygon(c, glass_poly):
+					ok = false
+					break
+			if ok:
+				draw_string(font, lp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, bc)
+					break
+		if not any_vis:
+			var bdir := ball_pos - _glass_ctr
+			if bdir.length() > 1.0:
+				bdir = bdir.normalized()
+				var seg := _clip_seg(_glass_ctr, _glass_ctr + bdir * 6000.0, _glass_clip)
+				if seg.size() == 2:
+					var tip: Vector2 = seg[1]
+					var pv := bdir.orthogonal()
+					draw_colored_polygon(PackedVector2Array([
+						tip, tip - bdir * 14.0 + pv * 6.0, tip - bdir * 14.0 - pv * 6.0]), bc)
 	# прицел стрелка на ИЛС пилота: перекрестие без подписей, вне стекла — стрелка направления
 	if pilot_gun_vis:
 		var pc := Color(0.45, 1.0, 0.5, 0.9)
@@ -544,8 +590,8 @@ func _process(_d: float) -> void:
 			net_status.text = game.net.status_text()
 			if game.net.ping_ms >= 0:
 				net_status.text += "  ·  пинг %d мс" % game.net.ping_ms
+	_update_glass_cache()   # ← ВОТ ЭТА СТРОКА, перед queue_redraw()
 	queue_redraw()
-	
 
 func _draw() -> void:
 	var vp_size := get_viewport_rect().size
@@ -720,3 +766,40 @@ func _draw_map(vp: Vector2) -> void:
 		draw_colored_polygon(PackedVector2Array([Vector2(9, 0), Vector2(-6, 6), Vector2(-6, -6)]), Color(1.0, 0.85, 0.2))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	draw_string(font, mc + Vector2(-ms, -ms) * 0.5 - Vector2(0, 22), "КАРТА · M — закрыть", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.85, 0.92, 1.0))
+
+
+var _glass_ctr := Vector2.ZERO
+var _glass_clip := PackedVector2Array()
+
+# Неаллоцирующая обрезка: возвращает (t0, t1), t0 > t1 — невидим.
+func _clip01(a: Vector2, b: Vector2) -> Vector2:
+	var n := _glass_clip.size()
+	var t0 := 0.0
+	var t1 := 1.0
+	var dd := b - a
+	for i in n:
+		var v0 := _glass_clip[i]
+		var e := _glass_clip[(i + 1) % n] - v0
+		var nn := Vector2(e.y, -e.x)
+		if (_glass_ctr - v0).dot(nn) < 0.0:
+			nn = -nn
+		var den := dd.dot(nn)
+		if absf(den) < 1e-6:
+			if (v0 - a).dot(nn) > 0.0:
+				return Vector2(1.0, 0.0)
+			continue
+		var tt := (v0 - a).dot(nn) / den
+		if den > 0.0:
+			t0 = maxf(t0, tt)
+		else:
+			t1 = minf(t1, tt)
+	return Vector2(t0, t1)
+
+func _update_glass_cache() -> void:
+	if glass_poly.size() < 3:
+		return
+	_glass_ctr = Vector2.ZERO
+	for p in glass_poly:
+		_glass_ctr += p
+	_glass_ctr /= float(glass_poly.size())
+	_glass_clip = glass_poly.duplicate()
