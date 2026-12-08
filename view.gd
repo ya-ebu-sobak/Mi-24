@@ -101,8 +101,8 @@ var _reticle_smooth := PackedVector2Array()   # сглаженный конту�
 
 const OBS_SPEED := 70.0        # скорость свободного полёта наблюдателя, м/с
 const STAB_GAIN := 1.0         # доля компенсации у стрелка
-const STAB_HOLD_RATE := 0.45   # до этой скорости вращения — полное удержание, рад/с
-const STAB_BREAK_RATE := 3.2   # выше — почти ничего не удерживается (резкие манёвры)
+const STAB_HOLD_RATE := 2.0    # до этой скорости вращения — полное удержание, рад/с
+const STAB_BREAK_RATE := 6.0   # выше — компенсация падает до 40% (только на резких манёврах)
 
 var lp := 0.0
 var ph_b := 0.0
@@ -479,28 +479,44 @@ func _obs_move(d: float) -> void:
 		obs_pos += v.normalized() * sp * d
 	obs_pos.y = maxf(obs_pos.y, Terrain.surface(obs_pos.x, obs_pos.z) + 2.0)
 
-# Накопленная компенсация наводки за кад (рад). Не идеальный стабилизатор:
-# гасит часть медленных движений, при резких манёврах остаток уводит прицел.
+# Накопленная компенсация наводки за кад (рад). Считается от ФАКТИЧЕСКОГО
+# направления ствола (gun_yaw/gun_pitch), а не только от «вперёд» — так
+# компенсация корректна при любой наводке (в сторону, вверх, вниз).
 func stab_compensation(dt: float, active: bool) -> Vector2:
 	if not _rot_init:
 		_rot_init = true
 		_prev_rot = sim.heli.rot
 		return Vector2.ZERO
-	var rel: Quaternion = _prev_rot.inverse() * sim.heli.rot
-	_prev_rot = sim.heli.rot
+	var cur: Quaternion = sim.heli.rot
+	var rel: Quaternion = _prev_rot.inverse() * cur
+	_prev_rot = cur
 	if not active or dt <= 0.0:
 		return Vector2.ZERO
-	# дельта поворота корпуса в осях тела: крен не смешивает рыскание с тангажом,
-	# поэтому компенсация не начинает тянуть турель вбок при развороте вертолёта
-	var f: Vector3 = rel * Vector3(0, 0, -1)
-	var dyaw := atan2(-f.x, -f.z)
-	var dpitch := asin(clampf(f.y, -1.0, 1.0))
-	var rate := rel.get_angle() / maxf(dt, 0.0001)
-	# медленные вращения — полное удержание точки; резкие манёвры — стабилизатор сдаётся
+	# Угол поворота корпуса за кадр. get_angle() для w < 0 даёт >π —
+	# берём короткую дугу, иначе rate раздувается и компенсация проваливается.
+	var angle := rel.get_angle()
+	if angle > PI:
+		angle = TAU - angle
+	var rate := angle / maxf(dt, 0.0001)
+	# Мягкое ослабление только на реально резких манёврах:
+	# до STAB_HOLD_RATE — полное удержание, к STAB_BREAK_RATE — 40%.
 	var t := clampf((rate - STAB_HOLD_RATE) / (STAB_BREAK_RATE - STAB_HOLD_RATE), 0.0, 1.0)
 	t = t * t * (3.0 - 2.0 * t)
-	var k := STAB_GAIN * (1.0 - (STAB_GAIN - 0.3) * t)
-	return Vector2(-dyaw * k, -dpitch * k)
+	var k := 1.0 - 0.6 * t
+
+	# Текущее направление ствола в осях корпуса (yaw > 0 — влево, pitch > 0 — вверх).
+	var gy: float = sim.weapons.gun_yaw
+	var gp: float = sim.weapons.gun_pitch
+	var cg := cos(gp)
+	var d := Vector3(-cg * sin(gy), sin(gp), -cg * cos(gy))
+	# Куда должен смотреть ствол в осях корпуса, чтобы мировая наводка сохранилась.
+	var d_comp: Vector3 = rel.inverse() * d
+	# Обратная развёртка направления в углы.
+	var gp_new := asin(clampf(d_comp.y, -1.0, 1.0))
+	var gy_new := atan2(-d_comp.x, -d_comp.z)
+	var dyaw := wrapf(gy_new - gy, -PI, PI)
+	var dpitch := gp_new - gp
+	return Vector2(dyaw * k, dpitch * k)
 
 func update_reticle(pos: Vector3, rot: Quaternion, d: float) -> void:
 	if seat != Roles.Seat.PILOT:

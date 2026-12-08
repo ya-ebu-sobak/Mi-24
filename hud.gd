@@ -505,7 +505,6 @@ func draw_reticle() -> void:
 					break
 			if ok:
 				draw_string(font, lp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, bc)
-					break
 		if not any_vis:
 			var bdir := ball_pos - _glass_ctr
 			if bdir.length() > 1.0:
