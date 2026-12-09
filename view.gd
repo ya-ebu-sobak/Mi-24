@@ -683,11 +683,11 @@ func _make_shot() -> AudioStreamWAV:
 		buf[i] = crack * 0.9 + boom * 0.7
 	return _wav_from(buf, rate)
 
-# Пуск ракеты (С-8/ПТУР): короткий хлопок воспламенения и шипение работающего
-# реактивного двигателя — не взрыв, двигатель включается и ракета летит на нём
+# Пуск ракеты (С-8/ПТУР): ровное шипение работающего реактивного двигателя —
+# без хлопков и без модуляций, двигатель просто включился и тянет ракету
 func _make_rocket_launch() -> AudioStreamWAV:
 	var rate := 44100
-	var n := int(rate * 1.8)
+	var n := int(rate * 2.2)
 	var buf := PackedFloat32Array(); buf.resize(n)
 	var rng := RandomNumberGenerator.new(); rng.seed = 37
 	var hiss1 := 0.0
@@ -696,13 +696,10 @@ func _make_rocket_launch() -> AudioStreamWAV:
 		var t := float(i) / rate
 		var w := rng.randf() * 2.0 - 1.0
 		hiss1 += (w - hiss1) * 0.55         # светлый «сип» выхлопа
-		hiss2 += (w - hiss2) * 0.10         # плотная струя пониже
-		var ign := minf(t * 300.0, 1.0)     # двигатель выходит на режим мгновенно
-		var fade := exp(-t * 1.1)           # ракета удаляется
-		var sizzle := hiss1 * (0.8 + 0.2 * sin(TAU * 11.0 * t)) * ign * fade
-		var jet := hiss2 * ign * fade * 1.2
-		var pop := sin(TAU * 90.0 * t) * exp(-t * 70.0) * 0.4   # хлопок воспламенения
-		buf[i] = sizzle * 1.1 + jet + pop
+		hiss2 += (w - hiss2) * 0.10         # ровная плотная струя
+		var ign := minf(t * 40.0, 1.0)      # плавный набор тяги
+		var fade := exp(-t * 1.2)           # ракета удаляется
+		buf[i] = (hiss1 * 1.0 + hiss2 * 0.7) * ign * fade
 	return _wav_from(buf, rate)
 
 # Баллистический щелчок: снаряд врага прошёл рядом (как в ARMA)
@@ -770,7 +767,7 @@ func play_cannon_sfx(pos: Vector3) -> void:
 	play_sfx(_sfx_shot, pos, -6.0, 40.0, "Cockpit")
 
 func play_rocket_sfx(pos: Vector3) -> void:
-	play_sfx(_sfx_rocket, pos, -5.0, 60.0, "Cockpit")
+	play_sfx(_sfx_rocket, pos, -8.0, 60.0, "Cockpit")
 
 func _on_cannon_fired(pos: Vector3, _vel: Vector3, _shell: int) -> void:
 	play_cannon_sfx(pos)
