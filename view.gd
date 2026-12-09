@@ -149,6 +149,7 @@ func setup(sim_ref, ctl_ref) -> void:
 	sim.weapons.cannon_fired.connect(_on_cannon_fired)
 	sim.weapons.rocket_launched.connect(_on_rocket_launched)
 	sim.weapons.atgm_launched.connect(_on_rocket_launched)
+	sim.opfor.sonic_crack.connect(_on_sonic_crack)
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	hud = Hud.new()
@@ -682,23 +683,39 @@ func _make_shot() -> AudioStreamWAV:
 		buf[i] = crack * 0.9 + boom * 0.7
 	return _wav_from(buf, rate)
 
-# Пуск ракеты (С-8/ПТУР): хлопок пусковой + рёв реактивной струи
+# Пуск ракеты (С-8/ПТУР): короткий хлопок воспламенения и шипение работающего
+# реактивного двигателя — не взрыв, двигатель включается и ракета летит на нём
 func _make_rocket_launch() -> AudioStreamWAV:
 	var rate := 44100
-	var n := int(rate * 1.4)
+	var n := int(rate * 1.8)
 	var buf := PackedFloat32Array(); buf.resize(n)
 	var rng := RandomNumberGenerator.new(); rng.seed = 37
-	var lp1 := 0.0
-	var lp2 := 0.0
+	var hiss1 := 0.0
+	var hiss2 := 0.0
 	for i in n:
 		var t := float(i) / rate
 		var w := rng.randf() * 2.0 - 1.0
-		lp1 += (w - lp1) * 0.5          # яркий фронт
-		lp2 += (w - lp2) * 0.06         # низкий рёв струи
-		var crack := lp1 * exp(-t * 30.0)
-		var roar := lp2 * exp(-t * 2.6) * minf(t * 200.0, 1.0) * 2.6
-		var sub := sin(TAU * (70.0 - 30.0 * minf(t, 1.0)) * t) * exp(-t * 4.0)
-		buf[i] = crack * 1.2 + roar + sub * 0.6
+		hiss1 += (w - hiss1) * 0.55         # светлый «сип» выхлопа
+		hiss2 += (w - hiss2) * 0.10         # плотная струя пониже
+		var ign := minf(t * 300.0, 1.0)     # двигатель выходит на режим мгновенно
+		var fade := exp(-t * 1.1)           # ракета удаляется
+		var sizzle := hiss1 * (0.8 + 0.2 * sin(TAU * 11.0 * t)) * ign * fade
+		var jet := hiss2 * ign * fade * 1.2
+		var pop := sin(TAU * 90.0 * t) * exp(-t * 70.0) * 0.4   # хлопок воспламенения
+		buf[i] = sizzle * 1.1 + jet + pop
+	return _wav_from(buf, rate)
+
+# Баллистический щелчок: снаряд врага прошёл рядом (как в ARMA)
+func _make_snap() -> AudioStreamWAV:
+	var rate := 44100
+	var n := int(rate * 0.12)
+	var buf := PackedFloat32Array(); buf.resize(n)
+	var rng := RandomNumberGenerator.new(); rng.seed = 53
+	var lp := 0.0
+	for i in n:
+		var t := float(i) / rate
+		lp += ((rng.randf() * 2.0 - 1.0) - lp) * 0.7   # широкополосный щелчок
+		buf[i] = lp * exp(-t * 55.0)
 	return _wav_from(buf, rate)
 
 # Взрыв: шум с падающим срезом + суб-удар
@@ -719,6 +736,7 @@ func _make_explosion() -> AudioStreamWAV:
 	
 var _sfx_shot: AudioStreamWAV
 var _sfx_rocket: AudioStreamWAV
+var _sfx_snap: AudioStreamWAV
 var _sfx_boom: AudioStreamWAV
 var _sfx_pool: Array[AudioStreamPlayer3D] = []
 var _sfx_i := 0
@@ -726,6 +744,7 @@ var _sfx_i := 0
 func _init_sfx() -> void:     # вызовется в setup()
 	_sfx_shot = _make_shot()
 	_sfx_rocket = _make_rocket_launch()
+	_sfx_snap = _make_snap()
 	_sfx_boom = _make_explosion()
 	for i in 16:
 		var p := AudioStreamPlayer3D.new()
@@ -758,3 +777,8 @@ func _on_cannon_fired(pos: Vector3, _vel: Vector3, _shell: int) -> void:
 
 func _on_rocket_launched(pos: Vector3, _vel: Vector3, _dir: Vector3, _inherit: Vector3) -> void:
 	play_rocket_sfx(pos)
+
+# Щелчок пролёта чужого снаряда: только вражеские (opfor), свои пули стрелка
+# живут в weapons.gd и здесь не проверяются — своего выстрела щелчком не слышно
+func _on_sonic_crack(pos: Vector3) -> void:
+	play_sfx(_sfx_snap, pos, -2.0, 12.0, "Cockpit")

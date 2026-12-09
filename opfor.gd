@@ -20,6 +20,7 @@ extends Node3D
 
 signal fired_bullet(pos: Vector3, vel: Vector3)
 signal fired_rocket(pos: Vector3, vel: Vector3, dir: Vector3, power: float)
+signal sonic_crack(pos: Vector3)          # снаряд врага пролетел рядом — баллистический щелчок
 
 const Terrain = preload("res://terrain.gd")
 
@@ -32,6 +33,7 @@ const AI_FAR_TICK := 0.2          # период редкого тика ИИ, �
 const FX_DIST := 2500.0           # дальше от игрока искры не создаются
 const FX_DIST2 := FX_DIST * FX_DIST
 const HELI_RADIUS := 4.0          # сфера вертолёта для вражеских пуль
+const SNAP_RADIUS := 18.0         # ближе этого пролёт снаряда врага слышен щелчком
 const BULLET_LIFE := 1.6
 const ROCKET_LIFE := 10.0
 
@@ -108,6 +110,7 @@ class Bullet:
 	var local := true
 	var g_id := -1               # наземная цель (бой полков); -1 — пуля по вертолёту
 	var friendly := false        # пуля союзников — не трогает вертолёт игрока
+	var snapped := false         # щелчок пролёта уже сыгран
 	var node: MeshInstance3D
 
 class Rocket:
@@ -124,6 +127,7 @@ class Rocket:
 	var g_dmg := 0.0             # урон осколочного поля в точке падения (0 — нет)
 	var g_weapon := 0            # тип боеприпаса осколочного поля (броня — targets.gd)
 	var friendly := false        # снаряд союзников — не трогает вертолёт игрока
+	var snapped := false         # щелчок пролёта уже сыгран
 	var node: Node3D
 
 var heli
@@ -542,13 +546,17 @@ func _update_bullets(dt: float) -> void:
 		var prev := b.pos
 		b.pos += b.vel * dt
 		var dead := b.age > BULLET_LIFE
-		if not dead and b.local and not b.friendly and heli != null and not heli.is_crashed:
+		if not dead and not b.friendly and heli != null and not heli.is_crashed:
 			var q := _closest(prev, b.pos, heli.pos)
-			if q.distance_to(heli.pos) <= HELI_RADIUS:
+			var dq := q.distance_to(heli.pos)
+			if b.local and dq <= HELI_RADIUS:
 				var lp: Vector3 = heli.rot.inverse() * (q - heli.pos)
 				heli.dmg.hit_near(lp, 2.5, b.dmg)
 				_spark(q)
 				dead = true
+			elif dq <= SNAP_RADIUS and not b.snapped:
+				b.snapped = true
+				sonic_crack.emit(q)
 		if not dead and b.local and b.g_id >= 0 and b.g_id < targets.targets.size():
 			var victim = targets.targets[b.g_id]
 			if victim.alive and targets.is_exposed(victim):
@@ -577,13 +585,17 @@ func _update_rockets(dt: float) -> void:
 		rk.pos += rk.vel * dt
 		var hit_p := Vector3.ZERO
 		var done := false
-		if rk.local and not rk.friendly and heli != null and not heli.is_crashed:
+		if not rk.friendly and heli != null and not heli.is_crashed:
 			var q := _closest(prev, rk.pos, heli.pos)
-			if q.distance_to(heli.pos) <= rk.r:
+			var dq := q.distance_to(heli.pos)
+			if rk.local and dq <= rk.r:
 				var lp: Vector3 = heli.rot.inverse() * (q - heli.pos)
 				heli.dmg.hit_near(lp, rk.r * 1.4, rk.dmg)
 				hit_p = q
 				done = true
+			elif dq <= SNAP_RADIUS and not rk.snapped:
+				rk.snapped = true
+				sonic_crack.emit(q)
 		if not done and rk.local and rk.g_id >= 0 and rk.g_id < targets.targets.size():
 			var victim = targets.targets[rk.g_id]
 			if victim.alive and targets.is_exposed(victim):
