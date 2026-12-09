@@ -37,6 +37,7 @@ func _ready() -> void:
 	net = Net.new()
 	add_child(net)
 	view.net = net
+	net.view = view
 	# меню HUD строится в setup() и читает game.net — net должен существовать раньше
 	view.setup(sim, roles.ctl)
 	# попадания в постройки: AABB зданий — в оружие (seed детерминирован, у всех одинаково)
