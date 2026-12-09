@@ -55,6 +55,7 @@ var role: int = Roles.Seat.PILOT   # роль локального игрока 
 var state := State.OFF
 var status := "Кооп: одиночная игра"
 var sim                            # sim.gd, выставляет net.step
+var view                           # view.gd, для звука событий на клиенте (пуш/пушка)
 var host_crash_msg := ""           # текст аварии (для снапшота)
 var world_info := ""               # JSON {seed, specs} последнего спавна; шлётся клиенту событием "w"
 
@@ -277,11 +278,17 @@ func _rpc_event(kind: String, pos: Vector3, vel: Vector3, dir: Vector3 = Vector3
 	match kind:
 		"r":
 			sim.weapons.spawn_rocket(pos, vel, false, 0, dir, inherit)
+			if view != null:
+				view.play_rocket_sfx(pos)
 		"m":
 			# ПТУР гайдится и на клиенте: клиент — авторитет aim, линия прицеливания та же
 			sim.weapons.spawn_atgm(pos, vel, dir, inherit, false, 0)
+			if view != null:
+				view.play_rocket_sfx(pos)
 		"c":
 			sim.weapons.spawn_bullet(pos, vel, false, 0, shell)
+			if view != null:
+				view.play_cannon_sfx(pos)
 		"g":
 			sim.opfor.spawn_bullet(pos, vel, false)
 		"o":

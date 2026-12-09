@@ -138,13 +138,17 @@ func setup(sim_ref, ctl_ref) -> void:
 		AudioServer.set_bus_name(idx, "Cockpit")
 		AudioServer.set_bus_send(idx, "Master")
 		var lp := AudioEffectLowPassFilter.new()
-		lp.cutoff_hz = 3200.0
+		lp.cutoff_hz = 900.0   # глухая кабина: срезаем почти всё выше гула и лопастей
 		AudioServer.add_bus_effect(idx, lp)
 	snd = AudioStreamPlayer.new()
 	snd.stream = _make_engine_loop()   # один раз считаем секунду звука, дальше она просто зациклена
 	snd.bus = "Cockpit"
 	add_child(snd)
 	snd.play()
+	_init_sfx()
+	sim.weapons.cannon_fired.connect(_on_cannon_fired)
+	sim.weapons.rocket_launched.connect(_on_rocket_launched)
+	sim.weapons.atgm_launched.connect(_on_rocket_launched)
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	hud = Hud.new()
@@ -619,12 +623,13 @@ func _make_engine_loop() -> AudioStreamWAV:
 	for i in n:
 		var t := float(i) / float(rate)
 		var ph := fposmod(t * blade_hz, 1.0)
-		var env := exp(-ph * 8.0) * minf(ph * 60.0, 1.0)        # быстрая атака, спад
-		var thump := sin(TAU * 54.0 * t) * env                    # 54*2=108 целых циклов
-		var slap := lo_raw[i] * 3.0 * env
-		var hiss := air_raw[i] * 0.5 * (0.7 + 0.3 * sin(TAU * blade_hz * t))
-		var whine := sin(TAU * 410.0 * t) * 0.03 + sin(TAU * 820.0 * t) * 0.015   # турбина
-		var s := thump * 0.7 + slap * 0.6 + hiss * 0.25 + whine
+		var env := 0.5 - 0.5 * cos(TAU * ph)                    # мягкий полукосинусный шлёпок лопасти
+		var thump := sin(TAU * 48.0 * t) * env                    # 48*36=1728 целых циклов
+		var slap := lo_raw[i] * 1.4 * env
+		var rumble := lo_raw[i] * 0.9
+		var hiss := air_raw[i] * 0.12
+		var whine := sin(TAU * 340.0 * t) * 0.010 + sin(TAU * 680.0 * t) * 0.004   # турбина, вдалеке
+		var s := thump * 0.8 + slap * 0.5 + rumble * 0.5 + hiss + whine
 		buf[i] = s
 		peak = maxf(peak, absf(s))
 	var data := PackedByteArray()
@@ -645,9 +650,10 @@ func _make_engine_loop() -> AudioStreamWAV:
 func fill_audio(d: float = 0.016) -> void:
 	var heli = sim.heli
 	var col: float = heli.i_col
-	var target_p := 0.85 + col * 0.4
+	# питч почти не плавает — свист турбины не задирается на высокой тяге; растёт громкость низа
+	var target_p := 0.94 + col * 0.08
 	snd.pitch_scale = lerpf(snd.pitch_scale, target_p, 1.0 - exp(-d * 4.0))
-	snd.volume_db = -24.0 if heli.is_crashed else -15.0 + col * 4.0
+	snd.volume_db = -60.0 if heli.is_crashed else -17.0 + col * 6.0
 	
 func _wav_from(buf: PackedFloat32Array, rate: int) -> AudioStreamWAV:
 	var data := PackedByteArray()
@@ -661,7 +667,7 @@ func _wav_from(buf: PackedFloat32Array, rate: int) -> AudioStreamWAV:
 	w.data = data
 	return w
 
-# Выстрел пушки: резкий треск + короткий низкий удар
+# Выстрел пушки (ГШ-2-30): резкий треск + короткий низкий удар
 func _make_shot() -> AudioStreamWAV:
 	var rate := 44100
 	var n := int(rate * 0.35)
@@ -674,6 +680,25 @@ func _make_shot() -> AudioStreamWAV:
 		var crack := lp1 * exp(-t * 40.0)
 		var boom := sin(TAU * (90.0 - 60.0 * t) * t) * exp(-t * 14.0)
 		buf[i] = crack * 0.9 + boom * 0.7
+	return _wav_from(buf, rate)
+
+# Пуск ракеты (С-8/ПТУР): хлопок пусковой + рёв реактивной струи
+func _make_rocket_launch() -> AudioStreamWAV:
+	var rate := 44100
+	var n := int(rate * 1.4)
+	var buf := PackedFloat32Array(); buf.resize(n)
+	var rng := RandomNumberGenerator.new(); rng.seed = 37
+	var lp1 := 0.0
+	var lp2 := 0.0
+	for i in n:
+		var t := float(i) / rate
+		var w := rng.randf() * 2.0 - 1.0
+		lp1 += (w - lp1) * 0.5          # яркий фронт
+		lp2 += (w - lp2) * 0.06         # низкий рёв струи
+		var crack := lp1 * exp(-t * 30.0)
+		var roar := lp2 * exp(-t * 2.6) * minf(t * 200.0, 1.0) * 2.6
+		var sub := sin(TAU * (70.0 - 30.0 * minf(t, 1.0)) * t) * exp(-t * 4.0)
+		buf[i] = crack * 1.2 + roar + sub * 0.6
 	return _wav_from(buf, rate)
 
 # Взрыв: шум с падающим срезом + суб-удар
@@ -693,12 +718,14 @@ func _make_explosion() -> AudioStreamWAV:
 	return _wav_from(buf, rate)
 	
 var _sfx_shot: AudioStreamWAV
+var _sfx_rocket: AudioStreamWAV
 var _sfx_boom: AudioStreamWAV
 var _sfx_pool: Array[AudioStreamPlayer3D] = []
 var _sfx_i := 0
 
-func _init_sfx() -> void:     # вызови в конце setup()
+func _init_sfx() -> void:     # вызовется в setup()
 	_sfx_shot = _make_shot()
+	_sfx_rocket = _make_rocket_launch()
 	_sfx_boom = _make_explosion()
 	for i in 16:
 		var p := AudioStreamPlayer3D.new()
@@ -707,12 +734,27 @@ func _init_sfx() -> void:     # вызови в конце setup()
 		add_child(p)
 		_sfx_pool.append(p)
 
-func play_sfx(stream: AudioStream, world_pos: Vector3, db := 0.0, unit := 25.0) -> void:
+func play_sfx(stream: AudioStream, world_pos: Vector3, db := 0.0, unit := 25.0, bus := "Master") -> void:
 	var p := _sfx_pool[_sfx_i]
 	_sfx_i = (_sfx_i + 1) % _sfx_pool.size()
 	p.stream = stream
 	p.unit_size = unit
 	p.volume_db = db
+	p.bus = bus
 	p.pitch_scale = randf_range(0.92, 1.08)
 	p.global_position = world_pos
 	p.play()
+
+# Звук своего оружия — через шину Cockpit: из кабины всё приглушено.
+# На клиенте выстрелы прилетают событиями net ("r"/"m"/"c") — там те же вызовы.
+func play_cannon_sfx(pos: Vector3) -> void:
+	play_sfx(_sfx_shot, pos, -6.0, 40.0, "Cockpit")
+
+func play_rocket_sfx(pos: Vector3) -> void:
+	play_sfx(_sfx_rocket, pos, -5.0, 60.0, "Cockpit")
+
+func _on_cannon_fired(pos: Vector3, _vel: Vector3, _shell: int) -> void:
+	play_cannon_sfx(pos)
+
+func _on_rocket_launched(pos: Vector3, _vel: Vector3, _dir: Vector3, _inherit: Vector3) -> void:
+	play_rocket_sfx(pos)
