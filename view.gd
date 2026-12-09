@@ -132,8 +132,17 @@ func setup(sim_ref, ctl_ref) -> void:
 	else:
 		sim.weapons.muzzle_of = cockpit.gun_muzzle_body
 		sim.weapons.flash_of = cockpit.flash_muzzle
+	if AudioServer.get_bus_index("Cockpit") == -1:
+		AudioServer.add_bus()
+		var idx := AudioServer.bus_count - 1
+		AudioServer.set_bus_name(idx, "Cockpit")
+		AudioServer.set_bus_send(idx, "Master")
+		var lp := AudioEffectLowPassFilter.new()
+		lp.cutoff_hz = 3200.0
+		AudioServer.add_bus_effect(idx, lp)
 	snd = AudioStreamPlayer.new()
 	snd.stream = _make_engine_loop()   # один раз считаем секунду звука, дальше она просто зациклена
+	snd.bus = "Cockpit"
 	add_child(snd)
 	snd.play()
 	var layer := CanvasLayer.new()
@@ -446,6 +455,8 @@ func update_sight(pos: Vector3, rot: Quaternion, d: float = 0.016) -> void:
 				hud.ball_pos = cam.unproject_position(_ccip_pos)
 				hud.ball_kind = "С-8"
 				hud.tof = rsol["tof"]
+				hud.rng_dist = launch.distance_to(_ccip_pos)
+				hud.rng_valid = true
 				hud.ball_vis = true
 			else:
 				hud.ball_vis = false
@@ -573,20 +584,54 @@ func _update_heat_spots(targets) -> void:
 # Звук двигателя: секунда шума с модуляцией лопастей записана один раз и зациклена;
 # обороты — это pitch_scale, громкость — volume_db (раньше каждый кадр считались тысячи сэмплов)
 func _make_engine_loop() -> AudioStreamWAV:
-	var rate := 22050
-	var data := PackedByteArray()
-	data.resize(rate * 2)
+	var rate := 44100
+	var n := rate * 2                 # 2 секунды — повтор менее заметен
+	var xf := 4410                    # 100 мс кроссфейда (только для шума)
+	var blade_hz := 18.0              # частота взмахов (36 штук на цикл — целое число)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 1
-	var lpv := 0.0
-	for _w in 1000:
-		lpv += (rng.randf() * 2.0 - 1.0 - lpv) * 0.05
-	for i in rate:
+	rng.seed = 7
+
+	# 1) шум: два фильтрованных слоя, кроссфейд ТОЛЬКО здесь (некоррелированный → sqrt верно)
+	var lo_raw := PackedFloat32Array(); lo_raw.resize(n + xf)
+	var air_raw := PackedFloat32Array(); air_raw.resize(n + xf)
+	var lo := 0.0
+	var air := 0.0
+	for _w in 3000:   # прогрев фильтров
+		var wn := rng.randf() * 2.0 - 1.0
+		lo += (wn - lo) * 0.10
+		air += (wn - air) * 0.35
+	for i in n + xf:
+		var wn := rng.randf() * 2.0 - 1.0
+		lo += (wn - lo) * 0.10        # ~700 Гц — «хлопок» лопасти
+		air += (wn - air) * 0.35      # ~2.5 кГц — шипение воздуха
+		lo_raw[i] = lo
+		air_raw[i] = air
+	for i in xf:
+		var k := float(i) / float(xf)
+		var a := sqrt(k)
+		var b := sqrt(1.0 - k)
+		lo_raw[i] = lo_raw[i] * a + lo_raw[n + i] * b
+		air_raw[i] = air_raw[i] * a + air_raw[n + i] * b
+
+	# 2) синтез: всё детерминированное строго периодично (без кроссфейда)
+	var buf := PackedFloat32Array(); buf.resize(n)
+	var peak := 0.0
+	for i in n:
 		var t := float(i) / float(rate)
-		lpv += (rng.randf() * 2.0 - 1.0 - lpv) * 0.05
-		var m := pow(0.5 + 0.5 * sin(TAU * 16.0 * t), 3.0)
-		var s := clampf((lpv * 3.0 * (0.3 + m) + (fposmod(190.0 * t, 1.0) * 2.0 - 1.0) * 0.04) * 0.35, -1.0, 1.0)
-		data.encode_s16(i * 2, int(s * 32767.0))
+		var ph := fposmod(t * blade_hz, 1.0)
+		var env := exp(-ph * 8.0) * minf(ph * 60.0, 1.0)        # быстрая атака, спад
+		var thump := sin(TAU * 54.0 * t) * env                    # 54*2=108 целых циклов
+		var slap := lo_raw[i] * 3.0 * env
+		var hiss := air_raw[i] * 0.5 * (0.7 + 0.3 * sin(TAU * blade_hz * t))
+		var whine := sin(TAU * 410.0 * t) * 0.03 + sin(TAU * 820.0 * t) * 0.015   # турбина
+		var s := thump * 0.7 + slap * 0.6 + hiss * 0.25 + whine
+		buf[i] = s
+		peak = maxf(peak, absf(s))
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	var g := 0.85 / maxf(peak, 0.001)
+	for i in n:
+		data.encode_s16(i * 2, int(clampf(buf[i] * g, -1.0, 1.0) * 32767.0))
 	var w := AudioStreamWAV.new()
 	w.format = AudioStreamWAV.FORMAT_16_BITS
 	w.mix_rate = rate
@@ -594,11 +639,80 @@ func _make_engine_loop() -> AudioStreamWAV:
 	w.data = data
 	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	w.loop_begin = 0
-	w.loop_end = rate
+	w.loop_end = n
 	return w
 
-func fill_audio() -> void:
+func fill_audio(d: float = 0.016) -> void:
 	var heli = sim.heli
 	var col: float = heli.i_col
-	snd.pitch_scale = 0.8 + col * 0.55
-	snd.volume_db = linear_to_db(0.05 / 0.35) if heli.is_crashed else 0.0
+	var target_p := 0.85 + col * 0.4
+	snd.pitch_scale = lerpf(snd.pitch_scale, target_p, 1.0 - exp(-d * 4.0))
+	snd.volume_db = -24.0 if heli.is_crashed else -15.0 + col * 4.0
+	
+func _wav_from(buf: PackedFloat32Array, rate: int) -> AudioStreamWAV:
+	var data := PackedByteArray()
+	data.resize(buf.size() * 2)
+	for i in buf.size():
+		data.encode_s16(i * 2, int(clampf(buf[i], -1.0, 1.0) * 32767.0))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = rate
+	w.stereo = false
+	w.data = data
+	return w
+
+# Выстрел пушки: резкий треск + короткий низкий удар
+func _make_shot() -> AudioStreamWAV:
+	var rate := 44100
+	var n := int(rate * 0.35)
+	var buf := PackedFloat32Array(); buf.resize(n)
+	var rng := RandomNumberGenerator.new(); rng.seed = 11
+	var lp1 := 0.0
+	for i in n:
+		var t := float(i) / rate
+		lp1 += ((rng.randf() * 2.0 - 1.0) - lp1) * 0.4
+		var crack := lp1 * exp(-t * 40.0)
+		var boom := sin(TAU * (90.0 - 60.0 * t) * t) * exp(-t * 14.0)
+		buf[i] = crack * 0.9 + boom * 0.7
+	return _wav_from(buf, rate)
+
+# Взрыв: шум с падающим срезом + суб-удар
+func _make_explosion() -> AudioStreamWAV:
+	var rate := 44100
+	var n := int(rate * 2.2)
+	var buf := PackedFloat32Array(); buf.resize(n)
+	var rng := RandomNumberGenerator.new(); rng.seed = 23
+	var lp1 := 0.0
+	for i in n:
+		var t := float(i) / rate
+		var k := clampf(0.5 * exp(-t * 3.0) + 0.02, 0.02, 0.5)   # срез падает со временем
+		lp1 += ((rng.randf() * 2.0 - 1.0) - lp1) * k
+		var env := exp(-t * 2.2) * minf(t * 200.0, 1.0)
+		var sub := sin(TAU * (55.0 - 25.0 * minf(t, 1.0)) * t) * exp(-t * 3.0)
+		buf[i] = (lp1 * 2.2 * env + sub * 0.8)
+	return _wav_from(buf, rate)
+	
+var _sfx_shot: AudioStreamWAV
+var _sfx_boom: AudioStreamWAV
+var _sfx_pool: Array[AudioStreamPlayer3D] = []
+var _sfx_i := 0
+
+func _init_sfx() -> void:     # вызови в конце setup()
+	_sfx_shot = _make_shot()
+	_sfx_boom = _make_explosion()
+	for i in 16:
+		var p := AudioStreamPlayer3D.new()
+		p.unit_size = 25.0
+		p.max_distance = 6000.0
+		add_child(p)
+		_sfx_pool.append(p)
+
+func play_sfx(stream: AudioStream, world_pos: Vector3, db := 0.0, unit := 25.0) -> void:
+	var p := _sfx_pool[_sfx_i]
+	_sfx_i = (_sfx_i + 1) % _sfx_pool.size()
+	p.stream = stream
+	p.unit_size = unit
+	p.volume_db = db
+	p.pitch_scale = randf_range(0.92, 1.08)
+	p.global_position = world_pos
+	p.play()

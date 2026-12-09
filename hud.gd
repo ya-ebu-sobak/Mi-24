@@ -459,84 +459,120 @@ func toggle_menu() -> void:
 			inv_boxes[a].set_pressed_no_signal(ctl.map[a].inv)
 
 func draw_reticle() -> void:
-	if crash_msg != "" or not reticle_visible or seat != 0 or glass_poly.size() < 3:
+	if crash_msg != "" or not reticle_visible or seat != 0 or _glass_clip.size() < 3:
 		return
-	# CCIP-метки вычислителя — без обрезки: метка видна целиком, даже когда уходит к низу стекла
-		# CCIP-метка: рисуется только частью, попавшей в контур стекла.
-	# По контуру стекла — режем каждую линию через _clip_seg.
-	# Если метка целиком вне стекла — стрелка на кромке в её сторону.
-	if ball_vis and _glass_clip.size() >= 3:
+
+	# Оранжевая марка баллистического вычислителя.
+	# Размеры заданы в экранных пикселях и не меняются при зуме.
+	if ball_vis:
+		draw_set_transform_matrix(Transform2D.IDENTITY)
+
 		var bc := Color(1.0, 0.85, 0.2, 0.9)
-		var any_vis := false
-		var rad := 6.0
-		var prev_p := ball_pos + Vector2(rad, 0)
-		for i in range(1, 13):                       # 12 сегментов вместо 16
-			var a := TAU * float(i) / 12.0
-			var nxt_p := ball_pos + Vector2(cos(a), sin(a)) * rad
-			var r := _clip01(prev_p, nxt_p)
-			if r.x <= r.y:
-				var dv := nxt_p - prev_p
-				draw_line(prev_p + dv * r.x, prev_p + dv * r.y, bc, 1.5)
-				any_vis = true
-			prev_p = nxt_p
-		var rx := _clip01(ball_pos + Vector2(-13, 0), ball_pos + Vector2(-8, 0))
-		if rx.x <= rx.y:
-			draw_line(ball_pos + Vector2(-13, 0) + Vector2(5, 0) * rx.x,
-					ball_pos + Vector2(-13, 0) + Vector2(5, 0) * rx.y, bc, 1.5)
-			any_vis = true
-		var ry := _clip01(ball_pos + Vector2(8, 0), ball_pos + Vector2(13, 0))
-		if ry.x <= ry.y:
-			draw_line(ball_pos + Vector2(8, 0) + Vector2(5, 0) * ry.x,
-					ball_pos + Vector2(8, 0) + Vector2(5, 0) * ry.y, bc, 1.5)
-			any_vis = true
-		var inside := Geometry2D.is_point_in_polygon(ball_pos, _glass_clip)
-		if inside:
-			draw_circle(ball_pos, 1.5, bc)
-			var txt := "С-8"
-			var ts := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
-			var lw := ts.x + 2.0
-			var lh := ts.y + 2.0
-			# Позиция жёсткая — подпись не прыгает. Либо влезает целиком, либо не рисуется.
-			var lp := ball_pos + Vector2(15, -8 - lh)
-			var ok := true
-			for c in [lp, lp + Vector2(lw, 0), lp + Vector2(0, lh), lp + Vector2(lw, lh)]:
-				if not Geometry2D.is_point_in_polygon(c, glass_poly):
-					ok = false
+		var k := _hud_zoom()
+		var gap := 5.0 * k
+		var arm_h := 21.0 * k
+		var arm_v := 21.0 * k
+		var lw := 2.0 * k
+		var dot_r := 1.5 * k      # радиус точки, растёт при зуме вместе с прицелом
+
+		var lines: Array = [
+			[Vector2(-gap, 0), Vector2(-arm_h, 0)],
+			[Vector2(gap, 0), Vector2(arm_h, 0)],
+			[Vector2(0, -gap), Vector2(0, -arm_v)],
+			[Vector2(0, gap), Vector2(0, arm_v)]
+		]
+
+		for line_data in lines:
+			var a: Vector2 = ball_pos + line_data[0]
+			var b: Vector2 = ball_pos + line_data[1]
+			var clip: Vector2 = _clip01(a, b)
+			if clip.x <= clip.y:
+				var delta: Vector2 = b - a
+				draw_line(a + delta * clip.x, a + delta * clip.y, bc, lw)
+
+		# Центральная точка: круг, виден только пока целиком лежит на стекле
+		# (проверка тем же _clip01 по горизонтали и вертикали).
+		var ch: Vector2 = _clip01(ball_pos + Vector2(-dot_r, 0), ball_pos + Vector2(dot_r, 0))
+		var cv: Vector2 = _clip01(ball_pos + Vector2(0, -dot_r), ball_pos + Vector2(0, dot_r))
+		if ch.x <= 0.001 and ch.y >= 0.999 and cv.x <= 0.001 and cv.y >= 0.999:
+			draw_circle(ball_pos, dot_r, bc)
+			
+				# Шкала дальности: тонкая дуга 0…4000 м, деления внутрь, стрелка-маркер текущей дальности.
+				# Шкала дальности: тонкая дуга, деления внутрь, маленькая скруглённая стрелка-маркер.
+		if rng_valid:
+			var R := 30.0 * k
+			var a0 := -PI * 0.5
+			var span := deg_to_rad(110.0)
+			var max_rng := 4000.0
+			var frac := clampf(rng_dist / max_rng, 0.0, 1.0)
+			var sw := lw * 0.5                   # тонкая линия для дуги и делений
+			_arc_clipped(ball_pos, R, a0, a0 + span, bc, sw, 24)
+
+			for i in 9:
+				var ang_t := a0 + span * float(i) / 8.0
+				var dv_t := Vector2(cos(ang_t), sin(ang_t))
+				var p1 := ball_pos + dv_t * R
+				var p2 := ball_pos + dv_t * (R - 3.0 * k)
+				var tc: Vector2 = _clip01(p1, p2)
+				if tc.x <= tc.y:
+					draw_line(p1.lerp(p2, tc.x), p1.lerp(p2, tc.y), bc, sw)
+
+			# равносторонний треугольник: сторона 5·k, высота ≈ 4.33·k
+			var ang_m := a0 + span * frac
+			var dv_m := Vector2(cos(ang_m), sin(ang_m))
+			var side_m := dv_m.orthogonal()
+			var tip_m := ball_pos + dv_m * (R - 1.0 * k)
+			var base_m := tip_m - dv_m * (4.33 * k)
+			var tri := _rounded_poly(PackedVector2Array([
+				tip_m,
+				base_m + side_m * 2.5 * k,
+				base_m - side_m * 2.5 * k
+			]), 1.0 * k)
+			var tri_ok := true
+			for tp in tri:
+				if not Geometry2D.is_point_in_polygon(tp, _glass_clip):
+					tri_ok = false
 					break
-			if ok:
-				draw_string(font, lp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, bc)
-		if not any_vis:
-			var bdir := ball_pos - _glass_ctr
-			if bdir.length() > 1.0:
-				bdir = bdir.normalized()
-				var seg := _clip_seg(_glass_ctr, _glass_ctr + bdir * 6000.0, _glass_clip)
-				if seg.size() == 2:
-					var tip: Vector2 = seg[1]
-					var pv := bdir.orthogonal()
+			if tri_ok:
+				draw_colored_polygon(tri, bc)
+
+		# Стрелка у края стекла, если расчётная марка вышла за его пределы.
+		if not Geometry2D.is_point_in_polygon(ball_pos, _glass_clip):
+			var direction := ball_pos - _glass_ctr
+			if direction.length() > 1.0:
+				direction = direction.normalized()
+				var segment := _clip_seg(_glass_ctr, _glass_ctr + direction * 6000.0, _glass_clip)
+				if segment.size() == 2:
+					var tip: Vector2 = segment[1]
+					var side := direction.orthogonal()
 					draw_colored_polygon(PackedVector2Array([
-						tip, tip - bdir * 14.0 + pv * 6.0, tip - bdir * 14.0 - pv * 6.0]), bc)
-	# прицел стрелка на ИЛС пилота: перекрестие без подписей, вне стекла — стрелка направления
+						tip,
+						tip - direction * 14.0 + side * 6.0,
+						tip - direction * 14.0 - side * 6.0
+					]), bc)
+
+	# Зелёная марка стрелка на ИЛС пилота — рисуется один раз.
 	if pilot_gun_vis:
 		var pc := Color(0.45, 1.0, 0.5, 0.9)
-		if Geometry2D.is_point_in_polygon(pilot_gun_pos, glass_poly):
+		if Geometry2D.is_point_in_polygon(pilot_gun_pos, _glass_clip):
 			draw_line(pilot_gun_pos + Vector2(-16, 0), pilot_gun_pos + Vector2(-5, 0), pc, 2.0)
 			draw_line(pilot_gun_pos + Vector2(5, 0), pilot_gun_pos + Vector2(16, 0), pc, 2.0)
 			draw_line(pilot_gun_pos + Vector2(0, -16), pilot_gun_pos + Vector2(0, -5), pc, 2.0)
 			draw_line(pilot_gun_pos + Vector2(0, 5), pilot_gun_pos + Vector2(0, 16), pc, 2.0)
 		else:
-			var ctr := Vector2.ZERO
-			for p in glass_poly:
-				ctr += p
-			ctr /= float(glass_poly.size())
-			var pdir := pilot_gun_pos - ctr
-			if pdir.length() > 1.0:
-				pdir = pdir.normalized()
-				var seg := _clip_seg(ctr, ctr + pdir * 6000.0, glass_poly)
-				if seg.size() == 2:
-					var tip: Vector2 = seg[1]
-					var pv := pdir.orthogonal()
-					# минималистично: без линии, только стрелка у кромки стекла
-					draw_colored_polygon(PackedVector2Array([tip, tip - pdir * 16.0 + pv * 7.0, tip - pdir * 16.0 - pv * 7.0]), pc)
+			var center := _glass_ctr
+			var direction := pilot_gun_pos - center
+			if direction.length() > 1.0:
+				direction = direction.normalized()
+				var segment := _clip_seg(center, center + direction * 6000.0, _glass_clip)
+				if segment.size() == 2:
+					var tip: Vector2 = segment[1]
+					var side := direction.orthogonal()
+					draw_colored_polygon(PackedVector2Array([
+						tip,
+						tip - direction * 16.0 + side * 7.0,
+						tip - direction * 16.0 - side * 7.0
+					]), pc)
 
 func _clip_seg(a: Vector2, b: Vector2, poly: PackedVector2Array) -> Array:
 	# Лианг-Барски по выпуклому контуру: возвращает [p0, p1] видимой части отрезка
@@ -570,6 +606,32 @@ func _clip_seg(a: Vector2, b: Vector2, poly: PackedVector2Array) -> Array:
 	if t0 > t1:
 		return []
 	return [a + d * t0, a + d * t1]
+	
+# Дуга из отрезков, каждый обрезается стеклом тем же _clip01, что и перекрестие.
+func _arc_clipped(c: Vector2, r: float, a0: float, a1: float, col: Color, w: float, steps: int) -> void:
+	var prev := c + Vector2(cos(a0), sin(a0)) * r
+	for i in range(1, steps + 1):
+		var ang := lerpf(a0, a1, float(i) / float(steps))
+		var cur := c + Vector2(cos(ang), sin(ang)) * r
+		var clip: Vector2 = _clip01(prev, cur)
+		if clip.x <= clip.y:
+			draw_line(prev.lerp(cur, clip.x), prev.lerp(cur, clip.y), col, w)
+		prev = cur
+		
+# Выпуклый многоугольник со скруглёнными углами (радиус r).
+func _rounded_poly(pts: PackedVector2Array, r: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var n := pts.size()
+	for i in n:
+		var v := pts[i]
+		var to_prev := (pts[(i - 1 + n) % n] - v).normalized()
+		var to_next := (pts[(i + 1) % n] - v).normalized()
+		var p_in := v + to_prev * r
+		var p_out := v + to_next * r
+		for s in 5:
+			var t := float(s) / 4.0
+			out.append(p_in.lerp(v, t).lerp(v.lerp(p_out, t), t))   # квадратичная кривая Безье
+	return out
 
 func _process(_d: float) -> void:
 	thermal_rect.visible = thermal
@@ -589,8 +651,13 @@ func _process(_d: float) -> void:
 			net_status.text = game.net.status_text()
 			if game.net.ping_ms >= 0:
 				net_status.text += "  ·  пинг %d мс" % game.net.ping_ms
-	_update_glass_cache()   # ← ВОТ ЭТА СТРОКА, перед queue_redraw()
+	_update_glass_cache()
 	queue_redraw()
+	
+# Коллимированный HUD: при сужении поля зрения символы растут вместе со стеклом,
+# сохраняя угловой размер. 80° — опорное (начальное) поле зрения.
+func _hud_zoom() -> float:
+	return tan(deg_to_rad(40.0)) / maxf(tan(deg_to_rad(fov) * 0.5), 0.001)
 
 func _draw() -> void:
 	var vp_size := get_viewport_rect().size
@@ -645,17 +712,6 @@ func _draw() -> void:
 	if ctl.device() < 0:
 		draw_string(font, Vector2(12, 44), "Джойстик не найден — работает клавиатура", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("ff9a6a"))
 	
-	if ammo_max > 0:
-		var ac := AMBER if ammo > 0 else Color("ff7a5c")
-		draw_string(font, Vector2(12, vp_size.y - 20), "РАКЕТЫ С-8: %d / %d" % [ammo, ammo_max], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, ac)
-	
-	if gun_cap > 0:
-		var gcol := AMBER if gun_ammo > 0 else Color("ff7a5c")
-		var sname: String = Weapons.SHELL_NAMES[clampi(shell, 0, Weapons.SHELL_NAMES.size() - 1)]
-		draw_string(font, Vector2(12, vp_size.y - 48), "ПУШКА [%s]: %d / %d" % [sname, gun_ammo, gun_cap], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, gcol)
-	if atgm_cap > 0 and seat == 1:
-		var acol := AMBER if atgm > 0 else Color("ff7a5c")
-		draw_string(font, Vector2(12, vp_size.y - 76), "ПТУР: %d / %d" % [atgm, atgm_cap], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, acol)
 	if free_look:
 		draw_string(font, Vector2(0, 66), "СВОБОДНЫЙ ОБЗОР", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 16, Color("9fe0ff"))
 	draw_string(font, Vector2(vp_size.x - 220, 24), "Цели: %d / %d" % [tgt_alive, tgt_total], HORIZONTAL_ALIGNMENT_RIGHT, 208, 18, Color("ff9a6a"))
@@ -697,7 +753,7 @@ func _draw() -> void:
 			draw_line(sc + Vector2(12.0 * sgn, 0), sc + Vector2(90.0 * sgn, 0), gc, 1.5)
 			draw_line(sc + Vector2(0, 12.0 * sgn), sc + Vector2(0, 90.0 * sgn), gc, 1.5)
 		# шкала в миллирадианах (по текущему зуму прицельной камеры)
-		var ppr := vp_size.y / maxf(deg_to_rad(fov), 0.001)
+		var ppr := vp_size.y / maxf(deg_to_rad(80.0), 0.001)
 		for mr: float in [-0.03, -0.02, -0.01, 0.01, 0.02, 0.03]:
 			var tx := sc.x + mr * ppr
 			draw_line(Vector2(tx, sc.y - 5.0), Vector2(tx, sc.y + 5.0), gc, 1.0)
