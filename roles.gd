@@ -30,6 +30,7 @@ var ctl
 var bindings                    # bindings.gd — клавиши F/G/Пробел (переназначаются в главном меню)
 
 var pending_aim := Vector2.ZERO
+var pending_stab := Vector2.ZERO
 var stick := Vector2.ZERO       # накопленное отклонение виртуальной ручки
 var stick_idle := 0.0
 var f_prev := false             # прошлое состояние F (фронт переключения снаряда)
@@ -45,9 +46,17 @@ func add_gun_aim(rel: Vector2, sens: float) -> void:
 	pending_aim += Vector2(-rel.x, -rel.y) * sens
 
 func take_gun_aim() -> Vector2:
-	var a := pending_aim
+	var m := pending_aim
+	var s := pending_stab
 	pending_aim = Vector2.ZERO
-	return a
+	pending_stab = Vector2.ZERO
+	# Если игрок ведёт мышью против стабилизатора (например, выводит ствол с упора ±92°),
+	# стабилизатор на этой оси не должен бороться с рукой игрока.
+	if m.x != 0.0 and m.x * s.x < 0.0:
+		s.x = 0.0
+	if m.y != 0.0 and m.y * s.y < 0.0:
+		s.y = 0.0
+	return m + s
 
 # Мышь-пилотирование: копим отклонение виртуальной ручки
 func add_pilot_stick(rel: Vector2) -> void:
@@ -80,7 +89,7 @@ func take_stab(active: bool) -> void:
 
 # Сдвиг наводки от стабилизатора (раутит main: view.stab_compensation -> сюда)
 func add_stab(v: Vector2) -> void:
-	pending_aim += v
+	pending_stab += v
 
 # ЛКМ, клавиша «огонь» (по умолчанию пробел) или кнопка 0 джойстика (курок)
 func fire_pressed() -> bool:

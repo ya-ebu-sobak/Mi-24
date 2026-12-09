@@ -569,6 +569,7 @@ func _make_node(kind: String, rng: RandomNumberGenerator) -> Node3D:
 			_box(n, Vector3(2.6, 0.7, 0.7), Vector3(0, 0.35, -2.0), d4)    # колёса
 			_box(n, Vector3(2.6, 0.7, 0.7), Vector3(0, 0.35, 2.2), d4)
 	_bake(n)
+	n.add_to_group("heat")
 	return n
 
 # ---------------------------------------------------------------- движение

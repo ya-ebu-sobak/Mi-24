@@ -85,12 +85,19 @@ var net_status: Label
 
 var terrain                     # terrain.gd — для карты (дороги, константы)
 var thermal_rect: ColorRect
+var thermal_black := false      # полярность ТПВ: false — горячее белое, true — горячее чёрное
+var sight_mat: ShaderMaterial
 var road_lines: Array = []
 var map_overlay: Control              # полноэкранный оверлей карты войны (шаг 5)
 var map_info: Label
 var log_overlay: Control              # полноэкранный оверлей журнала войны (шаг 6)
 var log_box: Label                    # текст журнала (пушит main.gd, только хост кампании)
 var strat_map                         # map.gd
+
+# ---- ДОБАВЛЕНО: маркерный материал «горячих» юнитов для тепловизора ----
+var heat_mat: StandardMaterial3D
+var _heat_on := false
+var _heat_t := 0.0
 
 class Adi extends Control:
 	var pitch := 0.0
@@ -169,8 +176,27 @@ func _on_observer() -> void:
 	if game != null:
 		game.toggle_observer()
 
+# ---- ДОБАВЛЕНО: материал-маркер и переключение оверлея на юнитах группы "heat" ----
+func _make_heat_mat() -> void:
+	heat_mat = StandardMaterial3D.new()
+	heat_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	heat_mat.albedo_color = Color(1.0, 0.0, 1.0)   # маркер: шейдер находит его по «пурпурности»
+	heat_mat.disable_fog = true
+
+func _apply_heat(on: bool) -> void:
+	if heat_mat == null:
+		_make_heat_mat()
+	for n in get_tree().get_nodes_in_group("heat"):
+		_set_overlay(n, heat_mat if on else null)
+
+func _set_overlay(n: Node, m: Material) -> void:
+	if n is GeometryInstance3D:
+		n.material_overlay = m
+	for c in n.get_children():
+		_set_overlay(c, m)
+
 func build_thermal() -> void:
-	# Неидеальный тепловизор стрелка: экранный шейдер поверх мира, под прицелами HUD
+	# Камера прицела стрелка: ТВ / ТПВ. Экранный шейдер поверх мира, под прицелами HUD
 	thermal_rect = ColorRect.new()
 	add_child(thermal_rect)
 	thermal_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -181,26 +207,66 @@ func build_thermal() -> void:
 	sh.code = """
 shader_type canvas_item;
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
+uniform int mode = 0;        // 0 ТВ, 1 ТПВ белое-горячее, 2 ТПВ чёрное-горячее
+uniform float zoom = 1.0;    // кратность: шум и мягкость растут при увеличении
 
 float hash(vec2 p) {
-\treturn fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 }
 
 void fragment() {
-\tvec3 c = textureLod(screen_tex, SCREEN_UV, 0.5).rgb;
-\tfloat lum = dot(c, vec3(0.35, 0.5, 0.15));
-\tfloat v = clamp(lum, 0.0, 1.0) * 0.18;
-\tv += (hash(SCREEN_UV * vec2(1280.0, 720.0)) - 0.5) * 0.05;
-\tvec2 d = SCREEN_UV - 0.5;
-\tv -= dot(d, d) * 0.9;
-\tv -= 0.05 * sin(SCREEN_UV.y * 480.0 * 3.14159);
-\tvec3 col = mix(vec3(0.02, 0.05, 0.02), vec3(0.25, 0.4, 0.22), clamp(v, 0.0, 1.0));
-\tCOLOR = vec4(col, 1.0);
+	vec2 uv = SCREEN_UV;
+	float aspect = SCREEN_PIXEL_SIZE.y / SCREEN_PIXEL_SIZE.x;
+	float lines = 1080.0;
+	float ln = floor(uv.y * lines);
+	float fr = floor(TIME * 25.0);
+
+	float blur = 0.0;
+	vec2 d = uv - 0.5;
+	vec3 col;
+
+	if (mode == 0) {
+		// цветное ТВ: лёгкая хроматическая аберрация, пониженная насыщенность
+		float ca = 0.0008;
+		col.r = textureLod(screen_tex, uv + d * ca, 0.0).r;
+		col.g = textureLod(screen_tex, uv, 0.0).g;
+		col.b = textureLod(screen_tex, uv - d * ca, 0.0).b;
+		float l = dot(col, vec3(0.3, 0.59, 0.11));
+		col = mix(vec3(l), col, 0.8);
+		col = (col - 0.5) * 1.1 + 0.5;
+		col *= vec3(1.0, 0.99, 0.94);
+		col += (hash(uv * vec2(1280.0, 720.0) + fr) - 0.5) * 0.025;
+	} else {
+		vec3 s = textureLod(screen_tex, uv, 0.35).rgb;
+		// маркер юнитов: чистый пурпур (R и B высокие, G низкий)
+		float heat = clamp((min(s.r, s.b) - s.g) * 1.6, 0.0, 1.0);
+		vec3 g3 = textureLod(screen_tex, uv, 3.0).rgb;
+		float glow = clamp((min(g3.r, g3.b) - g3.g) * 1.6, 0.0, 1.0);
+
+		float l = dot(s, vec3(0.3, 0.5, 0.2));
+		float v = clamp((l - 0.05) * 0.8, 0.0, 0.5) * (1.0 - heat);
+		v += glow * 0.12;                                                  // ореол вокруг горячего
+		v = mix(v, 0.97, heat);                                            // сама модель — почти белая
+		v += (hash(uv * vec2(640.0, 360.0) + fr) - 0.5) * 0.05;            // шум
+		v = clamp(v, 0.0, 1.0);
+		if (mode == 2) {
+			v = 1.0 - v;
+		}
+		col = vec3(v) * vec3(0.95, 0.98, 0.95);
+	}
+
+	// строчная структура и виньетка
+	col *= 1.0 - 0.10 * (0.5 + 0.5 * sin(uv.y * lines * 3.14159));
+	float r = length(vec2(d.x * aspect, d.y));
+	float vg = smoothstep(0.55, 1.05, r) * 0.7;
+	col = (mode == 2) ? mix(col, vec3(0.15), vg) : col * (1.0 - vg);
+
+	COLOR = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
 """
-	var m := ShaderMaterial.new()
-	m.shader = sh
-	thermal_rect.material = m
+	sight_mat = ShaderMaterial.new()
+	sight_mat.shader = sh
+	thermal_rect.material = sight_mat
 
 func lbl(t: String, s: int) -> Label:
 	var l := Label.new()
@@ -634,7 +700,21 @@ func _rounded_poly(pts: PackedVector2Array, r: float) -> PackedVector2Array:
 	return out
 
 func _process(_d: float) -> void:
-	thermal_rect.visible = thermal
+	var in_sight: bool = seat == 1 and gun_cam
+	thermal_rect.visible = thermal or in_sight
+	# ---- ДОБАВЛЕНО: включение/выключение маркеров юнитов, повтор — для юнитов, появившихся при ТПВ
+	if thermal != _heat_on:
+		_heat_on = thermal
+		_heat_t = 0.0
+		_apply_heat(thermal)
+	elif thermal:
+		_heat_t += _d
+		if _heat_t > 1.0:       # подхватить юнитов, появившихся при включённом тепловизоре
+			_heat_t = 0.0
+			_apply_heat(true)
+	if sight_mat != null:
+		sight_mat.set_shader_parameter("mode", 0 if not thermal else (2 if thermal_black else 1))
+		sight_mat.set_shader_parameter("zoom", 80.0 / maxf(fov, 1.0))
 	adi.visible = show_panel
 	adi.pitch = pitch
 	adi.roll = roll
@@ -658,16 +738,14 @@ func _process(_d: float) -> void:
 # сохраняя угловой размер. 80° — опорное (начальное) поле зрения.
 func _hud_zoom() -> float:
 	return tan(deg_to_rad(40.0)) / maxf(tan(deg_to_rad(fov) * 0.5), 0.001)
+	
+func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_B and seat == 1 and thermal:
+		thermal_black = not thermal_black
 
 func _draw() -> void:
 	var vp_size := get_viewport_rect().size
-	if thermal:
-		for hs in heat_spots:
-			var hp: Vector2 = hs["p"]
-			var hr: float = hs["r"]
-			draw_circle(hp, hr * 2.2, Color(0.9, 1.0, 0.7, 0.18))
-			draw_circle(hp, hr * 1.4, Color(1.0, 0.95, 0.6, 0.45))
-			draw_circle(hp, hr, Color(1.0, 1.0, 0.92, 0.95))
+	# ---- ИЗМЕНЕНО: блок draw_circle по heat_spots удалён — юниты теперь подсвечивает шейдер
 	draw_reticle()
 	var x0 := vp_size.x * 0.5 - 230.0
 	var y0 := vp_size.y - 150.0
@@ -705,8 +783,11 @@ func _draw() -> void:
 		var ft: String = dmg.failed_text()
 		if ft != "":
 			draw_string(font, Vector2(0, y0 - 12.0), "ОТКАЗ: " + ft, HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 16, Color("ff7a5c"))
+
+	# подсказка клавиш (только не в камере пушки)
+	if not (seat == 1 and gun_cam):
+		draw_string(font, Vector2(12, 24), "F1 джойстик · мышь — управление · ЛКAlt — свободный обзор · C сброс зума · F4 HUD · R сброс · TAB место · M карта · G пушка · F снаряд · F5 цели заново · 1—5 урон узлов (соло)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.85, 0.82, 0.7))
 	
-	draw_string(font, Vector2(12, 24), "F1 джойстик · мышь — управление · ЛКAlt — свободный обзор · C сброс зума · F4 HUD · R сброс · TAB место · M карта · G пушка · F снаряд · F5 цели заново · 1—5 урон узлов (соло)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.85, 0.82, 0.7))
 	if head_info != "":
 		draw_string(font, Vector2(12, 84), head_info, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("9fe0ff"))
 	if ctl.device() < 0:
@@ -745,35 +826,9 @@ func _draw() -> void:
 		shown += 1
 
 	if seat == 1 and gun_cam:
-		var sc := vp_size * 0.5
-		var gc := Color(0.3, 1.0, 0.3, 0.85)
-		draw_arc(sc, 60.0, 0.0, TAU, 48, gc, 1.5)
-		draw_circle(sc, 1.5, gc)
-		for sgn in [-1.0, 1.0]:
-			draw_line(sc + Vector2(12.0 * sgn, 0), sc + Vector2(90.0 * sgn, 0), gc, 1.5)
-			draw_line(sc + Vector2(0, 12.0 * sgn), sc + Vector2(0, 90.0 * sgn), gc, 1.5)
-		# шкала в миллирадианах (по текущему зуму прицельной камеры)
-		var ppr := vp_size.y / maxf(deg_to_rad(80.0), 0.001)
-		for mr: float in [-0.03, -0.02, -0.01, 0.01, 0.02, 0.03]:
-			var tx := sc.x + mr * ppr
-			draw_line(Vector2(tx, sc.y - 5.0), Vector2(tx, sc.y + 5.0), gc, 1.0)
-			draw_string(font, Vector2(tx - 12.0, sc.y + 20.0), "%d" % int(absf(mr) * 1000.0), HORIZONTAL_ALIGNMENT_CENTER, 24, 11, gc)
-		for mr: float in [-0.02, -0.01, 0.01, 0.02]:
-			draw_line(Vector2(sc.x - 5.0, sc.y + mr * ppr), Vector2(sc.x + 5.0, sc.y + mr * ppr), gc, 1.0)
-		# баллистическая марка пушки (вверх — поправка на падение)
-		if ball_vis:
-			var bc := Color(1.0, 0.85, 0.2, 0.9)
-			draw_arc(ball_pos, 5.0, 0.0, TAU, 20, bc, 1.5)
-			draw_line(ball_pos + Vector2(-11, 0), ball_pos + Vector2(-6, 0), bc, 1.5)
-			draw_line(ball_pos + Vector2(6, 0), ball_pos + Vector2(11, 0), bc, 1.5)
-		# телеметрия вычислителя
-		if rng_valid:
-			draw_string(font, Vector2(0, 48), "Д %d м · t %.1f с" % [int(rng_dist), tof], HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, Color(0.3, 1.0, 0.3, 0.9))
-		draw_string(font, Vector2(0, vp_size.y - 24), "СТРЕЛОК · камера пушки · зум x%.1f · азимут %+.0f° возвышение %+.0f° · ЛКМ огонь · F снаряд/ПТУР · N тепловизор · колесо зум · ПКМ — назад в кабину" % [80.0 / fov, rad_to_deg(gun_yaw), rad_to_deg(gun_pitch)], HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, gc)
+		_draw_gunner_sight(vp_size)
 	elif seat == 1:
 		draw_string(font, Vector2(0, vp_size.y - 24), "СТРЕЛОК · в кабине · ПКМ — камера из пушки вкл/выкл (наводка и огонь) · ЛКМ пушка/ПТУР · F снаряд · T стабилизатор · N тепловизор · кн. 1 джойстика — ракеты · TAB место", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, Color(0.3, 1.0, 0.3, 0.85))
-		if gun_limited:
-			draw_string(font, Vector2(0, vp_size.y * 0.5 + 110.0), "ПРЕДЕЛ НАВОДКИ", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 18, Color("ffb000"))
 	elif seat == 0:
 		draw_string(font, Vector2(0, vp_size.y - 24), "ПИЛОТ · мышь — управление · ЛКAlt — свободный обзор · ЛКМ/пробел ракеты · G пушка · F снаряд · ПКМ — зум · TAB место", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, Color(0.3, 1.0, 0.3, 0.85))
 	elif seat == 2:
@@ -858,3 +913,185 @@ func _update_glass_cache() -> void:
 		_glass_ctr += p
 	_glass_ctr /= float(glass_poly.size())
 	_glass_clip = glass_poly.duplicate()
+
+# ---------- Прицел стрелка Ми-35М ----------
+
+func _sight_color() -> Color:
+	if thermal:
+		return Color(0.05, 0.05, 0.05, 0.95) if thermal_black else Color(0.95, 1.0, 0.95, 0.95)
+	return Color(0.35, 1.0, 0.4, 0.92)
+
+# Текст с контрастной тенью, чтобы читался на любом фоне
+func _stxt(pos: Vector2, s: String, al: int, w: float, sz: int, col: Color) -> void:
+	var sh := Color(1, 1, 1, 0.5) if (thermal and thermal_black) else Color(0, 0, 0, 0.75)
+	draw_string(font, pos + Vector2(1, 1), s, al, w, sz, sh)
+	draw_string(font, pos, s, al, w, sz, col)
+
+# ---- ДОБАВЛЕНО: пределы наводки по азимуту и тип снаряда ----
+
+# Верхний предел возвышения зависит от азимута (копия Weapons.gun_pitch_max)
+func _gun_up_limit_deg() -> float:
+	var a := absf(gun_yaw)
+	var up: float = Weapons.GUN_PITCH_UP
+	if a > Weapons.GUN_YAW_FLAT:
+		var slope: float = (Weapons.GUN_PITCH_AT_YAW_LIM - Weapons.GUN_PITCH_UP) / (Weapons.GUN_YAW_LIM - Weapons.GUN_YAW_FLAT)
+		up = clampf(Weapons.GUN_PITCH_UP + (a - Weapons.GUN_YAW_FLAT) * slope, Weapons.GUN_PITCH_AT_YAW_LIM, Weapons.GUN_PITCH_UP)
+	return rad_to_deg(up)
+
+func _shell_name() -> String:
+	if shell >= 0 and shell < Weapons.SHELL_NAMES.size():
+		return Weapons.SHELL_NAMES[shell]
+	return ""
+
+# ВАЖНО: подставьте свою константу ПТУР из weapons.gd
+func _is_atgm() -> bool:
+	return shell == Weapons.SHELL_ATGM
+
+# Пуск разрешён: дальность измерена, есть боезапас, цель в допустимой дальности.
+# gun_limited не учитываем: наводка сама упирается в пределы, и пуск там не запрещён.
+func _fire_ready() -> bool:
+	if not rng_valid:
+		return false
+	if _is_atgm():
+		return atgm > 0 and rng_dist <= 4500.0
+	return gun_ammo > 0 and rng_dist <= 4000.0
+
+# ---- ИЗМЕНЕНО: ось шкалы теперь тоже обрезается по mn/mx, а не идёт до края
+func _draw_h_tape(cx: float, y: float, deg: float, col: Color, w: float, mn := -1e9, mx := 1e9) -> void:
+	var ppd := 7.0
+	var half := w * 0.5
+	var x0 := clampf(cx + (mn - deg) * ppd, cx - half, cx + half)
+	var x1 := clampf(cx + (mx - deg) * ppd, cx - half, cx + half)
+	if x0 < x1:
+		draw_line(Vector2(x0, y), Vector2(x1, y), col, 1.0)
+	var d := int(floor((deg - half / ppd) / 5.0)) * 5
+	while float(d) <= deg + half / ppd:
+		var x := cx + (float(d) - deg) * ppd
+		if x >= cx - half and x <= cx + half and float(d) >= mn and float(d) <= mx:
+			var major := d % 10 == 0
+			draw_line(Vector2(x, y), Vector2(x, y + (10.0 if major else 5.0)), col, 1.0)
+			if major:
+				_stxt(Vector2(x - 20, y + 24), "%d" % d, HORIZONTAL_ALIGNMENT_CENTER, 40, 12, col)
+		d += 5
+	# неподвижный указатель
+	draw_colored_polygon(PackedVector2Array([Vector2(cx, y - 1), Vector2(cx - 5, y - 10), Vector2(cx + 5, y - 10)]), col)
+
+# ---- ИЗМЕНЕНО: то же для вертикальной шкалы
+func _draw_v_tape(x: float, cy: float, deg: float, col: Color, h: float, mn := -1e9, mx := 1e9) -> void:
+	var ppd := 7.0
+	var half := h * 0.5
+	var y0 := clampf(cy + (mn - deg) * ppd, cy - half, cy + half)
+	var y1 := clampf(cy + (mx - deg) * ppd, cy - half, cy + half)
+	if y0 < y1:
+		draw_line(Vector2(x, y0), Vector2(x, y1), col, 1.0)
+	var d := int(floor((deg - half / ppd) / 5.0)) * 5
+	while float(d) <= deg + half / ppd:
+		var y := cy + (float(d) - deg) * ppd
+		if y >= cy - half and y <= cy + half and float(d) >= mn and float(d) <= mx:
+			var major := d % 10 == 0
+			draw_line(Vector2(x, y), Vector2(x + (10.0 if major else 5.0), y), col, 1.0)
+			if major:
+				_stxt(Vector2(x + 14, y + 4), "%d" % d, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
+		d += 5
+	draw_colored_polygon(PackedVector2Array([Vector2(x - 1, cy), Vector2(x - 10, cy - 5), Vector2(x - 10, cy + 5)]), col)
+
+func _draw_gunner_sight(vp: Vector2) -> void:
+	var c := _sight_color()
+	var sc := vp * 0.5
+	var ppr := vp.y / maxf(deg_to_rad(fov), 0.001)   # пикселей на радиан при текущем зуме
+
+	# --- Центральная марка: перекрестие с ПУСТЫМ центром ---
+	var gap := 14.0
+	var arm := 120.0
+	for sgn in [-1.0, 1.0]:
+		draw_line(sc + Vector2(gap * sgn, 0), sc + Vector2(arm * sgn, 0), c, 1.5)
+		draw_line(sc + Vector2(0, gap * sgn), sc + Vector2(0, arm * sgn), c, 1.5)
+
+	# угловая шкала в мрад по осям перекрестия; шаг подбирается под текущий зум
+	var step := 0.005
+	while step * ppr < 28.0:
+		step *= 2.0
+	for k in range(1, 60):
+		var off := float(k) * step * ppr
+		if off > arm:
+			break
+		if off < gap + 6.0:
+			continue
+		var big := k % 2 == 0
+		var tl := 6.0 if big else 3.5
+		for sgn in [-1.0, 1.0]:
+			draw_line(sc + Vector2(off * sgn, -tl), sc + Vector2(off * sgn, tl), c, 1.0)
+			draw_line(sc + Vector2(-tl, off * sgn), sc + Vector2(tl, off * sgn), c, 1.0)
+		if big:
+			_stxt(sc + Vector2(off - 12.0, 20.0), "%d" % int(round(float(k) * step * 1000.0)), HORIZONTAL_ALIGNMENT_CENTER, 24, 11, c)
+
+	# скобки зоны лазерного дальномера
+	var bh := 44.0
+	var bl := 12.0
+	for sx in [-1.0, 1.0]:
+		for sy in [-1.0, 1.0]:
+			var cr := sc + Vector2(bh * sx, bh * sy)
+			draw_line(cr, cr - Vector2(bl * sx, 0), c, 1.5)
+			draw_line(cr, cr - Vector2(0, bl * sy), c, 1.5)
+
+	# баллистическая марка пушки (вверх — поправка на падение)
+	if ball_vis:
+		var bc := Color(1.0, 0.85, 0.2, 0.9) if not (thermal and thermal_black) else c
+		draw_arc(ball_pos, 5.0, 0.0, TAU, 20, bc, 1.5)
+		draw_line(ball_pos + Vector2(-11, 0), ball_pos + Vector2(-6, 0), bc, 1.5)
+		draw_line(ball_pos + Vector2(6, 0), ball_pos + Vector2(11, 0), bc, 1.5)
+
+	# --- ИЗМЕНЕНО: жёстко 92° по азимуту и 22° вверх
+	var az := -rad_to_deg(gun_yaw)
+	var dep := -rad_to_deg(gun_pitch)
+	var yaw_lim := 92.0
+	var up_lim := 22.0
+	var down_lim := -rad_to_deg(Weapons.GUN_PITCH_MIN)
+	_draw_h_tape(sc.x, 36.0, az, c, 460.0, -yaw_lim, yaw_lim)
+	_stxt(Vector2(0, 78), "АЗ %+.1f°" % az, HORIZONTAL_ALIGNMENT_CENTER, vp.x, 14, c)
+	_draw_v_tape(56.0, sc.y, dep, c, 360.0, -up_lim, down_lim)
+	_stxt(Vector2(30, sc.y - 190.0), "УГОЛ %.1f° ↓" % dep, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, c)
+
+	# режим камеры и кратность — справа сверху
+	var mode_txt := "ТВ"
+	if thermal:
+		mode_txt = "ТПВ ЧГ" if thermal_black else "ТПВ БГ"
+	_stxt(Vector2(vp.x - 260, 40), mode_txt, HORIZONTAL_ALIGNMENT_RIGHT, 240, 18, c)
+	_stxt(Vector2(vp.x - 260, 62), "x%.1f" % (80.0 / maxf(fov, 1.0)), HORIZONTAL_ALIGNMENT_RIGHT, 240, 14, c)
+
+	# --- Нижняя строка: дальность · оружие · ПР ---
+	var by := vp.y - 64.0
+	var cx := sc.x
+	var dtxt := "Д %d" % int(rng_dist) if rng_valid else "Д ----"
+	_stxt(Vector2(cx - 380, by), dtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 28, c)
+	
+	# ---- ИЗМЕНЕНО: карточки ППУ/ПТУР с типом снаряда; у ППУ при выбранном ПТУР — прочерк и без счётчика
+	var atg := _is_atgm()
+	var items := [
+		["ППУ", "—" if atg else _shell_name(), "" if atg else "%d" % gun_ammo, not atg],
+		["ПТУР", "", "%d/%d" % [atgm, atgm_cap], atg],
+	]
+	var wx := cx - 150.0
+	for it in items:
+		var sel: bool = it[3]
+		var r := Rect2(wx, by - 26.0, 140, 52)
+		if sel:
+			draw_rect(r, c, false, 2.0)
+		var wc := c if sel else Color(c, 0.45)
+		_stxt(Vector2(wx, by - 6.0), it[0], HORIZONTAL_ALIGNMENT_CENTER, 140, 20, wc)
+		if it[1] != "":
+			_stxt(Vector2(wx, by + 10.0), it[1], HORIZONTAL_ALIGNMENT_CENTER, 140, 12, wc)
+		if it[2] != "":
+			_stxt(Vector2(wx, by + 24.0), it[2], HORIZONTAL_ALIGNMENT_CENTER, 140, 12, wc)
+		wx += 160.0
+
+	# ПР — пуск разрешён
+	if _fire_ready():
+		var pr := Rect2(cx + 210, by - 28.0, 64, 40)
+		draw_rect(pr, c, false, 2.0)
+		_stxt(Vector2(pr.position.x, by + 2.0), "ПР", HORIZONTAL_ALIGNMENT_CENTER, 64, 26, c)
+
+	# подсказка и предел наводки
+	_stxt(Vector2(0, vp.y - 24), "ЛКМ огонь · F ППУ/ПТУР · N тепловизор · B полярность · колесо зум · ПКМ — в кабину", HORIZONTAL_ALIGNMENT_CENTER, vp.x, 13, Color(c, 0.7))
+	if gun_limited:
+		_stxt(Vector2(0, sc.y + 170.0), "ПРЕДЕЛ НАВОДКИ", HORIZONTAL_ALIGNMENT_CENTER, vp.x, 18, Color("ffb000"))

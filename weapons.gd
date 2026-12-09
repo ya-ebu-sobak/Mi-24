@@ -903,7 +903,11 @@ func aim_gun(dyaw: float, dpitch: float) -> void:
 		a2 = clampf(a + w, GUN_YAW_FLAT, GUN_YAW_LIM)
 		p2 = clampf(gun_pitch + w * s, GUN_PITCH_AT_YAW_LIM, GUN_PITCH_UP)
 	else:
-		a2 = clampf(a2, 0.0, GUN_YAW_LIM)
+		if a2 < 0.0:
+			side = -side
+			a2 = minf(-a2, GUN_YAW_LIM)
+		else:
+			a2 = minf(a2, GUN_YAW_LIM)
 		p2 = clampf(p2, GUN_PITCH_MIN, GUN_PITCH_UP)
 	gun_yaw = side * a2
 	gun_pitch = clampf(p2, GUN_PITCH_MIN, gun_pitch_max())

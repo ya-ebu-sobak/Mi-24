@@ -132,14 +132,33 @@ func setup(sim_ref, ctl_ref) -> void:
 	else:
 		sim.weapons.muzzle_of = cockpit.gun_muzzle_body
 		sim.weapons.flash_of = cockpit.flash_muzzle
+	# ---- ИЗМЕНЕНО: две шины — глухая Cockpit (двигатель) и светлая CockpitSfx (оружие);
+	# локальная var lp переименована в lpf, чтобы не затенять поле класса.
 	if AudioServer.get_bus_index("Cockpit") == -1:
 		AudioServer.add_bus()
 		var idx := AudioServer.bus_count - 1
 		AudioServer.set_bus_name(idx, "Cockpit")
 		AudioServer.set_bus_send(idx, "Master")
-		var lp := AudioEffectLowPassFilter.new()
-		lp.cutoff_hz = 900.0   # глухая кабина: срезаем почти всё выше гула и лопастей
-		AudioServer.add_bus_effect(idx, lp)
+		var lpf := AudioEffectLowPassFilter.new()
+		lpf.cutoff_hz = 900.0   # глухая кабина: срезаем почти всё выше гула и лопастей
+		AudioServer.add_bus_effect(idx, lpf)
+	if AudioServer.get_bus_index("CockpitSfx") == -1:
+		AudioServer.add_bus()
+		var idx2 := AudioServer.bus_count - 1
+		AudioServer.set_bus_name(idx2, "CockpitSfx")
+		AudioServer.set_bus_send(idx2, "Master")
+		var lpf2 := AudioEffectLowPassFilter.new()
+		lpf2.cutoff_hz = 2800.0   # оружию оставляем верха: шипение струи, треск пушки
+		AudioServer.add_bus_effect(idx2, lpf2)
+	if AudioServer.get_bus_index("CockpitRocket") == -1:
+		AudioServer.add_bus()
+		var idx3 := AudioServer.bus_count - 1
+		AudioServer.set_bus_name(idx3, "CockpitRocket")
+		AudioServer.set_bus_send(idx3, "Master")
+		var lpf3 := AudioEffectLowPassFilter.new()
+		lpf3.cutoff_hz = 1200.0
+		lpf3.db = AudioEffectFilter.FILTER_24DB   # крутой срез: верха уходят полностью, а не «просвечивают»
+		AudioServer.add_bus_effect(idx3, lpf3)
 	snd = AudioStreamPlayer.new()
 	snd.stream = _make_engine_loop()   # один раз считаем секунду звука, дальше она просто зациклена
 	snd.bus = "Cockpit"
@@ -166,6 +185,7 @@ func is_gun_sight() -> bool:
 
 func gun_sens() -> float:
 	return GUN_SENS * (cam.fov / FOV_PILOT)
+	
 
 func apply_look(rel: Vector2) -> void:
 	hat_active = false
@@ -350,8 +370,6 @@ func update(d: float) -> void:
 	else:
 		cb = Basis(rot) * (weapons.gun_basis() if gun_cam else hb)
 	# эффект камеры тепловизора: лёгкое дрожание картинки
-	if gun_cam and thermal_on:
-		cb = cb * Basis.from_euler(Vector3(sin(shake_t * 7.3) * 0.002, sin(shake_t * 5.1) * 0.002, sin(shake_t * 9.7) * 0.0015))
 	cam.global_transform = Transform3D(cb, eye)
 	if cockpit:
 		cockpit.global_transform = Transform3D(Basis(rot), pos)
@@ -394,7 +412,8 @@ func update(d: float) -> void:
 			units.append({"p": Vector2(tg.pos.x, tg.pos.z), "alive": tg.alive,
 				"friend": tg.side != targets.Side.OPFOR})
 		hud.units = units
-	fill_audio()
+	# ---- ИЗМЕНЕНО: передаём dt в fill_audio — сглаживание питча теперь по реальному шагу кадра
+	fill_audio(d)
 	update_reticle(pos, rot, d)
 	update_sight(pos, rot, d)
 	if hud.thermal:
@@ -567,7 +586,7 @@ func update_reticle(pos: Vector3, rot: Quaternion, d: float) -> void:
 			_reticle_smooth[i] = _reticle_smooth[i].lerp(poly[i], k)
 	hud.glass_poly = _reticle_smooth
 	hud.reticle_visible = true
-	
+
 # Тепловизор: «горячие пятна» только юнитов (техника и пехота, свои и чужие).
 # Здания и рельеф в кадре остаются холодными — их подсвечивает шейдер HUD.
 func _update_heat_spots(targets) -> void:
@@ -655,7 +674,7 @@ func fill_audio(d: float = 0.016) -> void:
 	var target_p := 0.94 + col * 0.08
 	snd.pitch_scale = lerpf(snd.pitch_scale, target_p, 1.0 - exp(-d * 4.0))
 	snd.volume_db = -60.0 if heli.is_crashed else -17.0 + col * 6.0
-	
+
 func _wav_from(buf: PackedFloat32Array, rate: int) -> AudioStreamWAV:
 	var data := PackedByteArray()
 	data.resize(buf.size() * 2)
@@ -683,24 +702,79 @@ func _make_shot() -> AudioStreamWAV:
 		buf[i] = crack * 0.9 + boom * 0.7
 	return _wav_from(buf, rate)
 
-# Пуск ракеты (С-8/ПТУР): ровное шипение работающего реактивного двигателя —
-# без хлопков и без модуляций, двигатель просто включился и тянет ракету
+# Пуск: «рёв» реактивной струи. Тело — глубокий шум до ~400 Гц, средина — резонансный
+# проход, который уезжает вниз (ракета удаляется), верха почти нет.
+# Турбулентность — медленная случайная модуляция громкости, а не периодичная.
 func _make_rocket_launch() -> AudioStreamWAV:
 	var rate := 44100
-	var n := int(rate * 2.2)
+	var n := int(rate * 2.8)
 	var buf := PackedFloat32Array(); buf.resize(n)
 	var rng := RandomNumberGenerator.new(); rng.seed = 37
-	var hiss1 := 0.0
-	var hiss2 := 0.0
+	var b1 := 0.0; var b2 := 0.0        # тело, два полюса (~400 Гц)
+	var low := 0.0; var band := 0.0     # резонансный фильтр («рёв»)
+	var a1 := 0.0; var a2 := 0.0        # лёгкий воздух (~800 Гц), совсем тихо
+	var tn := 0.0                       # медленная турбулентность (~10 Гц)
+	var peak := 0.0
 	for i in n:
 		var t := float(i) / rate
 		var w := rng.randf() * 2.0 - 1.0
-		hiss1 += (w - hiss1) * 0.55         # светлый «сип» выхлопа
-		hiss2 += (w - hiss2) * 0.10         # ровная плотная струя
-		var ign := minf(t * 40.0, 1.0)      # плавный набор тяги
-		var fade := exp(-t * 1.2)           # ракета удаляется
-		buf[i] = (hiss1 * 1.0 + hiss2 * 0.7) * ign * fade
+		b1 += (w - b1) * 0.045
+		b2 += (b1 - b2) * 0.045
+		# резонанс 900 → 380 Гц: тембр темнеет, пока ракета уходит
+		var fc := lerpf(900.0, 380.0, clampf(t / 2.4, 0.0, 1.0))
+		var f := 2.0 * sin(PI * fc / rate)
+		low += f * band
+		var high := w - low - 0.55 * band
+		band += f * high
+		a1 += (w - a1) * 0.12
+		a2 += (a1 - a2) * 0.12
+		tn += ((rng.randf() * 2.0 - 1.0) - tn) * 0.0015
+		var turb := clampf(1.0 + tn * 8.0, 0.5, 1.5)
+		var ign := smoothstep(0.0, 0.35, t)                         # тяга нарастает плавно
+		var whoomp := exp(-t * 6.0) * smoothstep(0.0, 0.05, t)      # мягкий «вумп» в начале
+		var fade := exp(-t * 0.8)
+		var tail := smoothstep(0.0, 0.3, float(n - i) / rate)
+		var s := (b2 * (1.5 + whoomp * 1.5) + band * 1.3 + a2 * 0.3 * exp(-t * 1.5)) * turb * ign * fade * tail
+		buf[i] = s
+		peak = maxf(peak, absf(s))
+	var g := 0.55 / maxf(peak, 0.0001)
+	for i in n:
+		buf[i] *= g
 	return _wav_from(buf, rate)
+
+func _make_rocket_loop() -> AudioStreamWAV:
+	var rate := 44100
+	var n := rate * 2
+	var xf := 8820                    # 200 мс кроссфейда
+	var rng := RandomNumberGenerator.new(); rng.seed = 41
+	var raw := PackedFloat32Array(); raw.resize(n + xf)
+	var a1 := 0.0; var a2 := 0.0
+	var b1 := 0.0; var b2 := 0.0
+	for _w in 4000:                   # прогрев фильтров
+		var w0 := rng.randf() * 2.0 - 1.0
+		a1 += (w0 - a1) * 0.10; a2 += (a1 - a2) * 0.10
+		b1 += (w0 - b1) * 0.03; b2 += (b1 - b2) * 0.03
+	for i in n + xf:
+		var w := rng.randf() * 2.0 - 1.0
+		a1 += (w - a1) * 0.10; a2 += (a1 - a2) * 0.10     # ~700 Гц
+		b1 += (w - b1) * 0.03; b2 += (b1 - b2) * 0.03     # ~200 Гц
+		raw[i] = a2 + b2 * 2.5
+	for i in xf:
+		var k := float(i) / float(xf)
+		raw[i] = raw[i] * sqrt(k) + raw[n + i] * sqrt(1.0 - k)
+	var buf := PackedFloat32Array(); buf.resize(n)
+	var peak := 0.0
+	for i in n:
+		buf[i] = raw[i]
+		peak = maxf(peak, absf(raw[i]))
+	var g := 0.5 / maxf(peak, 0.0001)
+	for i in n:
+		buf[i] *= g
+	var w := _wav_from(buf, rate)
+	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	w.loop_begin = 0
+	w.loop_end = n
+	return w
 
 # Баллистический щелчок: снаряд врага прошёл рядом (как в ARMA)
 func _make_snap() -> AudioStreamWAV:
@@ -730,13 +804,17 @@ func _make_explosion() -> AudioStreamWAV:
 		var sub := sin(TAU * (55.0 - 25.0 * minf(t, 1.0)) * t) * exp(-t * 3.0)
 		buf[i] = (lp1 * 2.2 * env + sub * 0.8)
 	return _wav_from(buf, rate)
-	
+
 var _sfx_shot: AudioStreamWAV
 var _sfx_rocket: AudioStreamWAV
 var _sfx_snap: AudioStreamWAV
 var _sfx_boom: AudioStreamWAV
 var _sfx_pool: Array[AudioStreamPlayer3D] = []
 var _sfx_i := 0
+# ---- ДОБАВЛЕНО: отдельный пул для длинных звуков (ракеты, взрывы),
+# чтобы автомат пушки не обрывал пуск на полуслове.
+var _sfx_long: Array[AudioStreamPlayer3D] = []
+var _sfx_long_i := 0
 
 func _init_sfx() -> void:     # вызовется в setup()
 	_sfx_shot = _make_shot()
@@ -749,6 +827,12 @@ func _init_sfx() -> void:     # вызовется в setup()
 		p.max_distance = 6000.0
 		add_child(p)
 		_sfx_pool.append(p)
+	# ---- ДОБАВЛЕНО: маленький пул для длинных звуков
+	for i in 4:
+		var p := AudioStreamPlayer3D.new()
+		p.max_distance = 6000.0
+		add_child(p)
+		_sfx_long.append(p)
 
 func play_sfx(stream: AudioStream, world_pos: Vector3, db := 0.0, unit := 25.0, bus := "Master") -> void:
 	var p := _sfx_pool[_sfx_i]
@@ -761,13 +845,27 @@ func play_sfx(stream: AudioStream, world_pos: Vector3, db := 0.0, unit := 25.0, 
 	p.global_position = world_pos
 	p.play()
 
-# Звук своего оружия — через шину Cockpit: из кабины всё приглушено.
-# На клиенте выстрелы прилетают событиями net ("r"/"m"/"c") — там те же вызовы.
-func play_cannon_sfx(pos: Vector3) -> void:
-	play_sfx(_sfx_shot, pos, -6.0, 40.0, "Cockpit")
+# ---- ДОБАВЛЕНО: длинные звуки — свой пул, не конфликтуют с пушкой
+func play_long_sfx(stream: AudioStream, world_pos: Vector3, db := 0.0, unit := 25.0, bus := "Master") -> void:
+	var p := _sfx_long[_sfx_long_i]
+	_sfx_long_i = (_sfx_long_i + 1) % _sfx_long.size()
+	p.stream = stream
+	p.unit_size = unit
+	p.volume_db = db
+	p.bus = bus
+	p.pitch_scale = randf_range(0.95, 1.05)
+	p.global_position = world_pos
+	p.play()
 
+# Звук своего оружия — через шину CockpitSfx: из кабины приглушено, но верха сохранены.
+# На клиенте выстрелы прилетают событиями net ("r"/"m"/"c") — там те же вызовы.
+# ---- ИЗМЕНЕНО: пушка переведена на CockpitSfx (900 Гц её глушит).
+func play_cannon_sfx(pos: Vector3) -> void:
+	play_sfx(_sfx_shot, pos, -6.0, 40.0, "CockpitSfx")
+
+# ---- ИЗМЕНЕНО: пуск — на CockpitSfx (шипение живёт в 1–5 кГц) и через длинный пул.
 func play_rocket_sfx(pos: Vector3) -> void:
-	play_sfx(_sfx_rocket, pos, -8.0, 60.0, "Cockpit")
+	play_long_sfx(_sfx_rocket, pos, -12.0, 60.0, "CockpitRocket")
 
 func _on_cannon_fired(pos: Vector3, _vel: Vector3, _shell: int) -> void:
 	play_cannon_sfx(pos)
@@ -777,5 +875,6 @@ func _on_rocket_launched(pos: Vector3, _vel: Vector3, _dir: Vector3, _inherit: V
 
 # Щелчок пролёта чужого снаряда: только вражеские (opfor), свои пули стрелка
 # живут в weapons.gd и здесь не проверяются — своего выстрела щелчком не слышно
+# ---- ИЗМЕНЕНО: щелчок тоже на CockpitSfx — иначе его широкополосный треск срезается.
 func _on_sonic_crack(pos: Vector3) -> void:
-	play_sfx(_sfx_snap, pos, -2.0, 12.0, "Cockpit")
+	play_sfx(_sfx_snap, pos, -2.0, 12.0, "CockpitSfx")
