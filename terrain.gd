@@ -620,7 +620,7 @@ static func bridge_boxes() -> Array:
 			var half := Vector3((hi.x - lo.x) * 0.5 + BRIDGE_HALF, 1.4, (hi.y - lo.y) * 0.5 + BRIDGE_HALF)
 			var c := Vector3((lo.x + hi.x) * 0.5, ymax - 0.4, (lo.y + hi.y) * 0.5)
 			out.append([c, half])
-			i = j   # чанки внахлёст на одну точку — без щелей
+			i = maxi(j, i + 1)   # чанки внахлёст на одну точку; на хвосте шаг >= 1 — без зависания
 	return out
 
 # Полилиния одного ребра (для маршрутов)
