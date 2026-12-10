@@ -182,7 +182,7 @@ class Target:
 	var c_dest_depot := -1       # uid депо-получателя (-1 — не депо)
 	var arrived := false         # доехал (скрыт, груз доставлен)
 
-signal supply_arrived(ammo: float, fuel: float, dest_reg: int, dest_depot: int)
+signal supply_arrived(ammo: float, fuel: float, dest_reg: int, dest_depot: int, conv_uid: int)
 
 var authority := true
 var clock := 0.0
@@ -319,6 +319,15 @@ func _spawn_convoy(sp: Dictionary, rng: RandomNumberGenerator) -> void:
 	tg.node.visible = false
 	tg.pos = Vector3(tg.c_from.x, 0.0, tg.c_from.y)
 	targets.append(tg)
+
+# Конвой в живой мир (такты войны, этап 1 плана): спавн не только на старте вылета.
+# Спек добавляется в specs_used — поздний клиент получит его с событием "w"; сам спек
+# уезжает текущему клиенту событием "cv" (net.gd). seed на uid — детерминизм модели.
+func spawn_convoy(sp: Dictionary) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_used + 913 + int(sp.get("uid", 0))
+	_spawn_convoy(sp, rng)
+	specs_used.append(sp.duplicate(true))
 
 func _spec_center(sp: Dictionary) -> Vector2:
 	return _spec_xy2(sp["center"])
@@ -806,7 +815,7 @@ func _place_convoy(tg: Target) -> void:
 		tg.arrived = true
 		tg.node.visible = false
 		if authority:
-			supply_arrived.emit(tg.c_ammo, tg.c_fuel, tg.c_dest_reg, tg.c_dest_depot)
+			supply_arrived.emit(tg.c_ammo, tg.c_fuel, tg.c_dest_reg, tg.c_dest_depot, tg.uid)
 		return
 	tg.node.visible = true
 	var cln: float = float(tg.c_route["len"])

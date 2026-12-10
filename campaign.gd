@@ -15,22 +15,28 @@ extends RefCounted
 #   seed     — общий seed мира (WORLD_SEED)
 #   created  — unix-время создания (часть имени файла)
 #   sorties  — число записанных вылетов
+#   war_clock — суммарное игровое время войны, сек (такты войны, этап 1 плана)
+#   tick_n   — число исполненных тактов войны
+#   conv_n   — счётчик конвоев за войну (uid конвоя = 9000 + conv_n)
 #   ledger   — журнал истощения: последние LEDGER_MAX записей вылетов
 #              [{n, losses: {opfor, ally}, spent: {opfor, ally}}]
 #   regiments: [{uid, side, type, center: [x, y], ammo: 0..1, fuel: 0..1, morale: 0..1,
 #                fatigue: 0..1, losses: int, units: [{uid, kind, alive}]}]
 #   structures: [{uid, side, kind: depot|factory, center: [x, y], alive, stock}]
-#   convoys   — конвои текущего вылета (транзиентно, строится в build_specs)
+#   convoys   — конвои войны в пути (транзиентно): запускаются тактами войны
+#               (war_tick → _launch_convoys), доехавший/уничтоженный убирается;
+#               недоезжевший к концу вылета продолжает в следующем (t0 = 0)
 #
 # Боезапас (шаг 2): у каждого полка пул б/к ammo (1.0 — полный боекомплект). Хост считает
 # выстрелы полка за вылет (opfor.take_shots(), только местная стрельба ИИ) и record_outcome
 # списывает из пула; пустой пул — полк молчит (opfor.ammo_factor).
 #
 # Логистика (шаг 3): цепочка завод → (конвой) → депо → (конвой) → полки, всё уничтожаемо.
-# Завод производит PRODUCTION за вылет, депо хранит склад; build_specs() (только хост)
-# планирует конвои на вылет и списывает груз со складов при отправке; доставка — в момент
-# прибытия конвоя (targets.supply_arrived): deliver_depot/deliver_regiment. Сбитый конвой =
-# груз потерян. Топливо полка: расход по пройденному пути (FUEL_PER_M), меньше топлива —
+# Завод производит PRODUCTION за такт войны (war_tick), депо хранит склад; конвои запускает
+# такт войны (_launch_convoys, груз списывается при отправке), спавнит их в живой мир
+# main.gd через targets.spawn_convoy (клиенту — событие "cv"); доставка — в момент прибытия
+# конвоя (targets.supply_arrived): deliver_depot/deliver_regiment. Сбитый конвой = потерянный
+# груз (convoy_lost сразу, не в конце вылета). Топливо полка: расход по пройденному пути (FUEL_PER_M), меньше топлива —
 # полк медленнее маневрирует; пополняется конвоями вместе с б/к.
 #
 # Мораль и усталость (шаг 4): мораль падает за потери вылета (MORALE_PER_LOSS),
@@ -44,15 +50,23 @@ const Targets = preload("res://targets.gd")
 
 const SAVE_DIR := "user://campaigns"
 const LOG_DIR := "user://logs"
-const VERSION := 5
+const VERSION := 6
 const POOL_BULLET := 1500.0     # полный б/к полка: столько пуль списывают 1.0 пула
 const POOL_ROCKET := 90.0       # ... столько снарядов/РПГ/снарядов арты
 const LEDGER_MAX := 20
-# Экономика (шаг 6): казна у каждой стороны, доход за записанный вылет; командир
-# покупает пополнения и новые полки между вылетами (build_specs, только хост)
+# Такт войны (этап 1 плана global-campaign-plan.md): война идёт сама, пока идёт
+# вылет — раз в TICK секунд игрового времени хост исполняет такт: производство,
+# доход казны, отдых полков; волна конвоев — раз в CONVOY_EVERY тактов.
+# war_clock — суммарное игровое время войны (сек), живёт в сейве.
+const TICK := 60.0
+const CONVOY_EVERY := 3         # волна конвоев раз в 3 такта (3 мин войны)
+const CONVOY_DELAY := 5.0       # конвой выезжает через 5 с после такта (запас на рассылку)
+# Экономика (шаг 6): казна у каждой стороны; доход идёт каждый такт войны
+# (war_tick), командир покупает пополнения и новые полки между вылетами
+# (_command_phase в build_specs, только хост)
 const MONEY_START := 12.0
-const MONEY_INCOME := 3.0        # базовый доход за записанный вылет
-const MONEY_PER_FACTORY := 1.5   # надбавка за каждый работающий завод
+const MONEY_INCOME := 0.5        # базовый доход за такт войны
+const MONEY_PER_FACTORY := 0.25  # надбавка за каждый работающий завод за такт
 const COST := {"tank": 3.0, "brdm": 1.5, "truck": 1.0, "squad": 1.0, "aa": 2.5, "arty": 2.5}
 const NEW_REG_COST := 14.0       # сформировать новый полк (сокращённый состав)
 const NEW_REG_CAP := 6           # максимум живых полков у стороны
@@ -66,25 +80,25 @@ const DEPOT_START := 1.5        # склад депо на начало войн
 const DEPOT_CAP := 3.0
 const FACTORY_START := 1.0
 const FACTORY_CAP := 5.0
-const PRODUCTION := 0.6         # завод производит за вылет
+const PRODUCTION := 0.1         # завод производит за такт войны
 const CONVOY_CARGO := 0.5       # завод → депо за рейс
 const REG_DELIVERY := 0.3       # депо → полк за рейс (б/к)
 const REG_FUEL := 0.25          # ... и топливо едет вместе с б/к
-const CONVOY_T0 := 25.0         # первый конвой выезжает через 25 с после старта вылета
-const CONVOY_GAP := 20.0        # интервал выезда конвоев
 const FUEL_PER_M := 1.0 / 30000.0   # полный бак ≈ 30 км марша
 # Мораль (шаг 4): 1.0 — боевой дух, 0.0 — разбит
 const MORALE_PER_LOSS := 0.04   # падение духа за потерю юнита за вылет
-const MORALE_REST := 0.05       # восстановление духа за вылет (отдых)
+const MORALE_REST := 0.01       # восстановление духа за такт войны (отдых)
 const MORALE_SUPPLY := 0.10     # подъём духа от прибывшего конвоя с б/к
 const ROUTE := 0.3              # ниже — полк сломлен: отступает (см. targets.ROUTE_MORALE)
 const MORALE_FIRE := 0.6        # нижняя граница темпа огня от духа (0.6 при духе 0)
 # Усталость (шаг 4): 0.0 — свежие, 1.0 — измотаны
 const FATIGUE_PER_M := 1.0 / 60000.0   # марш 30 км → усталость 0.5
-const FATIGUE_REST := 0.2       # отдых за вылет
+const FATIGUE_REST := 0.03      # отдых за такт войны
 const FATIGUE_FIRE := 0.5       # макс. штраф темпа огня от усталости
 
 var state := {}
+var _tick_acc := 0.0             # накопитель игрового времени до следующего такта
+var _conv_lost := 0              # конвои, потерянные с последнего record_outcome (для ledger)
 
 func new_campaign(world_seed: int) -> void:
 	var uid := 0
@@ -100,7 +114,10 @@ func new_campaign(world_seed: int) -> void:
 			"ammo": 1.0, "fuel": 1.0, "morale": 1.0, "fatigue": 0.0, "losses": 0, "units": units})
 	state = {"version": VERSION, "seed": world_seed, "created": Time.get_unix_time_from_system(),
 		"sorties": 0, "ledger": [], "money": [MONEY_START, MONEY_START], "log": [], "log_n": 0,
+		"war_clock": 0.0, "tick_n": 0, "conv_n": 0,
 		"regiments": regs, "structures": _default_structures(), "convoys": []}
+	_tick_acc = 0.0
+	_conv_lost = 0
 	log_event("Война началась. Полки заняли позиции на границе.")
 
 # Структуры логистики на начало войны: у каждой стороны депо в тылу и далёкий завод
@@ -117,7 +134,8 @@ func _default_structures() -> Array:
 		uid += 1
 	return out
 
-# Миграция старых сейвов: v1 (без б/к и журнала) и v2 (без логистики) — v3
+# Миграция старых сейвов: v1 (без б/к и журнала) и v2 (без логистики) — v3,
+# v3 (без экономики и журнала) — v5, v5 (без тактов войны) — v6
 func _migrate() -> void:
 	if int(state.get("version", 0)) >= VERSION:
 		return
@@ -144,6 +162,12 @@ func _migrate() -> void:
 		state["log"] = []
 	if not state.has("log_n"):
 		state["log_n"] = 0
+	if not state.has("war_clock"):
+		state["war_clock"] = 0.0
+	if not state.has("tick_n"):
+		state["tick_n"] = 0
+	if not state.has("conv_n"):
+		state["conv_n"] = 0
 	state["version"] = VERSION
 
 # Фактор б/к для opfor.ammo_factor: {uid юнита: 0..1} — темп огня полка от остатка пула
@@ -161,8 +185,9 @@ func ammo_factors() -> Dictionary:
 	return out
 
 # Спеки для targets.spawn(): только живые юниты; полк без живых не спавнится вовсе.
-# Только хост: планирует конвои на вылет и списывает груз со складов при отправке;
-# клиент получает готовые спеки событием "w".
+# Только хост: командирская фаза и спеки полков/структур; производство и новые конвои
+# живут в тактах войны (war_tick), сюда входят лишь недоезжевшие конвои прошлого
+# вылета (продолжают маршрут с начала вылета). Клиент получает готовые спеки событием "w".
 func build_specs() -> Array:
 	_command_phase()   # командиры сторон: покупки пополнений и приказы полкам (только хост)
 	var specs: Array = []
@@ -180,45 +205,127 @@ func build_specs() -> Array:
 		if reg.has("goal"):
 			sp["goal"] = reg["goal"]
 		specs.append(sp)
-	# производство: завод за вылет делает новую продукцию
-	for st in state.get("structures", []):
-		if str(st["kind"]) == "factory" and bool(st["alive"]):
-			st["stock"] = minf(float(st.get("stock", 0.0)) + PRODUCTION, FACTORY_CAP)
-	# конвои на вылет: завод → депо, затем депо → живые полки; груз списывается при отправке
-	var convoys: Array = []
-	var ci := 0
-	for st in state.get("structures", []):
-		if str(st["kind"]) != "factory" or not bool(st["alive"]):
-			continue
-		var depot = _find_structure(int(st["side"]), "depot")
-		if depot == null or not bool(depot["alive"]) or float(st.get("stock", 0.0)) < 0.1:
-			continue
-		var cargo: float = minf(float(st["stock"]), CONVOY_CARGO)
-		st["stock"] = float(st["stock"]) - cargo
-		convoys.append({"uid": 9000 + ci, "side": int(st["side"]), "kind": "convoy",
-			"from": st["center"], "to": depot["center"], "t0": CONVOY_T0 + CONVOY_GAP * ci,
-			"ammo": cargo, "fuel": 0.0, "dest_reg": -1, "dest_depot": int(depot["uid"])})
-		ci += 1
-	for st in state.get("structures", []):
-		if str(st["kind"]) != "depot" or not bool(st["alive"]):
-			continue
-		var avail: float = float(st.get("stock", 0.0))
-		for reg2 in state.get("regiments", []):
-			if avail < 0.1 or int(reg2["side"]) != int(st["side"]) or not _reg_has_alive(reg2):
-				continue
-			var cargo2: float = minf(avail, REG_DELIVERY)
-			avail -= cargo2
-			st["stock"] = avail
-			convoys.append({"uid": 9000 + ci, "side": int(st["side"]), "kind": "convoy",
-				"from": st["center"], "to": reg2["center"], "t0": CONVOY_T0 + CONVOY_GAP * ci,
-				"ammo": cargo2, "fuel": REG_FUEL, "dest_reg": int(reg2["uid"]), "dest_depot": -1})
-			ci += 1
-	state["convoys"] = convoys
-	specs.append_array(convoys)
+	# недоезжевшие конвои прошлого вылета: едут дальше с начала этого (t0 уже переставлен)
+	for cv in state.get("convoys", []):
+		specs.append(cv)
 	for st in state.get("structures", []):
 		if bool(st["alive"]):
 			specs.append({"uid": int(st["uid"]), "side": int(st["side"]), "kind": str(st["kind"]), "center": st["center"]})
 	return specs
+
+# ---------------------------------------------------------------- такты войны
+# Этап 1 плана global-campaign-plan.md: война не останавливается на время вылета.
+# Хост копит игровое время (dt физики = время симуляции, ускорение R работает само),
+# раз в TICK секунд исполняет такт: производство заводов, доход казны, отдых полков,
+# а раз в CONVOY_EVERY тактов — волну конвоев. Конвои больше не привязаны к вылету:
+# спавнятся в живой мир (targets.spawn_convoy) и уезжают клиенту событием "cv".
+# Возвращает спеки новых конвоев (спавнит их вызывающий — main.gd).
+func war_tick(dt: float, sim_clock: float) -> Array:
+	var launched: Array = []
+	if state.is_empty():
+		return launched
+	state["war_clock"] = float(state.get("war_clock", 0.0)) + dt
+	_tick_acc += dt
+	while _tick_acc >= TICK:
+		_tick_acc -= TICK
+		launched.append_array(_run_tick(sim_clock + CONVOY_DELAY))
+	return launched
+
+func _run_tick(sim_t0: float) -> Array:
+	var tick := int(state.get("tick_n", 0)) + 1
+	state["tick_n"] = tick
+	# производство: завод за такт делает новую продукцию (было — за вылет)
+	var factories := {}
+	for st in state.get("structures", []):
+		if str(st["kind"]) == "factory" and bool(st["alive"]):
+			st["stock"] = minf(float(st.get("stock", 0.0)) + PRODUCTION, FACTORY_CAP)
+			factories[int(st["side"])] = int(factories.get(int(st["side"]), 0)) + 1
+	# казна: доход за такт — базовый + надбавка за каждый работающий завод
+	var mon: Array = state["money"]
+	for side in [Targets.Side.OPFOR, Targets.Side.ALLY]:
+		var inc := MONEY_INCOME + MONEY_PER_FACTORY * float(int(factories.get(side, 0)))
+		mon[side] = _money(side) + inc
+	# отдых: дух и усталость выравниваются каждый такт (было — за вылет)
+	for reg in state.get("regiments", []):
+		if not _reg_has_alive(reg):
+			continue
+		reg["morale"] = clampf(float(reg.get("morale", 1.0)) + MORALE_REST, 0.0, 1.0)
+		reg["fatigue"] = clampf(float(reg.get("fatigue", 0.0)) - FATIGUE_REST, 0.0, 1.0)
+	# волна конвоев раз в CONVOY_EVERY тактов
+	if tick % CONVOY_EVERY == 0:
+		return _launch_convoys(sim_t0)
+	return []
+
+func _launch_convoys(sim_t0: float) -> Array:
+	var out: Array = []
+	var n := int(state.get("conv_n", 0))
+	var convoys: Array = state["convoys"]
+	for st in state.get("structures", []):
+		if str(st["kind"]) != "factory" or not bool(st["alive"]):
+			continue
+		var depot = _find_structure(int(st["side"]), "depot")
+		var stock := float(st.get("stock", 0.0))
+		if depot == null or not bool(depot["alive"]) or stock < 0.1:
+			continue
+		var cargo: float = minf(stock, CONVOY_CARGO)
+		st["stock"] = stock - cargo
+		n += 1
+		var cv := {"uid": 9000 + n, "side": int(st["side"]), "kind": "convoy",
+			"from": st["center"], "to": depot["center"], "t0": sim_t0,
+			"ammo": cargo, "fuel": 0.0, "dest_reg": -1, "dest_depot": int(depot["uid"])}
+		convoys.append(cv)
+		out.append(cv)
+	for st in state.get("structures", []):
+		if str(st["kind"]) != "depot" or not bool(st["alive"]):
+			continue
+		var avail := float(st.get("stock", 0.0))
+		if avail < 0.1:
+			continue
+		# подвоз самому пустому по б/к живому полку своей стороны — конвой за такт-волну
+		var best: Dictionary = {}
+		var best_a := 1.1
+		for reg in state.get("regiments", []):
+			if int(reg["side"]) != int(st["side"]) or not _reg_has_alive(reg):
+				continue
+			var a := float(reg.get("ammo", 1.0))
+			if a < best_a:
+				best_a = a
+				best = reg
+		if best.is_empty():
+			continue
+		var cargo2 := minf(avail, REG_DELIVERY)
+		st["stock"] = avail - cargo2
+		n += 1
+		var cv2 := {"uid": 9000 + n, "side": int(st["side"]), "kind": "convoy",
+			"from": st["center"], "to": best["center"], "t0": sim_t0,
+			"ammo": cargo2, "fuel": REG_FUEL, "dest_reg": int(best["uid"]), "dest_depot": -1}
+		convoys.append(cv2)
+		out.append(cv2)
+	state["conv_n"] = n
+	if not out.is_empty():
+		log_event("Отправлено конвоев с грузом: %d" % out.size())
+	return out
+
+# Конвой доехал (supply_arrived, только хост) — уходит из списка конвоев войны
+func convoy_done(uid: int) -> void:
+	_drop_convoy(uid)
+
+# Конвой уничтожен вживую (targets.destroyed, только хост): груз потерян сразу,
+# не ждать конца вылета
+func convoy_lost(uid: int) -> void:
+	for cv in state.get("convoys", []):
+		if int(cv["uid"]) == uid:
+			_conv_lost += 1
+			_drop_convoy(uid)
+			log_event("Конвой %s уничтожен — груз потерян" % _side_name(int(cv["side"])))
+			return
+
+func _drop_convoy(uid: int) -> void:
+	var kept: Array = []
+	for cv in state.get("convoys", []):
+		if int(cv["uid"]) != uid:
+			kept.append(cv)
+	state["convoys"] = kept
 
 func _find_structure(side: int, kind: String) -> Variant:
 	for st in state.get("structures", []):
@@ -286,9 +393,9 @@ func record_outcome(tg, shots: Dictionary = {}) -> int:
 		reg["ammo"] = clampf(float(reg.get("ammo", 1.0)) - f, 0.0, 1.0)
 		var m: float = float(marched.get(int(reg["uid"]), 0.0))
 		reg["fuel"] = clampf(float(reg.get("fuel", 1.0)) - m * FUEL_PER_M, 0.0, 1.0)
-		# мораль и усталость (шаг 4): потери ломают дух, марши изматывают; между вылетами отдых
-		reg["morale"] = clampf(float(reg.get("morale", 1.0)) - MORALE_PER_LOSS * lost + MORALE_REST, 0.0, 1.0)
-		reg["fatigue"] = clampf(float(reg.get("fatigue", 0.0)) + m * FATIGUE_PER_M - FATIGUE_REST, 0.0, 1.0)
+		# мораль: потери ломают дух (отдых и усталость ведутся тактами войны, war_tick)
+		reg["morale"] = clampf(float(reg.get("morale", 1.0)) - MORALE_PER_LOSS * lost, 0.0, 1.0)
+		reg["fatigue"] = clampf(float(reg.get("fatigue", 0.0)) + m * FATIGUE_PER_M, 0.0, 1.0)
 		if centers.has(int(reg["uid"])):
 			reg["center"] = centers[int(reg["uid"])]
 	for st in state.get("structures", []):
@@ -296,28 +403,22 @@ func record_outcome(tg, shots: Dictionary = {}) -> int:
 		st["alive"] = bool(alive.get(int(st["uid"]), was))
 		if was and not bool(st["alive"]):
 			log_event("Уничтожен %s %s" % ["завод" if str(st["kind"]) == "factory" else "склад", _side_name(int(st["side"]))])
-	var conv_lost := 0
+	var conv_lost := _conv_lost
+	# конвои: уничтоженные уже выброшены (convoy_lost), недоезжевшие продолжат
+	# в следующем вылете — выезд в его начале (t0 = 0)
+	var flown: Array = []
 	for cv in state.get("convoys", []):
-		if not bool(alive.get(int(cv["uid"]), true)):
-			conv_lost += 1
-	if conv_lost > 0:
-		log_event("Потеряно конвоев с грузом: %d" % conv_lost)
+		if bool(alive.get(int(cv["uid"]), true)):
+			cv["t0"] = 0.0
+			flown.append(cv)
+	state["convoys"] = flown
+	_conv_lost = 0
 	state["sorties"] = int(state.get("sorties", 0)) + 1
 	var ledger: Array = state.get("ledger", [])
 	ledger.append({"n": int(state["sorties"]), "losses": losses, "spent": spent, "convoys": conv_lost})
 	while ledger.size() > LEDGER_MAX:
 		ledger.pop_front()
 	state["ledger"] = ledger
-	# экономика (шаг 6): доход за вылет — базовый + надбавка за каждый работающий завод
-	var mf := {}
-	for st2 in state.get("structures", []):
-		if str(st2["kind"]) == "factory" and bool(st2["alive"]):
-			mf[int(st2["side"])] = int(mf.get(int(st2["side"]), 0)) + 1
-	for side in [Targets.Side.OPFOR, Targets.Side.ALLY]:
-		var inc := MONEY_INCOME + MONEY_PER_FACTORY * float(int(mf.get(side, 0)))
-		var mon: Array = state["money"]
-		mon[side] = _money(side) + inc
-		log_event("Казна %s: +%d (всего %d)" % [_side_name(side), roundi(inc), roundi(_money(side))])
 	return int(losses["opfor"]) + int(losses["ally"])
 
 # Журнал войны (шаг 6): запись в state.log (последние LOG_MAX) и дописывание в файл
@@ -500,9 +601,17 @@ func summary() -> String:
 			f_ok += 1
 		else:
 			d_ok += 1
-	return "потерь враг/свои: %d/%d · худший б/к: %d%% · топливо: %d%% · дух: %d%% · усталость: %d%% · заводы %d/2 · депо %d/2 · казна %d/%d" \
-		% [lo, la, roundi(min_a * 100.0), roundi(min_f * 100.0), roundi(min_m * 100.0), roundi(max_t * 100.0), f_ok, d_ok,
+	return "потерь враг/свои: %d/%d · война: %s · худший б/к: %d%% · топливо: %d%% · дух: %d%% · усталость: %d%% · заводы %d/2 · депо %d/2 · казна %d/%d" \
+		% [lo, la, _war_time(), roundi(min_a * 100.0), roundi(min_f * 100.0), roundi(min_m * 100.0), roundi(max_t * 100.0), f_ok, d_ok,
 		roundi(_money(Targets.Side.OPFOR)), roundi(_money(Targets.Side.ALLY))]
+
+# Игровое время войны (war_clock): «3 д. 07:25»
+func _war_time() -> String:
+	var wc := maxf(0.0, float(state.get("war_clock", 0.0)))
+	var days := int(wc / 86400.0)
+	var hh := int(fmod(wc, 86400.0) / 3600.0)
+	var mm := int(fmod(wc, 3600.0) / 60.0)
+	return "%d д. %02d:%02d" % [days, hh, mm]
 
 func _alive_count() -> int:
 	var n := 0
