@@ -61,7 +61,7 @@ const NEW_REG_COMPOSITION := [["tank", 2], ["brdm", 3], ["truck", 4], ["squad", 
 const LOG_MAX := 200
 # Логистика (шаг 3): завод → (конвой) → депо → (конвой) → полки; всё уничтожаемо
 const DEPOT_CENTER := Vector2(5800, -800)     # депо в тылу (зеркалится для другой стороны)
-const FACTORY_CENTER := Vector2(7000, -4500)  # завод очень далеко в глубоком тылу
+const FACTORY_CENTER := Vector2(6900, -900)   # завод в глубоком тылу, у дороги-тупика (7→17 / 8→18)
 const DEPOT_START := 1.5        # склад депо на начало войны (в пулах б/к полка)
 const DEPOT_CAP := 3.0
 const FACTORY_START := 1.0
@@ -551,3 +551,18 @@ static func list_saves() -> Array:
 			out.append(fname.get_basename())
 	out.sort()
 	return out
+
+# Удалить все кампании (кнопка в главном меню) вместе с их журналами. Возвращает число удалённых сейвов.
+static func delete_all_saves() -> int:
+	var n := 0
+	var d := DirAccess.open(SAVE_DIR)
+	if d != null:
+		for fname in d.get_files():
+			if fname.ends_with(".json") and d.remove(fname) == OK:
+				n += 1
+	var dl := DirAccess.open(LOG_DIR)
+	if dl != null:
+		for fname in dl.get_files():
+			if fname.ends_with(".log"):
+				dl.remove(fname)
+	return n

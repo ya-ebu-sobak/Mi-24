@@ -8,6 +8,7 @@ extends Control
 signal mode_selected(mode: int, hard: bool, save: String)
 signal save_requested()
 signal join_requested(ip: String, port: int)
+signal host_requested(port: int, gunner: bool, hard: bool)
 
 enum Mode { BATTLE, CAMPAIGN_NEW, CAMPAIGN_LOAD }
 
@@ -22,9 +23,14 @@ var _pages := {}
 var _bind_btns := {}
 var _save_list: VBoxContainer
 var _save_btn: Button
+var _del_btn: Button
+var _del_arm := false           # подтверждение «удалить все кампании» вторым нажатием
 var _status: Label
 var _join_ip: LineEdit
 var _join_port: LineEdit
+var _host_port: LineEdit
+var _host_role: OptionButton
+var _coop_status: Label
 var _map_info: Label
 var _log_info: Label
 var _log_box: Label
@@ -33,7 +39,8 @@ var strat_map                 # map.gd — карта войны (страниц
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var bg := ColorRect.new()
-	bg.color = Color(0.05, 0.06, 0.045, 0.92)
+	# непрозрачный фон: до начала игры никакого мира и внутриигрового интерфейса не видно
+	bg.color = Color(0.05, 0.06, 0.045, 1.0)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 	var center := CenterContainer.new()
@@ -80,25 +87,62 @@ func _build_coop() -> VBoxContainer:
 	v.add_theme_constant_override("separation", 8)
 	_pages["coop"] = v
 	v.add_child(lbl("Кооп игра", 26))
-	v.add_child(lbl("Локальный игрок — стрелок. Мир (полки, кампания) придёт от хоста.", 14))
+	# --- хост: создаёт игру и выбирает своё место в кабине
+	v.add_child(lbl("Создать игру (хост)", 18))
+	v.add_child(lbl("Хост задаёт мир и выбирает место: пилот или стрелок.", 14))
+	var hr := HBoxContainer.new()
+	hr.add_theme_constant_override("separation", 6)
+	hr.add_child(lbl("Моё место:", 14))
+	_host_role = OptionButton.new()
+	_host_role.add_item("Пилот")
+	_host_role.add_item("Стрелок")
+	_host_role.custom_minimum_size = Vector2(140, 40)
+	hr.add_child(_host_role)
+	hr.add_child(lbl("Порт:", 14))
+	_host_port = LineEdit.new()
+	_host_port.text = "7777"
+	_host_port.custom_minimum_size = Vector2(90, 40)
+	hr.add_child(_host_port)
+	v.add_child(hr)
+	var hb := btn("Создать игру и ждать напарника", _host_coop)
+	v.add_child(hb)
+	v.add_child(HSeparator.new())
+	# --- клиент: подключение к хосту
+	v.add_child(lbl("Подключиться к игре", 18))
+	v.add_child(lbl("Место (пилот или стрелок) назначает хост.", 14))
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 6)
+	h.add_child(lbl("Адрес:", 14))
 	_join_ip = LineEdit.new()
 	_join_ip.text = "127.0.0.1"
 	_join_ip.custom_minimum_size = Vector2(200, 40)
 	h.add_child(_join_ip)
+	h.add_child(lbl("Порт:", 14))
 	_join_port = LineEdit.new()
 	_join_port.text = "7777"
 	_join_port.custom_minimum_size = Vector2(90, 40)
 	h.add_child(_join_port)
 	v.add_child(h)
 	v.add_child(btn("Подключиться", _join_coop))
+	_coop_status = lbl("", 13)
+	_coop_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_coop_status.custom_minimum_size = Vector2(460, 0)
+	v.add_child(_coop_status)
 	v.add_child(btn("Назад", func(): _show("main")))
 	return v
+
+func _host_coop() -> void:
+	var p := _host_port.text.strip_edges().to_int()
+	var port := clampi(p, 1, 65535) if p > 0 else 7777
+	host_requested.emit(port, _host_role.selected == 1, _hard.button_pressed)
 
 func _join_coop() -> void:
 	var p := _join_port.text.strip_edges().to_int()
 	join_requested.emit(_join_ip.text.strip_edges(), clampi(p, 1, 65535) if p > 0 else 7777)
+
+func set_coop_status(t: String) -> void:
+	if _coop_status != null:
+		_coop_status.text = t
 
 func _build_campaign() -> VBoxContainer:
 	var v := VBoxContainer.new()
@@ -117,8 +161,23 @@ func _build_campaign() -> VBoxContainer:
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status.custom_minimum_size = Vector2(460, 0)
 	v.add_child(_status)
+	_del_btn = btn("Удалить все кампании", _delete_all)
+	_del_btn.custom_minimum_size = Vector2(320, 40)
+	v.add_child(_del_btn)
 	v.add_child(btn("Назад", func(): _show("main")))
 	return v
+
+# Удаление всех кампаний с подтверждением вторым нажатием
+func _delete_all() -> void:
+	if not _del_arm:
+		_del_arm = true
+		_del_btn.text = "Удалить ВСЕ кампании и журналы? Нажми ещё раз"
+		return
+	_del_arm = false
+	_del_btn.text = "Удалить все кампании"
+	var n: int = Campaign.delete_all_saves()
+	_status.text = "Удалено кампаний: %d." % n if n > 0 else "Сохранений не было."
+	_refresh_saves()
 
 func _build_controls() -> VBoxContainer:
 	var v := VBoxContainer.new()
@@ -157,8 +216,17 @@ func _show(which: String) -> void:
 	if which == "camp":
 		_save_btn.visible = campaign_active
 		_refresh_saves()
+	else:
+		# уходим со страницы кампаний — снимаем подтверждение удаления
+		if _del_btn != null:
+			_del_arm = false
+			_del_btn.text = "Удалить все кампании"
 	if which == "map" and strat_map != null:
 		strat_map.queue_redraw()
+
+# Главное меню с начала: сбрасывает страницу на выбор режима (после «Выйти в меню»)
+func show_main() -> void:
+	_show("main")
 
 func _refresh_saves() -> void:
 	for c in _save_list.get_children():

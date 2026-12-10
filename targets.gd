@@ -285,7 +285,8 @@ func _spawn_structure(sp: Dictionary, kind: String, rng: RandomNumberGenerator) 
 	_bake_tint = TINT_FOE if tg.side == Side.OPFOR else TINT_ALLY
 	tg.node = _make_node(kind, rng)
 	add_child(tg.node)
-	var c := _spec_center(sp)
+	# постройка у дороги: подтягиваем к полотну и ставим у обочины
+	var c := _on_road(_spec_center(sp), ROADSIDE_OFF)
 	_set_ground(tg, c, -c)
 	targets.append(tg)
 
@@ -327,13 +328,34 @@ func _spec_xy2(c) -> Vector2:
 		return c
 	return Vector2(float(c[0]), float(c[1]))
 
+# Колонны и постройки стоят на дорогах: центр подтягивается к ближайшей дороге.
+# Чистая функция координат — у хоста и клиента одинаковая, детерминизм коопа сохранён.
+const ROADSIDE_OFF := 18.0   # отступ постройки от оси дороги (полотно 7 м + габарит)
+
+func _on_road(c: Vector2, off := 0.0) -> Vector2:
+	var p := Terrain.nearest_road_point(c.x, c.y, 4000.0)
+	if p == Vector2.ZERO:
+		return c
+	if off == 0.0:
+		return p
+	# постройка — у обочины: сдвиг от точки на дороге в сторону исходного центра
+	var d := c - p
+	if d.length_squared() < 0.25:
+		d = Vector2(0.0, 1.0)
+	return p + d.normalized() * off
+
 func _spawn_regiment(side, type: String, center: Vector2, rng: RandomNumberGenerator, units: Array = [],
 		reg_uid: int = -1, fuel: float = 1.0, morale: float = 1.0, fatigue: float = 0.0,
 		order: String = "", goal = null) -> void:
 	var reg := Regiment.new()
 	reg.side = side
 	reg.type = type
-	reg.center = center
+	# колонна стоит на дороге: центр подтягиваем к полотну, направление — вдоль дороги
+	reg.center = _on_road(center)
+	var rdir := Terrain.road_dir(reg.center.x, reg.center.y)
+	if rdir != Vector2.ZERO:
+		reg.fdir = rdir
+		reg.mdir = rdir
 	reg.uid = reg_uid
 	reg.fuel = clampf(fuel, 0.0, 1.0)
 	reg.morale = clampf(morale, 0.0, 1.0)
@@ -347,12 +369,12 @@ func _spawn_regiment(side, type: String, center: Vector2, rng: RandomNumberGener
 	reg.fdir = Vector2.from_angle(reg.phase)
 	reg.mdir = reg.fdir
 	# приказ командира (шаг 6): цель берём из спеков (у клиента те же спеки — марш одинаков)
-	reg.base_center = center
+	reg.base_center = reg.center
 	reg.move_t = clock
 	if order != "" and goal != null:
 		reg.order = order
 		reg.goal = _spec_xy2(goal)
-		reg.has_goal = reg.goal.distance_to(center) > 50.0
+		reg.has_goal = reg.goal.distance_to(reg.center) > 50.0
 	regiments.append(reg)
 	# units — список выживших юнитов из кампании (с постоянными uid); пусто — полный состав полка
 	var list: Array = units
@@ -812,7 +834,8 @@ func _place_vehicle(tg: Target) -> void:
 
 # Слот машины в колонне: точка на пути якоря на COL_SPACING·(номер+1) позади.
 # Марш по дороге — точка маршрута; пока колонна не втянулась на маршрут, хвост
-# уходит назад от старта; стоянка — точка на дуге круга позади якоря.
+# уходит назад от старта; стоянка — колонна вдоль дороги позади якоря (в бою
+# стягивается к центру, как бывшая дуга).
 func _march_slot(reg: Regiment, tg: Target) -> Vector2:
 	var back := float(tg.march_idx + 1) * COL_SPACING
 	if reg.on_route and reg.route != null and reg.route_len > 1.0:
@@ -820,10 +843,8 @@ func _march_slot(reg: Regiment, tg: Target) -> Vector2:
 		if s >= 0.0:
 			return Terrain.path_point(reg.route, s)
 		return Terrain.path_point(reg.route, 0.0) + _march_dir0(reg) * (-s)
-	var dirn := 1.0 if reg.omega >= 0.0 else -1.0
-	var a2 := reg.phase + reg.omega * clock - dirn * back / maxf(reg.r_path, 1.0)
 	var hold := 1.0 - reg.st
-	return reg.center + Vector2(cos(a2), sin(a2)) * reg.r_path * hold
+	return reg.center + reg.mdir * (-back * hold)
 
 # Направление маршрута у его старта (хвост колонны до въезда на маршрут).
 func _march_dir0(reg: Regiment) -> Vector2:

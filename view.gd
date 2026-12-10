@@ -164,6 +164,7 @@ func setup(sim_ref, ctl_ref) -> void:
 	snd.bus = "Cockpit"
 	add_child(snd)
 	snd.play()
+	# в главном меню звука нет: main сразу вызывает set_audio(false)
 	_init_sfx()
 	sim.weapons.cannon_fired.connect(_on_cannon_fired)
 	sim.weapons.rocket_launched.connect(_on_rocket_launched)
@@ -675,6 +676,15 @@ func fill_audio(d: float = 0.016) -> void:
 	var target_p := 0.94 + col * 0.08
 	snd.pitch_scale = lerpf(snd.pitch_scale, target_p, 1.0 - exp(-d * 4.0))
 	snd.volume_db = -60.0 if heli.is_crashed else -17.0 + col * 6.0
+
+# Звук двигателя только в игре: в главном меню тишина (main.gd: _begin/to_menu)
+func set_audio(on: bool) -> void:
+	if snd == null:
+		return
+	if on and not snd.playing:
+		snd.play()
+	elif not on and snd.playing:
+		snd.stop()
 
 func _wav_from(buf: PackedFloat32Array, rate: int) -> AudioStreamWAV:
 	var data := PackedByteArray()
