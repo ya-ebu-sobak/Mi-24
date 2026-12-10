@@ -23,6 +23,7 @@ var menu                           # menu.gd — главное меню (ста
 var campaign                       # campaign.gd — активная кампания; null вне кампании
 var started := false               # игра стоит, пока в главном меню не выбран режим
 var hardcore := false              # хардкор (шаг 6): без меток; карта войны — в режиме разведки
+var time_k := 1.0                  # ускорение времени (R): 1 — обычно, 2 — весь мир вдвое быстрее
 
 func _ready() -> void:
 	sim = Sim.new()
@@ -114,6 +115,8 @@ func _on_menu_join(ip: String, port: int) -> void:
 func to_menu() -> void:
 	net.leave()
 	started = false
+	time_k = 1.0
+	Engine.time_scale = 1.0
 	view.hud.crash_msg = ""
 	view.hud.open_start()
 	menu.visible = true
@@ -201,8 +204,11 @@ func _unhandled_input(e: InputEvent) -> void:
 		return
 	if e is InputEventKey and e.pressed and not e.echo:
 		if e.keycode == KEY_R and not net.is_client():
-			# рестарт вертолёта: в соло и у пилота-хоста в коопе (клиенту состояние придёт со снапшотами)
-			sim.reset()
+			# ускорение времени ×2 (весь мир: вертолёт, техника, снаряды, эффекты).
+			# Респавн переехал в меню F1; клиенту ускорение приходит со снапшотами.
+			time_k = 2.0 if time_k < 1.5 else 1.0
+			Engine.time_scale = time_k
+			view.hud.time_k = time_k
 		elif e.keycode == KEY_F1 or e.keycode == KEY_ESCAPE:
 			view.hud.toggle_menu()
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if view.hud.menu_open else Input.MOUSE_MODE_CAPTURED
