@@ -16,7 +16,9 @@ extends Node
 #     Раскладка: [0] t; [1..3] pos; [4..6] vel; [7..10] rot xyzw; [11..14] ic/ip/ir/iy;
 #     [15] cr (0/1); [16] длина cm; затем коды символов cm; затем am, ghe, gap (пулы пушки),
 #     atm (боезапас ПТУР), dg (5 живучестей узлов damage.gd),
-#     kl0, kl1, ck; затем число целей и их состояние (targets.snapshot(): пары [hp, aux]). На клиенте декодируется обратно в словарь.
+#     kl0, kl1, ck; затем число целей и их состояние (targets.snapshot(): пары [hp, aux]);
+#     затем ts — ускорение времени хоста (R, Engine.time_scale: 1 или 2). На клиенте декодируется
+#     обратно в словарь.
 #     Наводка турели: клиент — авторитет (локальное prediction + абсолютные углы в actions),
 #     хост выставляет их напрямую и стреляет по ним.
 #   хост -> клиент, по событию, reliable: выстрел —
@@ -28,7 +30,8 @@ extends Node
 #     (значение ≥ 20 — тяжёлый артиллерийский снаряд, у клиента длиннее время жизни/дальность).
 #     "w" — мир для подключившегося клиента (JSON: seed + спеки полков из кампании/случайной
 #     битвы); хост шлёт при peer_connected, клиент переспавнивает targets — иначе пары
-#     [hp, aux] снапшота по индексам не сойдутся. Кампания в снапшот не входит.
+#     [hp, aux] снапшота по индексам не сойдутся. "k" — киллфид на клиент (убийство
+#     игроком: кто убил в shell, тип цели в data). Кампания в снапшот не входит.
 #
 # Детерминизм: WORLD_SEED общий — мир и спавн целей одинаковы; движение целей —
 # функция targets.clock, он правится снапшотом только при заметном расхождении.
@@ -132,6 +135,7 @@ func leave() -> void:
 	_play_t = -1.0
 	ping_ms = -1
 	_corr = Vector3.ZERO
+	Engine.time_scale = 1.0
 	_apply_role_flags()
 	state_changed.emit()
 
@@ -223,6 +227,10 @@ func _wire() -> void:
 	sim.weapons.cannon_fired.connect(func(p: Vector3, v: Vector3, sh: int): _send_event("c", p, v, Vector3.ZERO, Vector3.ZERO, sh))
 	sim.opfor.fired_bullet.connect(func(p: Vector3, v: Vector3): _send_event("g", p, v))
 	sim.opfor.fired_rocket.connect(func(p: Vector3, v: Vector3, d: Vector3, pw: float): _send_event("o", p, v, d, Vector3.ZERO, int(pw * 10.0)))
+	# киллфид: только убийства игроками — дублируем клиенту событием "k" (kind в data, кто убил в shell)
+	sim.targets.destroyed.connect(func(id: int, killer: int):
+		if killer >= 0 and killer <= 1 and sim.targets.is_foe(id):
+			_send_event("k", Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, killer, sim.targets.kind_of(id)))
 
 # Действия хоста-пилота + действия стрелка по сети в один словарь для sim.step
 func _merge(a: Dictionary) -> Dictionary:
@@ -301,6 +309,11 @@ func _rpc_event(kind: String, pos: Vector3, vel: Vector3, dir: Vector3 = Vector3
 			var parsed = JSON.parse_string(data)
 			if typeof(parsed) == TYPE_DICTIONARY:
 				sim.targets.load_world(int(parsed.get("seed", 0)), parsed.get("specs", []))
+		"k":
+			# киллфид хоста: только убийства игроками (kind в data, кто убил в shell)
+			sim.kill_log.append({"kind": data, "killer": shell, "t": sim.targets.clock})
+			if sim.kill_log.size() > 40:
+				sim.kill_log.pop_front()
 
 func _send_actions(a: Dictionary) -> void:
 	if multiplayer.has_multiplayer_peer() and not multiplayer.get_peers().is_empty():
@@ -335,6 +348,7 @@ func _encode_snapshot() -> PackedFloat32Array:
 	var tg := PackedFloat32Array(sim.targets.snapshot())
 	p.append(float(tg.size()))
 	p.append_array(tg)
+	p.append(float(Engine.time_scale))
 	return p
 
 # Обратно в словарь для буфера интерполяции (формат прежний)
@@ -348,6 +362,10 @@ func _decode_snapshot(p: PackedFloat32Array) -> Dictionary:
 	var tg_n := int(p[i + 12])
 	var tg: Array = []
 	tg.assign(p.slice(i + 13, i + 13 + tg_n))
+	# ts — ускорение времени хоста (в снапшоте с конца; в старом формате нет — 1.0)
+	var ts := 1.0
+	if p.size() > i + 13 + tg_n:
+		ts = float(p[i + 13 + tg_n])
 	return {
 		"t": float(p[0]),
 		"pos": Vector3(p[1], p[2], p[3]),
@@ -359,7 +377,7 @@ func _decode_snapshot(p: PackedFloat32Array) -> Dictionary:
 		"am": int(p[i]), "ghe": int(p[i + 1]), "gap": int(p[i + 2]),
 		"atm": int(p[i + 3]),
 		"dg": p.slice(i + 4, i + 9),
-		"kl": kl, "ck": float(p[i + 11]), "tg": tg,
+		"kl": kl, "ck": float(p[i + 11]), "tg": tg, "ts": ts,
 	}
 
 func _send_event(kind: String, pos: Vector3, vel: Vector3, dir: Vector3 = Vector3.ZERO,
@@ -425,3 +443,9 @@ func _play(dt: float) -> void:
 	tg.apply_snapshot(b["tg"])
 	if absf(tg.clock - float(b["ck"])) > CLOCK_EPS:
 		tg.set_clock(float(b["ck"]))
+	# ускорение времени — состояние мира, хост задаёт (R), клиент зеркалит
+	var ts: float = float(b.get("ts", 1.0))
+	if absf(Engine.time_scale - ts) > 0.01:
+		Engine.time_scale = ts
+		if view != null and view.hud != null:
+			view.hud.time_k = ts

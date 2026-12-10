@@ -48,9 +48,10 @@ func _on_target_destroyed(id: int, killer: int) -> void:
 	# в счёт идут только сбитые юниты противника (союзники — зеркальные, но не цель)
 	if killer >= 0 and killer < kills.size() and targets.is_foe(id):
 		kills[killer] += 1
-	kill_log.append({"kind": targets.kind_of(id), "killer": killer, "t": targets.clock})
-	if kill_log.size() > 40:
-		kill_log.pop_front()
+		# киллфид: только убийства игроками (пилот/стрелок), гаснет со временем (hud.gd)
+		kill_log.append({"kind": targets.kind_of(id), "killer": killer, "t": targets.clock})
+		if kill_log.size() > 40:
+			kill_log.pop_front()
 
 func step(dt: float, a: Dictionary) -> void:
 	var aim: Vector2 = a["aim"]
@@ -66,9 +67,9 @@ func step(dt: float, a: Dictionary) -> void:
 	var seat: int = a.get("seat", 0)
 	weapons.step(dt, a["rocket"], a["cannon"], a.get("rocket_by", seat), a.get("cannon_by", seat))
 	opfor.step(dt)   # огонь врагов — только на авторитете; клиент получает визуал по событиям net.gd
-	# ремонт на базе: стоит на площадке у базы — узлы восстанавливаются
+	# ремонт: стоит на площадке у базы или на авиабазе подскока — узлы восстанавливаются
 	if heli.agl() < 3.0 and heli.vel.length() < 2.0 \
-			and Vector2(heli.pos.x, heli.pos.z).distance_to(Terrain.BASE) < 120.0:
+			and Terrain.near_pad(heli.pos.x, heli.pos.z, 120.0):
 		heli.dmg.repair(dt)
 	if heli.is_crashed:
 		if a["reset_pad"]:
@@ -81,5 +82,8 @@ func reset() -> void:
 
 func respawn() -> void:
 	targets.respawn()
+	opfor.cd.clear()
+	opfor.sight.clear()
+	opfor.zeroing.clear()
 	kills = [0, 0]
 	kill_log.clear()

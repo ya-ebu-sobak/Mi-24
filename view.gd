@@ -401,6 +401,7 @@ func update(d: float) -> void:
 	hud.kills = sim.kills
 	hud.thermal = thermal_on and gun_cam
 	hud.kill_log = sim.kill_log
+	hud.clock = targets.clock
 	if hud.map_open:
 		hud.heli_pos = Vector2(pos.x, pos.z)
 		var fwd := rot * Vector3(0, 0, -1)
@@ -409,7 +410,8 @@ func update(d: float) -> void:
 		var units := []
 		for tg in targets.targets:
 			units.append({"p": Vector2(tg.pos.x, tg.pos.z), "alive": tg.alive,
-				"friend": tg.side != targets.Side.OPFOR})
+				"friend": tg.side != targets.Side.OPFOR,
+				"kind": tg.kind, "hp": tg.hp / maxf(tg.max_hp, 1.0)})
 		hud.units = units
 	# ---- ИЗМЕНЕНО: передаём dt в fill_audio — сглаживание питча теперь по реальному шагу кадра
 	fill_audio(d)

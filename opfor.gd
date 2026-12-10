@@ -102,6 +102,16 @@ const AIM_BAD := 2.0              # множитель разброса в мо�
 const CANNON_SPREAD := 0.012
 const RPG_SPREAD := 0.015
 
+# Турели техники: ограниченная скорость поворота — вблизи быстрый вертолёт
+# уходит из-под стволов, пулемёты не успевают довернуть (пехота целится мгновенно).
+const TURRET_TRACK := 0.9         # рад/с — скорость поворота турелей/пулемётов техники
+# Пристрелка ПВО: начальная точность втрое хуже, с каждым выстрелом растёт,
+# максимум примерно за 30 секунд непрерывной стрельбы, без огня — спадает.
+const SPREAD_BAD := 3.0           # множитель разброса до пристрелки
+const ZERO_TIME := 30.0           # секунд стрельбы до максимальной точности
+const ZERO_COOL := 45.0           # за столько секунд без огня пристрелка спадает до нуля
+const ZERO_REST := 1.5            # пауза после выстрела, после которой начинается спад
+
 class Bullet:
 	var pos: Vector3
 	var vel: Vector3
@@ -141,6 +151,7 @@ var shots := {}                   # uid цели -> {b, r} выстрелов з
 var bullets: Array = []
 var _fx_live := 0                 # число живых искр (лимит)
 var sight := {}                   # id цели -> {t, cd, vis, react}: обнаружение вертолёта
+var zeroing := {}                 # id цели -> {z, ft}: пристрелка ПВО (z — накопленное время огня)
 var _aim_k := 1.0                 # множитель разброса текущего юнита (растёт, пока цель не отслежена)
 var rockets: Array = []
 var tracer_mesh: BoxMesh
@@ -221,6 +232,7 @@ func _ai(dt: float) -> void:
 		var vs_heli: bool = heli_ok and targets.is_foe(tg.id)
 		_aim_k = 1.0
 		if vs_heli:
+			_zero_cool(tg, udt)   # без огня пристрелка постепенно спадает
 			var k := _awareness(tg, udt)
 			if k < 0.0:
 				vs_heli = false   # вертолёта не видят (далеко, за рельефом или ещё не среагировали)
@@ -229,17 +241,17 @@ func _ai(dt: float) -> void:
 		match tg.kind:
 			"tank":
 				if vs_heli:
-					_mg_ai(tg, udt, "mg", MG_RANGE, MG_BURST, MG_TEMPO * tempo_k, MG_INTERVAL * tempo_k, MG_SPREAD, MG_SPEED, MG_DMG)
+					_mg_ai(tg, udt, "mg", MG_RANGE, MG_BURST, MG_TEMPO * tempo_k, MG_INTERVAL * tempo_k, MG_SPREAD, MG_SPEED, MG_DMG, -1.0, true, (MG_BURST * MG_TEMPO + MG_INTERVAL) / MG_BURST)
 					_cannon_ai(tg, udt, tempo_k)
 				_ground_mg(tg, udt, "gmg", GROUND_MG_BURST, MG_TEMPO * tempo_k, GROUND_MG_INTERVAL * tempo_k, MG_SPREAD, MG_SPEED)
 				_ground_cannon(tg, udt, tempo_k)
 			"brdm":
 				if vs_heli:
-					_mg_ai(tg, udt, "mg", MG_RANGE * 0.85, MG_BURST, MG_TEMPO * tempo_k, MG_INTERVAL * tempo_k, MG_SPREAD, MG_SPEED, MG_DMG)
+					_mg_ai(tg, udt, "mg", MG_RANGE * 0.85, MG_BURST, MG_TEMPO * tempo_k, MG_INTERVAL * tempo_k, MG_SPREAD, MG_SPEED, MG_DMG, -1.0, true, (MG_BURST * MG_TEMPO + MG_INTERVAL) / MG_BURST)
 				_ground_mg(tg, udt, "gmg", GROUND_MG_BURST, MG_TEMPO * tempo_k, GROUND_MG_INTERVAL * tempo_k, MG_SPREAD, MG_SPEED)
 			"aa":
 				if vs_heli:
-					_mg_ai(tg, udt, "ac", AC_RANGE, AC_BURST, AC_TEMPO * tempo_k, AC_INTERVAL * tempo_k, AC_SPREAD, AC_SPEED, AC_DMG)
+					_mg_ai(tg, udt, "ac", AC_RANGE, AC_BURST, AC_TEMPO * tempo_k, AC_INTERVAL * tempo_k, AC_SPREAD, AC_SPEED, AC_DMG, -1.0, true, (AC_BURST * AC_TEMPO + AC_INTERVAL) / AC_BURST)
 				_ground_mg(tg, udt, "gmg", AC_BURST, AC_TEMPO * tempo_k, GROUND_MG_INTERVAL * tempo_k, AC_SPREAD, AC_SPEED)
 			"squad":
 				if not targets.is_exposed(tg):
@@ -283,41 +295,90 @@ func _can_see(tg) -> bool:
 	return true
 
 # Очередь из пулемёта/автомата/зенитки: tracers с упреждением и разбросом.
+# tracked — турель техники: поворот с ограниченной скоростью + пристрелка (ПВО);
+# пехота целится мгновенно.
 func _mg_ai(tg, dt: float, key: String, r_max: float, burst: int, tempo: float, interval: float,
-		spread: float, speed: float, dmg: float, agl_max := -1.0) -> void:
+		spread: float, speed: float, dmg: float, agl_max := -1.0, tracked := false,
+		zero_gain := 0.0) -> void:
 	var st := _slot(tg, key)
 	st["cd"] -= dt
 	var to_heli: Vector3 = heli.pos - tg.pos
 	if to_heli.length() > r_max or (agl_max > 0.0 and heli.agl() > agl_max):
 		st["left"] = 0
 		return
+	var muzzle: Vector3 = tg.pos + Vector3(0, 1.7, 0)
+	var desired: Vector3 = (heli.pos + heli.vel * (to_heli.length() / speed) * LEAD_K - muzzle).normalized()
+	var aim_dir := desired
+	var zmul := 1.0
+	if tracked:
+		# турель доворачивается непрерывно (каждый тик), с ограниченной скоростью
+		aim_dir = _track(st, desired, dt)
+		zmul = _zero_mul(tg)
 	if st["cd"] > 0.0:
 		return
 	if st["left"] <= 0:
 		st["left"] = burst
-	var muzzle: Vector3 = tg.pos + Vector3(0, 1.7, 0)
-	var dir: Vector3 = (heli.pos + heli.vel * (to_heli.length() / speed) * LEAD_K - muzzle).normalized()
-	var sp := spread * _aim_k
-	dir = (dir + Vector3(rng.randfn(0.0, sp), rng.randfn(0.0, sp), rng.randfn(0.0, sp))).normalized()
+	var sp := spread * _aim_k * zmul
+	dir_shot(aim_dir, sp, speed, muzzle, dmg)
+	_count(tg)
+	if tracked:
+		_zero_shot(tg, zero_gain)
+	st["left"] -= 1
+	st["cd"] = tempo if st["left"] > 0 else interval * rng.randf_range(0.8, 1.3)
+
+# Выстрел из ствола вдоль aim_dir с гауссовым разбросом sp.
+func dir_shot(aim_dir: Vector3, sp: float, speed: float, muzzle: Vector3, dmg: float) -> void:
+	var dir: Vector3 = (aim_dir + Vector3(rng.randfn(0.0, sp), rng.randfn(0.0, sp), rng.randfn(0.0, sp))).normalized()
 	var vel := dir * speed
 	spawn_bullet(muzzle, vel, true, dmg)
 	fired_bullet.emit(muzzle, vel)
-	_count(tg)
-	st["left"] -= 1
-	st["cd"] = tempo if st["left"] > 0 else interval * rng.randf_range(0.8, 1.3)
+
+# Поворот турели к желаемому направлению с ограниченной скоростью (рад/с).
+func _track(st: Dictionary, desired: Vector3, dt: float) -> Vector3:
+	var cur: Vector3 = st.get("aim", desired)
+	var ang := cur.angle_to(desired)
+	if ang > 0.0001:
+		cur = cur.slerp(desired, minf(1.0, TURRET_TRACK * dt / ang))
+	st["aim"] = cur
+	return cur
+
+# Множитель разброса по пристрелке: SPREAD_BAD в начале, 1.0 после ZERO_TIME огня.
+func _zero_mul(tg) -> float:
+	var z: Dictionary = zeroing.get_or_add(tg.id, {"z": 0.0, "ft": 0.0})
+	return lerpf(SPREAD_BAD, 1.0, clampf(float(z["z"]) / ZERO_TIME, 0.0, 1.0))
+
+# Выстрел улучшает пристрелку (gain — средний интервал между выстрелами этого ствола).
+func _zero_shot(tg, gain: float) -> void:
+	var z: Dictionary = zeroing.get_or_add(tg.id, {"z": 0.0, "ft": 0.0})
+	z["z"] = minf(ZERO_TIME, float(z["z"]) + gain)
+	z["ft"] = 0.0
+
+# Спад пристрелки, если ствол молчит (в _ai, раз в тик юнита).
+func _zero_cool(tg, dt: float) -> void:
+	if not zeroing.has(tg.id):
+		return
+	var z: Dictionary = zeroing[tg.id]
+	z["ft"] = float(z["ft"]) + dt
+	if float(z["ft"]) > ZERO_REST:
+		z["z"] = maxf(0.0, float(z["z"]) - dt * ZERO_TIME / ZERO_COOL)
 
 # Пушка танка: одиночный бронебойный снаряд с упреждением.
 func _cannon_ai(tg, dt: float, tempo_k: float = 1.0) -> void:
 	var st := _slot(tg, "cn")
 	st["cd"] -= dt
 	var to_heli: Vector3 = heli.pos - tg.pos
-	if to_heli.length() > CANNON_RANGE or st["cd"] > 0.0:
+	if to_heli.length() > CANNON_RANGE:
+		return
+	# ствол доворачивается непрерывно, с ограниченной скоростью
+	var muzzle: Vector3 = tg.pos + Vector3(0, 2.4, 0)
+	var desired: Vector3 = (heli.pos + heli.vel * (to_heli.length() / CANNON_SPEED) * LEAD_K - muzzle).normalized()
+	var aim_dir := _track(st, desired, dt)
+	if st["cd"] > 0.0:
 		return
 	st["cd"] = CANNON_INTERVAL * tempo_k * rng.randf_range(0.85, 1.2)
-	var muzzle: Vector3 = tg.pos + Vector3(0, 2.4, 0)
-	var dir: Vector3 = (heli.pos + heli.vel * (to_heli.length() / CANNON_SPEED) * LEAD_K - muzzle).normalized()
-	var csp := CANNON_SPREAD * _aim_k
-	dir = (dir + Vector3(rng.randfn(0.0, csp), rng.randfn(0.0, csp), rng.randfn(0.0, csp))).normalized()
+	var csp := CANNON_SPREAD * _aim_k * _zero_mul(tg)
+	_zero_shot(tg, CANNON_INTERVAL)
+	var dir: Vector3 = (aim_dir + Vector3(rng.randfn(0.0, csp), rng.randfn(0.0, csp), rng.randfn(0.0, csp))).normalized()
 	spawn_rocket(muzzle, dir * CANNON_SPEED, true, CANNON_DMG, CANNON_R)
 	fired_rocket.emit(muzzle, dir * CANNON_SPEED, dir, 1.2)
 	_count(tg, true)

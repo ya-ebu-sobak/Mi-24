@@ -39,9 +39,12 @@ var fov := 80.0
 var tgt_alive := 0
 var tgt_total := 0
 var kills := [0, 0]             # сбито по ролям: [пилот, стрелок]
-var kill_log: Array = []        # журнал уничтоженных вертолётом: [{kind, killer, t}]
+var kill_log: Array = []        # киллфид: [{kind, killer, t}] — только убийства игроками, гаснет со временем
+const KILL_LOG_LIFE := 8.0      # сколько секунд запись живёт на экране
+var clock := 0.0                # часы симуляции (для возраста записей киллфида)
+var time_k := 1.0               # ускорение времени (R): 1 или 2
 var map_open := false           # карта на M
-var units: Array = []           # юниты для карты: [{p, alive, friend}]
+var units: Array = []           # юниты для карты: [{p, alive, friend, kind, hp}]
 var heli_pos := Vector2.ZERO
 var heli_fwd := Vector2(0, 1)
 var obs_pos := Vector2.ZERO
@@ -65,6 +68,7 @@ var reticle_visible := false
 var game                          # view.gd — для коопа и статуса сети
 var main_ref                      # main.gd — «Выйти в меню» (to_menu живёт там)
 var obs_btn: Button               # кнопка «Наблюдатель» (видна только в соло)
+var resp_btn: Button               # кнопка «Респавн» (соло и хост; раньше была на R)
 var gun_cam := false               # стрелок сейчас в камере из пушки (зажата ПКМ)
 var start_open := true             # стартовый экран выбора режима ещё не закрыт
 
@@ -170,6 +174,11 @@ func toggle_terrain_map() -> void:
 func _on_to_menu() -> void:
 	if main_ref != null:
 		main_ref.to_menu()
+
+func _on_respawn() -> void:
+	# респавн вертолёта: соло и пилот-хост (клиенту состояние придёт со снапшотами)
+	if game != null and game.net != null and not game.net.is_client() and game.sim != null:
+		game.sim.reset()
 
 # Кнопка «Наблюдатель» в меню F1 (соло): свободный полёт ↔ пилот
 func _on_observer() -> void:
@@ -372,6 +381,12 @@ func build_menu() -> void:
 	obs_btn.pressed.connect(_on_observer)
 	v.add_child(obs_btn)
 
+	resp_btn = Button.new()
+	resp_btn.text = "Респавн (взлететь снова)"
+	resp_btn.custom_minimum_size.x = 460
+	resp_btn.pressed.connect(_on_respawn)
+	v.add_child(resp_btn)
+
 	var wb := Button.new()
 	wb.text = "Выйти в меню"
 	wb.pressed.connect(_on_to_menu)
@@ -518,6 +533,9 @@ func toggle_menu() -> void:
 	ctl.binding = ""
 	if obs_btn != null:
 		obs_btn.visible = game != null and game.net.is_solo()
+	if resp_btn != null:
+		# респавн — в соло и у хоста; клиенту состояние приходит со снапшотами
+		resp_btn.visible = game != null and game.net != null and not game.net.is_client()
 	if menu_open:
 		mode_opt.select(0 if ctl.col_abs else 1)
 		dz_slider.set_value_no_signal(ctl.dead)
@@ -602,22 +620,9 @@ func draw_reticle() -> void:
 			if tri_ok and tri.size() >= 3 and not Geometry2D.triangulate_polygon(tri).is_empty():
 				draw_colored_polygon(tri, bc)
 
-		# Стрелка у края стекла, если расчётная марка вышла за его пределы.
-		if not Geometry2D.is_point_in_polygon(ball_pos, _glass_clip):
-			var direction := ball_pos - _glass_ctr
-			if direction.length() > 1.0:
-				direction = direction.normalized()
-				var segment := _clip_seg(_glass_ctr, _glass_ctr + direction * 6000.0, _glass_clip)
-				if segment.size() == 2:
-					var tip: Vector2 = segment[1]
-					var side := direction.orthogonal()
-					var arrow_poly2 := PackedVector2Array([
-						tip,
-						tip - direction * 16.0 + side * 7.0,
-						tip - direction * 16.0 - side * 7.0
-					])
-					if not Geometry2D.triangulate_polygon(arrow_poly2).is_empty():
-						draw_colored_polygon(arrow_poly2, bc)
+	# Марка за пределами стекла просто уходит за границу (обрезается контуром) —
+	# стрелку-указатель направления не рисуем: при повороте головы параллакс
+	# двигал бы её хаотично.
 
 	# Зелёная марка стрелка на ИЛС пилота — рисуется один раз.
 	if pilot_gun_vis:
@@ -627,54 +632,7 @@ func draw_reticle() -> void:
 			draw_line(pilot_gun_pos + Vector2(5, 0), pilot_gun_pos + Vector2(16, 0), pc, 2.0)
 			draw_line(pilot_gun_pos + Vector2(0, -16), pilot_gun_pos + Vector2(0, -5), pc, 2.0)
 			draw_line(pilot_gun_pos + Vector2(0, 5), pilot_gun_pos + Vector2(0, 16), pc, 2.0)
-		else:
-			var center := _glass_ctr
-			var direction := pilot_gun_pos - center
-			if direction.length() > 1.0:
-				direction = direction.normalized()
-				var segment := _clip_seg(center, center + direction * 6000.0, _glass_clip)
-				if segment.size() == 2:
-					var tip: Vector2 = segment[1]
-					var side := direction.orthogonal()
-					draw_colored_polygon(PackedVector2Array([
-						tip,
-						tip - direction * 16.0 + side * 7.0,
-						tip - direction * 16.0 - side * 7.0
-					]), pc)
 
-func _clip_seg(a: Vector2, b: Vector2, poly: PackedVector2Array) -> Array:
-	# Лианг-Барски по выпуклому контуру: возвращает [p0, p1] видимой части отрезка
-	var n := poly.size()
-	if n < 3:
-		return []
-	var ctr := Vector2.ZERO
-	for p in poly:
-		ctr += p
-	ctr /= float(n)
-	var t0 := 0.0
-	var t1 := 1.0
-	var d := b - a
-	for i in n:
-		var v0 := poly[i]
-		var e := poly[(i + 1) % n] - v0
-		var nn := Vector2(e.y, -e.x)
-		if (ctr - v0).dot(nn) < 0.0:
-			nn = -nn
-		var den := d.dot(nn)
-		var num := (v0 - a).dot(nn)
-		if absf(den) < 0.000001:
-			if num > 0.0:
-				return []
-			continue
-		var tt := num / den
-		if den > 0.0:
-			t0 = maxf(t0, tt)
-		else:
-			t1 = minf(t1, tt)
-	if t0 > t1:
-		return []
-	return [a + d * t0, a + d * t1]
-	
 # Дуга из отрезков, каждый обрезается стеклом тем же _clip01, что и перекрестие.
 func _arc_clipped(c: Vector2, r: float, a0: float, a1: float, col: Color, w: float, steps: int) -> void:
 	var prev := c + Vector2(cos(a0), sin(a0)) * r
@@ -793,6 +751,8 @@ func _draw() -> void:
 	
 	if free_look:
 		draw_string(font, Vector2(0, 66), "СВОБОДНЫЙ ОБЗОР", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 16, Color("9fe0ff"))
+	if time_k > 1.5:
+		draw_string(font, Vector2(0, 88), "УСКОРЕНИЕ ВРЕМЕНИ ×2 (R)", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 16, Color("ffd06a"))
 	draw_string(font, Vector2(vp_size.x - 220, 24), "Цели: %d / %d" % [tgt_alive, tgt_total], HORIZONTAL_ALIGNMENT_RIGHT, 208, 18, Color("ff9a6a"))
 	if game != null and game.net != null and not game.net.is_solo():
 		draw_string(font, Vector2(vp_size.x - 220, 44), "Сбито: пилот %d · стрелок %d" % [kills[0], kills[1]], HORIZONTAL_ALIGNMENT_RIGHT, 208, 14, Color("ffd08a"))
@@ -807,19 +767,23 @@ func _draw() -> void:
 			draw_string(font, Vector2(vp_size.x - 220, 64), "Пинг: …", HORIZONTAL_ALIGNMENT_RIGHT, 208, 14, Color("8a9478"))
 
 
-	# журнал уничтоженных вертолётом (новейшие сверху)
+	# киллфид (новейшие сверху): только убийства игроками, записи гаснут и исчезают
 	var ly := 104.0
 	var shown := 0
 	for i in range(kill_log.size() - 1, -1, -1):
 		if shown >= 6:
 			break
 		var e: Dictionary = kill_log[i]
+		var age: float = maxf(0.0, clock - float(e["t"]))
+		if age >= KILL_LOG_LIFE:
+			continue
+		var a: float = clampf(1.0 - maxf(0.0, age - (KILL_LOG_LIFE - 2.0)) / 2.0, 0.0, 1.0)
 		var who := "—"
 		if int(e["killer"]) == 0:
 			who = "пилот"
 		elif int(e["killer"]) == 1:
 			who = "стрелок"
-		draw_string(font, Vector2(12, ly), "%s уничтожен · %s" % [e["kind"], who], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.75, 0.5))
+		draw_string(font, Vector2(12, ly), "%s уничтожен · %s" % [e["kind"], who], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.75, 0.5, a))
 		ly += 18.0
 		shown += 1
 
@@ -831,7 +795,7 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, vp_size), Color(0.16, 0.03, 0.02, 0.8))
 		draw_string(font, Vector2(0, vp_size.y * 0.5 - 20), "Авария", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 42, Color("ff7a5c"))
 		draw_string(font, Vector2(0, vp_size.y * 0.5 + 20), crash_msg, HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 18, Color.WHITE)
-		draw_string(font, Vector2(0, vp_size.y * 0.5 + 54), "R или кнопка 1 на джойстике — взлететь снова", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 16, Color(0.9, 0.85, 0.7))
+		draw_string(font, Vector2(0, vp_size.y * 0.5 + 54), "Респавн — меню (F1) или кнопка 1 на джойстике", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 16, Color(0.9, 0.85, 0.7))
 	if map_open:
 		_draw_map(vp_size)
 
@@ -858,7 +822,24 @@ func _draw_map(vp: Vector2) -> void:
 		var up: Vector2 = mc + Vector2(u["p"]) * sc
 		if not u["alive"]:
 			continue
+		# объекты: депо/заводы — квадраты с полосой HP; остальная техника — точки
+		var kind: String = str(u.get("kind", ""))
+		if kind == "depot" or kind == "factory":
+			var sz := 6.0 if kind == "depot" else 8.0
+			var oc := Color(0.1, 0.1, 0.12) if u["friend"] else Color(0.2, 0.9, 0.25)
+			draw_rect(Rect2(up - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), oc, false, 1.5)
+			draw_rect(Rect2(up - Vector2(sz * 0.5, sz * 0.5 + 4.0), Vector2(sz * clampf(float(u.get("hp", 0.0)), 0.0, 1.0), 2.0)), oc)
+			continue
 		draw_circle(up, 3.0, Color(0.1, 0.1, 0.12) if u["friend"] else Color(0.2, 0.9, 0.25))
+	# авиабазы подскока (перезарядка и ремонт) и база
+	for ab: Vector2 in Terrain.AIRBASES:
+		var ap := mc + ab * sc
+		draw_circle(ap, 5.0, Color(1.0, 0.8, 0.3, 0.25))
+		draw_circle(ap, 5.0, Color(1.0, 0.8, 0.3), false, 1.5)
+		draw_string(font, ap + Vector2(8, 4), "АВ", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.8, 0.3))
+	var bp2 := mc + Terrain.BASE * sc
+	draw_rect(Rect2(bp2 - Vector2(5, 5), Vector2(10, 10)), Color(1.0, 0.85, 0.2), false, 2.0)
+	draw_string(font, bp2 + Vector2(8, 4), "БАЗА", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.85, 0.2))
 	if seat == 2:
 		draw_circle(mc + obs_pos * sc, 3.5, Color.WHITE)
 	else:

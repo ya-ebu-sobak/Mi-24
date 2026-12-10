@@ -98,29 +98,33 @@ func build(world_seed: int) -> void:
 	add_child(terr)
 	_build_water()
 	_build_roads()
-	# площадка
-	var pad := MeshInstance3D.new()
-	var pm := CylinderMesh.new()
-	pm.top_radius = 14.0
-	pm.bottom_radius = 14.0
-	pm.height = 0.3
-	pad.mesh = pm
-	pad.position = Vector3(Terrain.BASE_X, 0.15, Terrain.BASE_Z)
-	var padm := StandardMaterial3D.new()
-	padm.albedo_color = Color("4a4a48")
-	pad.material_override = padm
-	add_child(pad)
-	var ring := MeshInstance3D.new()
-	var rm := CylinderMesh.new()
-	rm.top_radius = 10.0
-	rm.bottom_radius = 10.0
-	rm.height = 0.02
-	ring.mesh = rm
-	ring.position = Vector3(Terrain.BASE_X, 0.32, Terrain.BASE_Z)
-	var ringm := StandardMaterial3D.new()
-	ringm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	ring.material_override = ringm
-	add_child(ring)
+	# мосты — физические препятствия: снаряд попадает в настил, а не в воду под ним
+	building_boxes.append_array(Terrain.bridge_boxes())
+	# площадки: база + авиабазы подскока у фронта (перезарядка и ремонт)
+	for pad_xy: Vector2 in [Vector2(Terrain.BASE_X, Terrain.BASE_Z)] + Terrain.AIRBASES:
+		var pad := MeshInstance3D.new()
+		var pm := CylinderMesh.new()
+		pm.top_radius = 14.0
+		pm.bottom_radius = 14.0
+		pm.height = 0.3
+		pad.mesh = pm
+		pad.position = Vector3(pad_xy.x, 0.15, pad_xy.y)
+		var padm := StandardMaterial3D.new()
+		padm.albedo_color = Color("4a4a48")
+		pad.material_override = padm
+		add_child(pad)
+		var ring := MeshInstance3D.new()
+		var rm := CylinderMesh.new()
+		rm.top_radius = 10.0
+		rm.bottom_radius = 10.0
+		rm.height = 0.02
+		ring.mesh = rm
+		ring.position = Vector3(pad_xy.x, 0.32, pad_xy.y)
+		var ringm := StandardMaterial3D.new()
+		ringm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		ringm.albedo_color = Color("c8b24a") if pad_xy != Vector2(Terrain.BASE_X, Terrain.BASE_Z) else Color.WHITE
+		ring.material_override = ringm
+		add_child(ring)
 	# деревья
 	var cone := CylinderMesh.new()
 	cone.top_radius = 0.0
