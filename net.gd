@@ -1,6 +1,7 @@
 extends Node
 # Транспорт коопа: ENet + High-Level Multiplayer, host-authoritative.
-# Роли: хост — пилот (Roles.Seat.PILOT), клиент — стрелок (Roles.Seat.GUNNER).
+# Роли: хост выбирает своё место в главном меню — пилот (Roles.Seat.PILOT)
+# или стрелок (Roles.Seat.GUNNER); место клиента назначает хост (событие "w").
 #
 # Один шаг симуляции (см. «Правила коопа» в AGENTS.md):
 #   main._physics_process -> net.step(dt, roles.actions(...), sim)
@@ -17,8 +18,9 @@ extends Node
 #     [15] cr (0/1); [16] длина cm; затем коды символов cm; затем am, ghe, gap (пулы пушки),
 #     atm (боезапас ПТУР), dg (5 живучестей узлов damage.gd),
 #     kl0, kl1, ck; затем число целей и их состояние (targets.snapshot(): пары [hp, aux]);
-#     затем ts — ускорение времени хоста (R, Engine.time_scale: 1 или 2). На клиенте декодируется
-#     обратно в словарь.
+#     затем ts — ускорение времени хоста (R, Engine.time_scale: 1 или 2) и gy/gp — углы
+#     турели (нужны клиенту-пилоту; клиент-стрелок — авторитет aim и их не применяет).
+#     На клиенте декодируется обратно в словарь.
 #     Наводка турели: клиент — авторитет (локальное prediction + абсолютные углы в actions),
 #     хост выставляет их напрямую и стреляет по ним.
 #   хост -> клиент, по событию, reliable: выстрел —
@@ -28,9 +30,10 @@ extends Node
 #     (local=false, урон не наносит; урон авторитетен на хосте). "g" — пули наземного боя
 #     (обе стороны), "o" — снаряды наземного боя; в shell передаётся мощность взрыва ×10
 #     (значение ≥ 20 — тяжёлый артиллерийский снаряд, у клиента длиннее время жизни/дальность).
-#     "w" — мир для подключившегося клиента (JSON: seed + спеки полков из кампании/случайной
-#     битвы); хост шлёт при peer_connected, клиент переспавнивает targets — иначе пары
-#     [hp, aux] снапшота по индексам не сойдутся. "k" — киллфид на клиент (убийство
+#     "w" — мир и место для подключившегося клиента (JSON: seed + спеки полков из
+#     кампании/случайной битвы + seat — место клиента в кабине); хост шлёт при
+#     peer_connected, клиент переспавнивает targets — иначе пары [hp, aux] снапшота
+#     по индексам не сойдутся. "k" — киллфид на клиент (убийство
 #     игроком: кто убил в shell, тип цели в data). Кампания в снапшот не входит.
 #
 # Детерминизм: WORLD_SEED общий — мир и спавн целей одинаковы; движение целей —
@@ -93,20 +96,21 @@ func _ready() -> void:
 
 # ---------------------------------------------------------------- лобби
 
-func host_game(port: int) -> void:
+func host_game(port: int, seat: int = Roles.Seat.PILOT) -> bool:
 	_close_peer()
 	var peer := ENetMultiplayerPeer.new()
 	if peer.create_server(port, MAX_CLIENTS) != OK:
 		status = "Кооп: не удалось открыть порт %d" % port
 		state_changed.emit()
-		return
+		return false
 	multiplayer.multiplayer_peer = peer
 	mode = Mode.HOST
-	role = Roles.Seat.PILOT
+	role = seat
 	state = State.HOSTING
-	status = "Кооп: хост (пилот), порт %d — ждём стрелка" % port
+	status = "Кооп: хост (%s), порт %d — ждём напарника" % [_seat_name(seat), port]
 	_apply_role_flags()
 	state_changed.emit()
+	return true
 
 func join_game(ip: String, port: int) -> void:
 	_close_peer()
@@ -117,10 +121,17 @@ func join_game(ip: String, port: int) -> void:
 		return
 	multiplayer.multiplayer_peer = peer
 	mode = Mode.CLIENT
-	role = Roles.Seat.GUNNER
+	role = Roles.Seat.GUNNER   # место назначит хост (событие "w") — хостит пилот или стрелок
 	state = State.CONNECTING
 	status = "Кооп: подключение к %s:%d…" % [ip, port]
 	state_changed.emit()
+
+func _seat_name(seat: int) -> String:
+	return "пилот" if seat == Roles.Seat.PILOT else "стрелок"
+
+# Место напарника: в кабине двое — если хост не пилот, клиент пилот (и наоборот)
+func _remote_seat() -> int:
+	return Roles.Seat.GUNNER if role == Roles.Seat.PILOT else Roles.Seat.PILOT
 
 func leave() -> void:
 	if mode == Mode.SOLO:
@@ -152,10 +163,16 @@ func _on_peer_connected(id: int) -> void:
 	if mode != Mode.HOST:
 		return
 	state = State.IN_GAME
-	status = "Кооп: стрелок на борту"
-	# мир (расстановка полков/кампания) должен прийти до снапшотов: пары [hp, aux] по индексам
+	status = "Кооп: %s на борту" % _seat_name(_remote_seat())
+	# мир (расстановка полков/кампания) и место клиента должны прийти до снапшотов:
+	# пары [hp, aux] по индексам, а клиент должен знать свою роль
 	if world_info != "":
-		_rpc_event.rpc_id(id, "w", Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, 0, world_info)
+		var info: String = world_info
+		var parsed = JSON.parse_string(info)
+		if typeof(parsed) == TYPE_DICTIONARY:
+			parsed["seat"] = _remote_seat()
+			info = JSON.stringify(parsed)
+		_rpc_event.rpc_id(id, "w", Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, 0, info)
 	state_changed.emit()
 
 func _on_peer_disconnected(_id: int) -> void:
@@ -163,14 +180,14 @@ func _on_peer_disconnected(_id: int) -> void:
 		return
 	remote_actions = {}
 	state = State.HOSTING
-	status = "Кооп: хост (пилот) — стрелок отключился, ждём"
+	status = "Кооп: хост (%s) — напарник отключился, ждём" % _seat_name(role)
 	state_changed.emit()
 
 func _on_connected() -> void:
 	if mode != Mode.CLIENT:
 		return
 	state = State.IN_GAME
-	status = "Кооп: стрелок на борту"
+	status = "Кооп: подключились, ждём мир и роль от хоста…"
 	_apply_role_flags()
 	state_changed.emit()
 
@@ -232,24 +249,32 @@ func _wire() -> void:
 		if killer >= 0 and killer <= 1 and sim.targets.is_foe(id):
 			_send_event("k", Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, killer, sim.targets.kind_of(id)))
 
-# Действия хоста-пилота + действия стрелка по сети в один словарь для sim.step
+# Действия локальной роли + действия удалённой роли в один словарь для sim.step.
+# Хостом может быть и пилот, и стрелок: пилотское управление берётся у пилота
+# (локального или удалённого), турель/тип снаряда — у стрелка.
 func _merge(a: Dictionary) -> Dictionary:
 	if remote_actions.is_empty():
 		return a
+	var rem: Dictionary = remote_actions
+	var local_pilot := role == Roles.Seat.PILOT
+	var pilot: Dictionary = a["pilot"] if local_pilot else rem.get("pilot", a["pilot"])
+	var pilot_active: bool = bool(a["pilot_active"]) if local_pilot else bool(rem.get("pilot_active", false))
+	var rocket: bool = a["rocket"] or rem.get("rocket", false)
+	var cannon: bool = a["cannon"] or rem.get("cannon", false)
 	return {
-		"pilot": a["pilot"],
-		# локальный пилот сам решает, активен ли он (например, меню открыто — гасим)
-		"pilot_active": a["pilot_active"],
-		"rocket": a["rocket"] or remote_actions.get("rocket", false),
-		"cannon": a["cannon"] or remote_actions.get("cannon", false),
-		# чей выстрел: кто нажал гашетку в этот тик (при одновременном — приоритет у локального пилота)
-		"rocket_by": a["seat"] if a["rocket"] else int(remote_actions.get("seat", Roles.Seat.GUNNER)),
-		"cannon_by": a["seat"] if a["cannon"] else int(remote_actions.get("seat", Roles.Seat.GUNNER)),
-		"aim": remote_actions.get("aim", Vector2.ZERO),
-		"aim_abs": true,
-		# тип снаряда пушки выбирает стрелок (у него и ПТУР); без удалённого — локальный выбор
-		"shell": int(remote_actions.get("shell", a.get("shell", 0))),
-		"reset_pad": a["reset_pad"] or remote_actions.get("reset_pad", false),
+		"pilot": pilot,
+		"pilot_active": pilot_active,
+		"rocket": rocket,
+		"cannon": cannon,
+		# чей выстрел: кто нажал гашетку в этот тик (при одновременном — приоритет у локального игрока)
+		"rocket_by": a["seat"] if a["rocket"] else int(rem.get("seat", Roles.Seat.GUNNER)),
+		"cannon_by": a["seat"] if a["cannon"] else int(rem.get("seat", Roles.Seat.GUNNER)),
+		"aim": rem.get("aim", Vector2.ZERO) if local_pilot else a["aim"],
+		# удалённый стрелок шлёт абсолютные углы, локальный — накопленную дельту за кадр
+		"aim_abs": local_pilot,
+		# тип снаряда пушки выбирает стрелок (у него и ПТУР)
+		"shell": int(rem.get("shell", 0)) if local_pilot else int(a["shell"]),
+		"reset_pad": a["reset_pad"] or rem.get("reset_pad", false),
 	}
 
 # ---------------------------------------------------------------- RPC
@@ -309,6 +334,16 @@ func _rpc_event(kind: String, pos: Vector3, vel: Vector3, dir: Vector3 = Vector3
 			var parsed = JSON.parse_string(data)
 			if typeof(parsed) == TYPE_DICTIONARY:
 				sim.targets.load_world(int(parsed.get("seed", 0)), parsed.get("specs", []))
+				# место в кабине назначает хост: хостить может и пилот, и стрелок
+				var s := int(parsed.get("seat", Roles.Seat.GUNNER))
+				if s != role:
+					role = s
+					_apply_role_flags()
+					status = "Кооп: %s на борту" % _seat_name(role)
+					state_changed.emit()
+				elif status != "Кооп: %s на борту" % _seat_name(role):
+					status = "Кооп: %s на борту" % _seat_name(role)
+					state_changed.emit()
 		"k":
 			# киллфид хоста: только убийства игроками (kind в data, кто убил в shell)
 			sim.kill_log.append({"kind": data, "killer": shell, "t": sim.targets.clock})
@@ -349,6 +384,9 @@ func _encode_snapshot() -> PackedFloat32Array:
 	p.append(float(tg.size()))
 	p.append_array(tg)
 	p.append(float(Engine.time_scale))
+	# углы турели: нужны клиенту-пилоту (стрелок на хосте); клиент-стрелок — авторитет aim
+	p.append(float(w.gun_yaw))
+	p.append(float(w.gun_pitch))
 	return p
 
 # Обратно в словарь для буфера интерполяции (формат прежний)
@@ -362,10 +400,16 @@ func _decode_snapshot(p: PackedFloat32Array) -> Dictionary:
 	var tg_n := int(p[i + 12])
 	var tg: Array = []
 	tg.assign(p.slice(i + 13, i + 13 + tg_n))
-	# ts — ускорение времени хоста (в снапшоте с конца; в старом формате нет — 1.0)
+	# ts — ускорение времени хоста (в снапшоте с конца; в старом формате нет — 1.0);
+	# за ним gy/gp — углы турели для клиента-пилота (в старом формате нет — null)
 	var ts := 1.0
+	var gy = null
+	var gp = null
 	if p.size() > i + 13 + tg_n:
 		ts = float(p[i + 13 + tg_n])
+		if p.size() > i + 15 + tg_n:
+			gy = float(p[i + 14 + tg_n])
+			gp = float(p[i + 15 + tg_n])
 	return {
 		"t": float(p[0]),
 		"pos": Vector3(p[1], p[2], p[3]),
@@ -378,6 +422,7 @@ func _decode_snapshot(p: PackedFloat32Array) -> Dictionary:
 		"atm": int(p[i + 3]),
 		"dg": p.slice(i + 4, i + 9),
 		"kl": kl, "ck": float(p[i + 11]), "tg": tg, "ts": ts,
+		"gy": gy, "gp": gp,
 	}
 
 func _send_event(kind: String, pos: Vector3, vel: Vector3, dir: Vector3 = Vector3.ZERO,
@@ -449,3 +494,8 @@ func _play(dt: float) -> void:
 		Engine.time_scale = ts
 		if view != null and view.hud != null:
 			view.hud.time_k = ts
+	# углы турели — только когда стрелок не локальный игрок (клиент-пилот):
+	# у клиента-стрелка авторитет aim (prediction), углы из снапшота не трогаем
+	if b.get("gy", null) != null and role != Roles.Seat.GUNNER:
+		w.gun_yaw = float(b["gy"])
+		w.gun_pitch = float(b["gp"])

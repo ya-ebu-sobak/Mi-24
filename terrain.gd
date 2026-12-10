@@ -317,11 +317,14 @@ const ROAD_NODES := [
 	Vector2(-1400, -3200),  # 14 — север
 	Vector2(1400, -2800),   # 15
 	Vector2(4200, -1800),   # 16
+	Vector2(7200, -1000),   # 17 — тупик на восток: дорога к заводу OPFOR
+	Vector2(-7200, 700),    # 18 — тупик на запад: дорога к заводу ALLY
 ]
 const ROAD_EDGES := [
 	[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7],
 	[0, 8], [8, 9], [9, 2], [9, 10], [10, 11], [11, 12], [12, 13],
 	[6, 12], [3, 14], [14, 15], [15, 5], [15, 16], [16, 6], [16, 7],
+	[7, 17], [8, 18],
 ]
 
 const ROAD_STEP := 250.0
@@ -573,6 +576,26 @@ static func nearest_road_point(x: float, z: float, max_r := 900.0) -> Vector2:
 		if best != Vector2.ZERO:
 			break
 	return best
+
+# Направление дороги в ближайшей точке (для колонн, стоящих вдоль полотна).
+# Перебор всех рёбер — точек в сумме ~1200, вызов редкий (спавн полка/постройки).
+# Vector2.ZERO — дороги нет в радиусе.
+static func road_dir(x: float, z: float, max_r := 4000.0) -> Vector2:
+	if _roads.is_empty():
+		roads()
+	var p := Vector2(x, z)
+	var best := max_r * max_r
+	var dir := Vector2.ZERO
+	for pl in _roads:
+		for i in pl.size() - 1:
+			var a: Vector2 = pl[i]
+			var ab: Vector2 = pl[i + 1] - a
+			var t := clampf((p - a).dot(ab) / maxf(0.001, ab.length_squared()), 0.0, 1.0)
+			var dd := p.distance_squared_to(a + ab * t)
+			if dd < best:
+				best = dd
+				dir = ab.normalized()
+	return dir
 
 # Высота настила в точке (или -1e9 вне моста)
 static func bridge_y(x: float, z: float) -> float:

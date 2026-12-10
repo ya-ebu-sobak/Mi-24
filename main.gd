@@ -51,6 +51,7 @@ func _ready() -> void:
 	view.hud.add_child(menu)
 	menu.mode_selected.connect(_on_mode_selected)
 	menu.join_requested.connect(_on_menu_join)
+	menu.host_requested.connect(_on_menu_host)
 	menu.save_requested.connect(_on_campaign_save)
 	# мир до выбора режима — стандартная расстановка; клиент получит мир хоста событием "w"
 	_update_world_info()
@@ -62,6 +63,9 @@ func _ready() -> void:
 	sim.targets.supply_arrived.connect(_on_supply_arrived)
 	# мышь свободна, пока на стартовом экране не выбран режим
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	# до начала игры — только меню: без звука вертолёта и без игрового интерфейса
+	view.set_audio(false)
+	view.hud.show_game_ui(false)
 
 # Выбор режима из главного меню (menu.gd); режим хоста авторитетен в коопе — клиент не интегрирует heli.
 # Клиент может выбрать что угодно: мир (полки/кампанию) он получит от хоста событием "w" (net.gd).
@@ -95,21 +99,34 @@ func _begin(hard: bool) -> void:
 	sim.heli.set_hardcore(hard)
 	view.hardcore = hard
 	view.hud.close_start()
+	view.set_audio(true)
+	view.hud.show_game_ui(true)
 	menu.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
-# Присоединение к кооп-игре со стартового экрана: локальный игрок — стрелок
+# Присоединение к кооп-игре со стартового экрана: место (пилот/стрелок) назначит хост
 func join_coop(ip: String, port: int) -> void:
 	if started:
 		return
+	_begin(false)
 	net.join_game(ip, port)
-	started = true
-	view.hud.close_start()
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 # Кнопка «Присоединиться к кооп игре» в главном меню (menu.gd)
 func _on_menu_join(ip: String, port: int) -> void:
 	join_coop(ip, port)
+
+# Создание кооп-игры из главного меню (menu.gd): хост выбирает место — пилот или стрелок
+func _on_menu_host(port: int, gunner: bool, hard: bool) -> void:
+	if started:
+		return
+	var seat: int = Roles.Seat.GUNNER if gunner else Roles.Seat.PILOT
+	# мир применяем до создания сервера: world_info для события "w" готов до чьего-либо подключения
+	_apply_world(sim.targets.battle_specs(WORLD_SEED), {})
+	if not net.host_game(port, seat):
+		menu.set_coop_status(net.status_text())
+		return
+	_begin(hard)
+	menu.set_coop_status(net.status_text())
 
 # «Выйти в меню» из меню в игре: разорвать кооп и вернуться на стартовый экран
 func to_menu() -> void:
@@ -119,7 +136,10 @@ func to_menu() -> void:
 	Engine.time_scale = 1.0
 	view.hud.crash_msg = ""
 	view.hud.open_start()
+	view.set_audio(false)
+	view.hud.show_game_ui(false)
 	menu.visible = true
+	menu.show_main()
 	view.reset_view()
 	sim.heli.reset()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -261,6 +281,12 @@ func _process(d: float) -> void:
 	if view.hud.menu_open and _menu_t > 0.0:
 		return
 	_menu_t = 0.2
+	# статус коопа на странице коопа главного меню
+	if menu.visible and not started:
+		var st: String = net.status_text()
+		if net.ping_ms >= 0:
+			st += "  ·  пинг %d мс" % net.ping_ms
+		menu.set_coop_status(st)
 	if view.hud.menu_open:
 		if campaign != null and not net.is_client():
 			# хардкор (шаг 6): карта в режиме разведки — враги только там, где их видят союзники

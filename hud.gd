@@ -8,6 +8,7 @@ const Weapons = preload("res://weapons.gd")
 const Terrain = preload("res://terrain.gd")
 const Damage = preload("res://damage.gd")
 const StratMap = preload("res://map.gd")
+const Roles = preload("res://roles.gd")
 const AMBER := Color("ffb000")
 
 var ctl
@@ -71,6 +72,7 @@ var obs_btn: Button               # кнопка «Наблюдатель» (в�
 var resp_btn: Button               # кнопка «Респавн» (соло и хост; раньше была на R)
 var gun_cam := false               # стрелок сейчас в камере из пушки (зажата ПКМ)
 var start_open := true             # стартовый экран выбора режима ещё не закрыт
+var game_ui := false               # внутриигровой интерфейс (приборы): скрыт в главном меню
 
 var adi
 var menu: PanelContainer
@@ -164,9 +166,18 @@ func _ready() -> void:
 # Стартовый экран переехал в menu.gd (главное меню); здесь только флаг для гейтов ввода
 func close_start() -> void:
 	start_open = false
-
 func open_start() -> void:
 	start_open = true
+
+# Внутриигровой интерфейс (приборы, панели): виден только в игре —
+# в главном меню вместо него menu.gd (main.gd вызывает при старте и «Выйти в меню»)
+func show_game_ui(on: bool) -> void:
+	game_ui = on
+	if adi != null:
+		adi.visible = on and show_panel
+	if thermal_rect != null:
+		thermal_rect.visible = false
+	queue_redraw()
 
 func toggle_terrain_map() -> void:
 	map_open = not map_open
@@ -358,11 +369,11 @@ func build_menu() -> void:
 		port_edit.custom_minimum_size.x = 70
 		nh.add_child(port_edit)
 		var hb := Button.new()
-		hb.text = "Хост (пилот)"
+		hb.text = "Хост (текущее место)"
 		hb.pressed.connect(_on_net_host)
 		nh.add_child(hb)
 		var join_btn := Button.new()
-		join_btn.text = "Подключиться (стрелок)"
+		join_btn.text = "Подключиться"
 		join_btn.pressed.connect(_on_net_join)
 		nh.add_child(join_btn)
 		v.add_child(nh)
@@ -426,7 +437,9 @@ func _net_port() -> int:
 func _on_net_host() -> void:
 	if game == null or game.net == null:
 		return
-	game.net.host_game(_net_port())
+	# хост сохраняет своё текущее место: пилот остаётся пилотом, стрелок — стрелком
+	var seat: int = Roles.Seat.GUNNER if game.seat == 1 else Roles.Seat.PILOT
+	game.net.host_game(_net_port(), seat)
 
 func _on_net_join() -> void:
 	if game == null or game.net == null:
@@ -661,7 +674,8 @@ func _rounded_poly(pts: PackedVector2Array, r: float) -> PackedVector2Array:
 
 func _process(_d: float) -> void:
 	var in_sight: bool = seat == 1 and gun_cam
-	thermal_rect.visible = thermal or in_sight
+	# в главном меню внутриигрового интерфейса нет: только menu.gd поверх мира
+	thermal_rect.visible = (thermal or in_sight) and game_ui
 	# ---- ДОБАВЛЕНО: включение/выключение маркеров юнитов, повтор — для юнитов, появившихся при ТПВ
 	if thermal != _heat_on:
 		_heat_on = thermal
@@ -675,7 +689,7 @@ func _process(_d: float) -> void:
 	if sight_mat != null:
 		sight_mat.set_shader_parameter("mode", 0 if not thermal else (2 if thermal_black else 1))
 		sight_mat.set_shader_parameter("zoom", 80.0 / maxf(fov, 1.0))
-	adi.visible = show_panel
+	adi.visible = show_panel and game_ui
 	adi.pitch = pitch
 	adi.roll = roll
 	if menu_open:
@@ -704,6 +718,9 @@ func _unhandled_input(e: InputEvent) -> void:
 		thermal_black = not thermal_black
 
 func _draw() -> void:
+	# главное меню: никаких внутриигровых приборов — menu.gd рисует всё сам
+	if not game_ui:
+		return
 	var vp_size := get_viewport_rect().size
 	# ---- ИЗМЕНЕНО: блок draw_circle по heat_spots удалён — юниты теперь подсвечивает шейдер
 	draw_reticle()
