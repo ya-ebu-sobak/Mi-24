@@ -310,8 +310,7 @@ func update(d: float) -> void:
 			hat_active = false
 	head_min = head_min.min(head)
 	head_max = head_max.max(head)
-	hud.head_info = "Голова (влево +, вверх +): %+.0f° / %+.0f°   · крайние: рыскание %.0f…%.0f°, тангаж %.0f…%.0f°   · X — сбросить" % [rad_to_deg(head.x), rad_to_deg(head.y), rad_to_deg(head_min.x), rad_to_deg(head_max.x), rad_to_deg(head_min.y), rad_to_deg(head_max.y)]
-
+	
 	var gunner := seat == Roles.Seat.GUNNER
 	var gun_cam := gunner and gun_cam_on
 	hud.gun_cam = gun_cam

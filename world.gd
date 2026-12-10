@@ -19,12 +19,16 @@ func tcol(h: float) -> Color:
 		c = Color("61753f").darkened(0.55)   # дно под водой
 	elif h < 1.8:
 		c = Color("8a7a58")                  # песок у воды
-	elif h > 120.0:
-		c = Color("cfd4d8")                  # снег
-	elif h > 40.0:
+	elif h < 30.0:
+		c = Color("61753f")                  # зелень (низины)
+	elif h < 150.0:
+		c = Color("5f6b3a")                  # кустарник (предгорья)
+	elif h < 320.0:
 		c = Color("6e6a5e")                  # скалы
+	elif h < 500.0:
+		c = Color("7b7466")                  # камень
 	else:
-		c = Color("61753f")
+		c = Color("cfd4d8")                  # снег
 	var k := rng.randf_range(0.93, 1.07)
 	return Color(c.r * k, c.g * k, c.b * k)
 
@@ -33,6 +37,14 @@ func tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
 	for v in [a, b, c]:
 		st.set_color(col)
 		st.add_vertex(v)
+
+# Достаточно ли пологое место (чтобы деревья и здания не висели на крутых склонах)
+func _flat_spot(x: float, z: float, d := 40.0, maxd := 16.0) -> bool:
+	var h0 := Terrain.height(x, z)
+	return absf(Terrain.height(x + d, z) - h0) < maxd \
+		and absf(Terrain.height(x - d, z) - h0) < maxd \
+		and absf(Terrain.height(x, z + d) - h0) < maxd \
+		and absf(Terrain.height(x, z - d) - h0) < maxd
 
 func build(world_seed: int) -> void:
 	rng.seed = world_seed
@@ -44,7 +56,7 @@ func build(world_seed: int) -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.fog_enabled = true
 	env.fog_light_color = Color("a9bfcc")
-	env.fog_density = 0.00016
+	env.fog_density = 0.00012
 	env.fog_sky_affect = 0.25
 	var we := WorldEnvironment.new()
 	we.environment = env
@@ -123,7 +135,7 @@ func build(world_seed: int) -> void:
 	for i in 1100:
 		var p := Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(90.0, 4800.0)
 		var h := Terrain.height(p.x, p.y)
-		while p.length() < 90.0 or h < 1.0 or h > 80.0:
+		while p.length() < 90.0 or h < 1.0 or h > 80.0 or not _flat_spot(p.x, p.y):
 			p = Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(90.0, 4800.0)
 			h = Terrain.height(p.x, p.y)
 		var s := rng.randf_range(0.7, 1.7)
@@ -143,7 +155,7 @@ func build(world_seed: int) -> void:
 	for i in 70:
 		var p := Vector2(rng.randf_range(-3000, 3000), rng.randf_range(-3000, 3000))
 		var h := Terrain.height(p.x, p.y)
-		while p.length() < 120.0 or h < 1.0:
+		while p.length() < 120.0 or h < 1.0 or h > 80.0 or not _flat_spot(p.x, p.y):
 			p = Vector2(rng.randf_range(-3000, 3000), rng.randf_range(-3000, 3000))
 			h = Terrain.height(p.x, p.y)
 		var sc := Vector3(rng.randf_range(8, 26), rng.randf_range(5, 16), rng.randf_range(8, 26))

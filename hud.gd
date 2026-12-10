@@ -599,7 +599,7 @@ func draw_reticle() -> void:
 				if not Geometry2D.is_point_in_polygon(tp, _glass_clip):
 					tri_ok = false
 					break
-			if tri_ok:
+			if tri_ok and tri.size() >= 3 and not Geometry2D.triangulate_polygon(tri).is_empty():
 				draw_colored_polygon(tri, bc)
 
 		# Стрелка у края стекла, если расчётная марка вышла за его пределы.
@@ -611,11 +611,13 @@ func draw_reticle() -> void:
 				if segment.size() == 2:
 					var tip: Vector2 = segment[1]
 					var side := direction.orthogonal()
-					draw_colored_polygon(PackedVector2Array([
+					var arrow_poly2 := PackedVector2Array([
 						tip,
-						tip - direction * 14.0 + side * 6.0,
-						tip - direction * 14.0 - side * 6.0
-					]), bc)
+						tip - direction * 16.0 + side * 7.0,
+						tip - direction * 16.0 - side * 7.0
+					])
+					if not Geometry2D.triangulate_polygon(arrow_poly2).is_empty():
+						draw_colored_polygon(arrow_poly2, bc)
 
 	# Зелёная марка стрелка на ИЛС пилота — рисуется один раз.
 	if pilot_gun_vis:
@@ -784,10 +786,6 @@ func _draw() -> void:
 		if ft != "":
 			draw_string(font, Vector2(0, y0 - 12.0), "ОТКАЗ: " + ft, HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 16, Color("ff7a5c"))
 
-	# подсказка клавиш (только не в камере пушки)
-	if not (seat == 1 and gun_cam):
-		draw_string(font, Vector2(12, 24), "F1 джойстик · мышь — управление · ЛКAlt — свободный обзор · C сброс зума · F4 HUD · R сброс · TAB место · M карта · G пушка · F снаряд · F5 цели заново · 1—5 урон узлов (соло)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.85, 0.82, 0.7))
-	
 	if head_info != "":
 		draw_string(font, Vector2(12, 84), head_info, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("9fe0ff"))
 	if ctl.device() < 0:
@@ -827,13 +825,7 @@ func _draw() -> void:
 
 	if seat == 1 and gun_cam:
 		_draw_gunner_sight(vp_size)
-	elif seat == 1:
-		draw_string(font, Vector2(0, vp_size.y - 24), "СТРЕЛОК · в кабине · ПКМ — камера из пушки вкл/выкл (наводка и огонь) · ЛКМ пушка/ПТУР · F снаряд · T стабилизатор · N тепловизор · кн. 1 джойстика — ракеты · TAB место", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, Color(0.3, 1.0, 0.3, 0.85))
-	elif seat == 0:
-		draw_string(font, Vector2(0, vp_size.y - 24), "ПИЛОТ · мышь — управление · ЛКAlt — свободный обзор · ЛКМ/пробел ракеты · G пушка · F снаряд · ПКМ — зум · TAB место", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, Color(0.3, 1.0, 0.3, 0.85))
-	elif seat == 2:
-		draw_string(font, Vector2(0, vp_size.y - 24), "НАБЛЮДАТЕЛЬ · мышь — обзор · WASD · E/Q вверх/вниз · Shift быстрее · M карта · TAB к пилоту", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 14, Color(0.3, 1.0, 0.3, 0.85))
-
+		
 	# --- БЛОК АВАРИИ ---
 	if crash_msg != "":
 		draw_rect(Rect2(Vector2.ZERO, vp_size), Color(0.16, 0.03, 0.02, 0.8))

@@ -1,12 +1,13 @@
 extends RefCounted
 # Детерминированный рельеф: одинаковый у всех клиентов, состояния не хранит.
-# Плоская зона у площадки, холмы, горы по краям, извилистые реки до моря,
-# круглые озёра с извилистым берегом и море вокруг всей карты.
+# Горный рельеф: гребни 600–900 м с отдельными вершинами до ~1200 м, долины/низины
+# 0–60 м. Дороги идут по долинам/перевалам (вокруг дорог горы гасятся), реки — в
+# долинах до моря, озёра — в котловинах, море вокруг всей карты.
 # Дороги — граф узлов с перекрёстками (ребро = полилиния); по графу строится
 # nav_route (Дейкстра) для марша полков и конвоев, реки пересекаются мостами.
 
 const SIZE := 24000.0          # сторона квадрата карты (центр в 0,0)
-const GRID_N := 280            # плотность рендер-сетки рельефа
+const GRID_N := 420            # плотность рендер-сетки рельефа (ячейка ~57 м)
 const SEA_START := 8600.0      # где начинается уход дна под воду
 const SEA_END := 10600.0       # дальше — сплошное море
 const SEA_DEPTH := -16.0
@@ -26,6 +27,24 @@ const BASE_X := -6600.0
 const BASE_Z := -1500.0
 const BASE := Vector2(BASE_X, BASE_Z)
 
+# Горный рельеф: масштаб гор и ширины долин/площадок (всё детерминировано, без RNG).
+const MOUNT_H := 760.0             # масштаб гор (вершины до ~1200 м за ridge-акцентом)
+const ROAD_VALLEY_HALF := 620.0    # половина ширины долины вдоль дорог (перевалы)
+const RIVER_VALLEY_HALF := 850.0   # половина ширины долины вдоль рек
+const LAKE_VALLEY_HALF := 700.0    # ширина долины вокруг озёр
+const PAD_HALF := 480.0            # радиус плоской площадки структуры
+
+# Плоские площадки: база, центр и зеркальные точки депо/заводов. Координаты дублируют
+# campaign.gd DEPOT_CENTER/FACTORY_CENTER (локально, без зависимости от кампании).
+const FLAT_PADS := [
+	Vector2(BASE_X, BASE_Z),
+	Vector2(0.0, 0.0),
+	Vector2(5800.0, -800.0),   # депо (OPFOR)
+	Vector2(-5800.0, 800.0),   # депо (ALLY)
+	Vector2(7000.0, -4500.0),  # завод (OPFOR)
+	Vector2(-7000.0, 4500.0),  # завод (ALLY)
+]
+
 # Озёра: круглые с извилистым берегом (гармоники по углу), в пустых квадрантах —
 # подальше от спавнов полков, дорог и реки.
 const LAKES := [
@@ -34,41 +53,153 @@ const LAKES := [
 	{"c": Vector2(5800.0, 3600.0), "r": 500.0, "p1": 0.3, "p2": 1.7, "d": -4.0},
 ]
 
+static var _noise_ready := false
+static var _biome_noise: FastNoiseLite
+static var _massif_noise: FastNoiseLite
+static var _ridge_noise: FastNoiseLite
+static var _hill_noise: FastNoiseLite
+static var _detail_noise: FastNoiseLite
+
+static func _static_init() -> void:
+	_init_noise()
+	_flat_build()
+
+static func _init_noise() -> void:
+	if _noise_ready:
+		return
+	# Крупные регионы: отделяют высокие горные массивы от пологих предгорий/плато
+	_biome_noise = FastNoiseLite.new()
+	_biome_noise.seed = 104729
+	_biome_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	_biome_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	_biome_noise.fractal_octaves = 2
+	_biome_noise.frequency = 0.00011
+	_biome_noise.domain_warp_enabled = true
+	_biome_noise.domain_warp_type = FastNoiseLite.DOMAIN_WARP_SIMPLEX
+	_biome_noise.domain_warp_amplitude = 950.0
+	_biome_noise.domain_warp_frequency = 0.00016
+
+	# Широкие горные массивы и возвышенности под хребтами
+	_massif_noise = FastNoiseLite.new()
+	_massif_noise.seed = 23981
+	_massif_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_massif_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	_massif_noise.fractal_octaves = 3
+	_massif_noise.frequency = 0.00019
+	_massif_noise.domain_warp_enabled = true
+	_massif_noise.domain_warp_type = FastNoiseLite.DOMAIN_WARP_SIMPLEX
+	_massif_noise.domain_warp_amplitude = 550.0
+	_massif_noise.domain_warp_frequency = 0.00022
+
+	# Извилистые разнонаправленные хребты без привязки к осям X/Z
+	_ridge_noise = FastNoiseLite.new()
+	_ridge_noise.seed = 77351
+	_ridge_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_ridge_noise.fractal_type = FastNoiseLite.FRACTAL_RIDGED
+	_ridge_noise.fractal_octaves = 4
+	_ridge_noise.fractal_lacunarity = 2.08
+	_ridge_noise.fractal_gain = 0.5
+	_ridge_noise.fractal_weighted_strength = 0.35
+	_ridge_noise.frequency = 0.00024
+	_ridge_noise.domain_warp_enabled = true
+	_ridge_noise.domain_warp_type = FastNoiseLite.DOMAIN_WARP_SIMPLEX
+	_ridge_noise.domain_warp_fractal_type = FastNoiseLite.DOMAIN_WARP_FRACTAL_PROGRESSIVE
+	_ridge_noise.domain_warp_amplitude = 720.0
+	_ridge_noise.domain_warp_frequency = 0.00026
+	_ridge_noise.domain_warp_fractal_octaves = 2
+
+	# Несимметричные низинные холмы (без регулярной волны)
+	_hill_noise = FastNoiseLite.new()
+	_hill_noise.seed = 51827
+	_hill_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	_hill_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	_hill_noise.fractal_octaves = 3
+	_hill_noise.frequency = 0.00085
+
+	# Мелкие скалистые отроги на высоких склонах
+	_detail_noise = FastNoiseLite.new()
+	_detail_noise.seed = 91307
+	_detail_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	_detail_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	_detail_noise.fractal_octaves = 2
+	_detail_noise.frequency = 0.0032
+	_noise_ready = true
+
 # Радиус берега озера на угле a: круг + мягкая извилистость
 static func _lake_shore(lk: Dictionary, a: float) -> float:
-	return float(lk["r"]) * (1.0 + 0.16 * sin(3.0 * a + float(lk["p1"])) + 0.09 * sin(5.0 * a + float(lk["p2"])))
+	return float(lk["r"]) * (
+		1.0
+		+ 0.16 * sin(3.0 * a + float(lk["p1"]))
+		+ 0.09 * sin(5.0 * a + float(lk["p2"]))
+		+ 0.05 * sin(7.0 * a + float(lk["p1"]) * 1.7)
+	)
+
+# Многослойный горный шум: регионы (массивы/предгорья) + искривлённые хребты + скалы.
+# Чистая детерминированная функция (x, z) — одинаковый рельеф у всех клиентов.
+static func _ridge_field(x: float, z: float) -> float:
+	if not _noise_ready:
+		_init_noise()
+	var biome := _sstep(-0.35, 0.45, _biome_noise.get_noise_2d(x, z))
+	var massif := clampf(_massif_noise.get_noise_2d(x, z) * 0.55 + 0.48, 0.0, 1.0)
+	var ridge := clampf(_ridge_noise.get_noise_2d(x, z) * 0.55 + 0.5, 0.0, 1.0)
+	var crags := 0.07 * _detail_noise.get_noise_2d(x, z) * ridge
+	var base_mtn := 0.42 * pow(massif, 1.2) + 0.98 * pow(ridge, 1.35)
+	var region_scale := lerpf(0.24, 1.12, biome)
+	return maxf(0.0, base_mtn * region_scale + crags * region_scale)
 
 static func height(x: float, z: float) -> float:
+	if not _noise_ready:
+		_init_noise()
 	var bx := x - BASE_X
 	var bz := z - BASE_Z
-	# r — дистанция до площадки/базы (плоская зона и горы), r_sea — от центра карты
+	# r — дистанция до площадки/базы (плоская зона и подъём гор), r_sea — от центра карты
 	# (море и затухание гор): иначе с запада за базой море не начиналось и карта обрывалась
 	var r := sqrt(minf(x * x + z * z, bx * bx + bz * bz))
 	var r_sea := sqrt(x * x + z * z)
-	# плоская зона у площадки и у базы союзников
+	# плоские зоны: площадка, база, центр, депо и заводы
 	var f := clampf((r - 70.0) / 260.0, 0.0, 1.0)
 	var flat := 1.0 - f * f * (3.0 - 2.0 * f)
-	# холмы
-	var hills := 14.0 * sin(x * 0.0055 + 1.0) * cos(z * 0.0048) \
-		+ 9.0 * sin(x * 0.015 + z * 0.012) \
-		+ 6.0 * sin(x * 0.031 - z * 0.027 + 0.6)
-	var h := maxf(0.0, hills) * (1.0 - flat)
-	# горы по краям карты: гаснут перед морем, чтобы не торчали «овалами» из воды
-	var mf := pow(clampf((r - 4400.0) / 3800.0, 0.0, 1.0), 2.0) * (1.0 - _sstep(8200.0, 9800.0, r_sea))
-	var ridge := 1.0 - absf(sin(x * 0.0013 + 0.4) + 0.7 * sin(z * 0.0011 - 0.9))
-	h += mf * (150.0 * maxf(ridge, 0.0) + 30.0 * sin(x * 0.006 + z * 0.005))
-	# дороги идут по равнине: возле дороги рельеф сглажен (строится до рек — мосты остаются)
+	for c: Vector2 in FLAT_PADS:
+		var dx := x - c.x
+		var dz := z - c.y
+		var pd := sqrt(dx * dx + dz * dz)
+		var pf := clampf((pd - 90.0) / (PAD_HALF - 90.0), 0.0, 1.0)
+		pf = pf * pf * (3.0 - 2.0 * pf)
+		flat = maxf(flat, 1.0 - pf)
+	# низкие разнонаправленные холмы (низины 0..~55 м), гаснут в плоских зонах
+	var hn := _hill_noise.get_noise_2d(x, z)
+	var hills := 55.0 * clampf(hn * 0.55 + 0.5, 0.0, 1.0)
+	var h := hills * (1.0 - flat)
+	# долинный фактор: гасит горы вдоль дорог, рек и озёр (после гор — перевалы/долины)
 	if not _flat_ready:
 		_flat_build()
-	if not _flat_hash.is_empty():
-		var rdist := _road_dist(x, z)
-		if rdist < ROAD_FLAT_FADE:
-			var tf := 1.0 - _sstep(ROAD_FLAT_HALF, ROAD_FLAT_FADE, rdist)
-			var smooth := 12.0 * sin(x * 0.0004 + 1.7) * cos(z * 0.00035 - 0.5)
-			h = lerpf(h, maxf(smooth, 0.0), tf)
-	# реки: широкие извилистые каналы, тянутся от гор до самого моря
+	var rdist := _road_dist(x, z)
+	var valley := 1.0
+	if rdist < ROAD_VALLEY_HALF:
+		valley = minf(valley, _sstep(0.0, ROAD_VALLEY_HALF, rdist))
 	var d1 := absf(x - _river1_x(z))
 	var d2 := absf(z - _river2_z(x))
+	valley = minf(minf(valley, _sstep(0.0, RIVER_VALLEY_HALF, d1)), _sstep(0.0, RIVER_VALLEY_HALF, d2))
+	for lk in LAKES:
+		var dx := x - float(lk["c"].x)
+		var dz := z - float(lk["c"].y)
+		var dl := sqrt(dx * dx + dz * dz)
+		if dl < float(lk["r"]) * 1.6 + LAKE_VALLEY_HALF:
+			var ang := atan2(dz, dx)
+			var shore := _lake_shore(lk, ang)
+			valley = minf(valley, _sstep(shore, shore + LAKE_VALLEY_HALF, dl))
+	# горы: разнонаправленные хребты и массивы, огибающая — плоские зоны, долины и море
+	var grow := pow(clampf((r - 2400.0) / 3000.0, 0.0, 1.0), 1.5)
+	var sea := 1.0 - _sstep(SEA_START, SEA_END, r_sea)
+	var mtn_mask := (1.0 - flat) * grow * sea * valley
+	if mtn_mask > 0.0001:
+		h += MOUNT_H * _ridge_field(x, z) * mtn_mask
+	# дорожное полотно: узкое сглаживание под дорогой (поверх долины, мосты остаются)
+	if rdist < ROAD_FLAT_FADE:
+		var tf := 1.0 - _sstep(ROAD_FLAT_HALF, ROAD_FLAT_FADE, rdist)
+		var smooth := 22.0 * clampf(_massif_noise.get_noise_2d(x, z) * 0.5 + 0.35, 0.0, 1.0)
+		h = lerpf(h, smooth, tf)
+	# реки: широкие извилистые каналы, тянутся от гор до самого моря
 	var m1 := 1.0 - clampf(d1 / RIVER_HALF, 0.0, 1.0)
 	var m2 := 1.0 - clampf(d2 / RIVER_HALF, 0.0, 1.0)
 	var rf := 1.0 - _sstep(9200.0, 10300.0, r_sea)   # русло растворяется уже в море
@@ -319,13 +450,15 @@ static func _build_profiles() -> void:
 				_road_hash[key] = []
 			_road_hash[key].append([pp[i].x, pp[i].y, py[i]])
 
-# Минимальная дистанция до дороги (для выравнивания рельефа). Хэш 3x3 ячейки вокруг точки.
+# Минимальная дистанция до дороги (для долины вдоль дорог и выравнивания полотна).
+# Радиус поиска покрывает ROAD_VALLEY_HALF, иначе долина обрывалась бы на границе ячеек.
 static func _road_dist(x: float, z: float) -> float:
 	var cx := int(floor(x / _FLAT_CELL))
 	var cz := int(floor(z / _FLAT_CELL))
+	var rings := int(ceil(ROAD_VALLEY_HALF / _FLAT_CELL)) + 1
 	var best := INF
-	for dx in range(-1, 2):
-		for dz in range(-1, 2):
+	for dx in range(-rings, rings + 1):
+		for dz in range(-rings, rings + 1):
 			var arr: Array = _flat_hash.get((cx + dx) * 100000 + (cz + dz), [])
 			for p in arr:
 				var d: float = p.distance_to(Vector2(x, z))
@@ -369,6 +502,26 @@ static func road_y(x: float, z: float) -> float:
 				if ddx * ddx + ddz * ddz <= ROAD_HALF * ROAD_HALF and p[2] > best:
 					best = p[2]
 	return best
+
+# Проверка: находится ли точка на дороге или её обочине (для спавна деревьев/объектов)
+static func is_road(x: float, z: float, half_width := 22.0) -> bool:
+	if _roads.is_empty():
+		roads()
+	if _road_hash.is_empty():
+		return false
+	var cx := int(floor(x / _ROAD_CELL))
+	var cz := int(floor(z / _ROAD_CELL))
+	var rings := maxi(1, int(ceil(half_width / _ROAD_CELL)))
+	var r2 := half_width * half_width
+	for dx in range(-rings, rings + 1):
+		for dz in range(-rings, rings + 1):
+			var arr: Array = _road_hash.get((cx + dx) * 100000 + (cz + dz), [])
+			for p in arr:
+				var ddx: float = p[0] - x
+				var ddz: float = p[1] - z
+				if ddx * ddx + ddz * ddz <= r2:
+					return true
+	return false
 
 # Вода в точке (юнитам нельзя — только мосты и дороги)
 static func is_water(x: float, z: float) -> bool:
