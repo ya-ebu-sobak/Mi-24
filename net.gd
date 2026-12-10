@@ -30,6 +30,7 @@ extends Node
 #     (local=false, урон не наносит; урон авторитетен на хосте). "g" — пули наземного боя
 #     (обе стороны), "o" — снаряды наземного боя; в shell передаётся мощность взрыва ×10
 #     (значение ≥ 20 — тяжёлый артиллерийский снаряд, у клиента длиннее время жизни/дальность).
+#     "cv" — новый конвой тактов войны (спек в data, JSON): клиент спавнит его без пересдачи "w".
 #     "w" — мир и место для подключившегося клиента (JSON: seed + спеки полков из
 #     кампании/случайной битвы + seat — место клиента в кабине); хост шлёт при
 #     peer_connected, клиент переспавнивает targets — иначе пары [hp, aux] снапшота
@@ -349,6 +350,12 @@ func _rpc_event(kind: String, pos: Vector3, vel: Vector3, dir: Vector3 = Vector3
 			sim.kill_log.append({"kind": data, "killer": shell, "t": sim.targets.clock})
 			if sim.kill_log.size() > 40:
 				sim.kill_log.pop_front()
+		"cv":
+			# новый конвой тактов войны (этап 1 плана BMS): мир пополняется без
+			# пересдачи "w"; спек детерминирован — клиент спавнит такой же конвой
+			var cv = JSON.parse_string(data)
+			if typeof(cv) == TYPE_DICTIONARY:
+				sim.targets.spawn_convoy(cv)
 
 func _send_actions(a: Dictionary) -> void:
 	if multiplayer.has_multiplayer_peer() and not multiplayer.get_peers().is_empty():
@@ -430,6 +437,10 @@ func _send_event(kind: String, pos: Vector3, vel: Vector3, dir: Vector3 = Vector
 	if mode != Mode.HOST or multiplayer.get_peers().is_empty():
 		return
 	_rpc_event.rpc(kind, pos, vel, dir, inherit, shell, data)
+
+# Новый конвой тактов войны клиенту (reliable): спек — тот же, что у хоста
+func send_convoy(spec: Dictionary) -> void:
+	_send_event("cv", Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, 0, JSON.stringify(spec))
 
 # ---------------------------------------------------------------- клиент: воспроизведение
 

@@ -61,6 +61,8 @@ func _ready() -> void:
 	net.crash_msg_changed.connect(func(m: String): view.hud.crash_msg = m)
 	# доставки конвоев (шаг 3): хост записывает груз в кампанию и обновляет б/к полков
 	sim.targets.supply_arrived.connect(_on_supply_arrived)
+	# уничтожение конвоя вживую (такты войны): груз потерян сразу, а не в конце вылета
+	sim.targets.destroyed.connect(_on_target_destroyed)
 	# мышь свободна, пока на стартовом экране не выбран режим
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	# до начала игры — только меню: без звука вертолёта и без игрового интерфейса
@@ -146,7 +148,7 @@ func to_menu() -> void:
 
 # Доставка конвоя (шаг 3): груз в депо или полк; б/к полка обновляем сразу.
 # На клиенте и вне кампании — только визуал конвоя, груза нет.
-func _on_supply_arrived(ammo: float, fuel: float, dest_reg: int, dest_depot: int) -> void:
+func _on_supply_arrived(ammo: float, fuel: float, dest_reg: int, dest_depot: int, conv_uid: int) -> void:
 	if campaign == null or net.is_client():
 		return
 	if dest_depot >= 0:
@@ -154,6 +156,32 @@ func _on_supply_arrived(ammo: float, fuel: float, dest_reg: int, dest_depot: int
 	if dest_reg >= 0:
 		campaign.deliver_regiment(dest_reg, ammo, fuel)
 		sim.opfor.ammo_factor = campaign.ammo_factors()
+	# конвой доехал: убираем его из войны и из мира для поздних клиентов
+	campaign.convoy_done(conv_uid)
+	_forget_convoy_spec(conv_uid)
+
+# Уничтоженный вживую конвой (такты войны): груз потерян сразу (только хост),
+# спек уходит из мира для новых клиентов
+func _on_target_destroyed(id: int, _killer: int) -> void:
+	if id < 0 or id >= sim.targets.targets.size():
+		return
+	var tg = sim.targets.targets[id]
+	if str(tg.kind) != "convoy":
+		return
+	if campaign != null and not net.is_client():
+		campaign.convoy_lost(int(tg.uid))
+	_forget_convoy_spec(int(tg.uid))
+
+# Убрать конвой из specs_used (payload события "w" для поздно зашедшего клиента)
+func _forget_convoy_spec(uid: int) -> void:
+	var kept: Array = []
+	for sp in sim.targets.specs_used:
+		if not (sp is Dictionary and sp.has("kind") and str(sp["kind"]) == "convoy" and int(sp.get("uid", -1)) == uid):
+			kept.append(sp)
+	if kept.size() != sim.targets.specs_used.size():
+		sim.targets.specs_used = kept
+		_update_world_info()
+
 func _apply_world(specs: Array, factors: Dictionary = {}) -> void:
 	sim.targets.load_world(WORLD_SEED, specs)
 	sim.opfor.ammo_factor = factors
@@ -271,6 +299,19 @@ func _physics_process(dt: float) -> void:
 		actions["reset_pad"] = false
 		actions["aim"] = Vector2.ZERO
 	net.step(dt, actions, sim)
+	_war_ticks(dt)
+
+# Такты войны (этап 1 плана global-campaign-plan.md): война идёт сама, пока идёт
+# вылет — производство, казна, отдых полков и конвои без привязки к вылету.
+# Считает только хост (клиент — авторитет снапшотов); новые конвои спавним в живой
+# мир и уезжают клиенту событием "cv". В меню F1 симуляция стоит — такты тоже.
+func _war_ticks(dt: float) -> void:
+	if campaign == null or net.is_client():
+		return
+	for sp in campaign.war_tick(dt, sim.targets.clock):
+		sim.targets.spawn_convoy(sp)
+		net.send_convoy(sp)
+		_update_world_info()
 
 var _menu_t := 0.0                 # накопитель: карта/журнал в меню обновляются 5 раз/с
 
