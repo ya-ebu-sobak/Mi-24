@@ -210,7 +210,7 @@ func _apply_heat(on: bool) -> void:
 		_set_overlay(n, heat_mat if on else null)
 
 func _set_overlay(n: Node, m: Material) -> void:
-	if n is GeometryInstance3D:
+	if n is GeometryInstance3D and n.material_overlay != m:
 		n.material_overlay = m
 	for c in n.get_children():
 		_set_overlay(c, m)
@@ -683,7 +683,7 @@ func _process(_d: float) -> void:
 		_apply_heat(thermal)
 	elif thermal:
 		_heat_t += _d
-		if _heat_t > 1.0:       # подхватить юнитов, появившихся при включённом тепловизоре
+		if _heat_t > 0.2:       # подхватить юниты/трассеры/ПТУР, появившиеся при включённом ТПВ
 			_heat_t = 0.0
 			_apply_heat(true)
 	if sight_mat != null:

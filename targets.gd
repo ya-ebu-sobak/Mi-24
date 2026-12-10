@@ -1216,7 +1216,10 @@ func apply_damage(id: int, dmg: float, killer: int = 0) -> void:
 
 # Осколочное поле: урон всем доступным целям в радиусе с учётом брони
 # (не пробившие броню — пропускаются; спрятанные цели не задеваются).
-func splash(p: Vector3, radius: float, dmg: float, killer: int = 0, weapon: int = Weapon.HE) -> void:
+# heavy_radius — отдельный радиус по тяжёлой броне (танкам): увеличенный осколочный
+# радиус фугасов/ракет их не задевает; -1 — тот же радиус, что и всем.
+func splash(p: Vector3, radius: float, dmg: float, killer: int = 0, weapon: int = Weapon.HE,
+		heavy_radius: float = -1.0) -> void:
 	for tg in targets:
 		if not tg.alive or not is_exposed(tg):
 			continue
@@ -1225,7 +1228,8 @@ func splash(p: Vector3, radius: float, dmg: float, killer: int = 0, weapon: int 
 			continue
 		var c: Vector3 = tg.pos + Vector3(0, tg.radius * 0.55, 0)
 		var d := c.distance_to(p)
-		var k := 1.0 - clampf((d - tg.radius) / radius, 0.0, 1.0)
+		var r := heavy_radius if tg.armor == Armor.HEAVY and heavy_radius >= 0.0 else radius
+		var k := 1.0 - clampf((d - tg.radius) / r, 0.0, 1.0)
 		if k > 0.0:
 			apply_damage(tg.id, dmg * f * k, killer)
 

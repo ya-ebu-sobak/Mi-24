@@ -24,7 +24,10 @@ const SPREAD := 0.004
 const LAUNCH_ELEV := 0.0175
 const GRAVITY := 9.81
 const REARM_RATE := 8.0
-const PAD_RADIUS := 14.0
+# Радиус площадки перезарядки = радиус ремонта (sim.step, 120 м): раньше 14 м —
+# посадка в паре десятков метров от центра площадки «съедала» перезарядку
+# (ремонт при этом шёл), что выглядело как «на авиабазе не перезаряжает».
+const PAD_RADIUS := 120.0
 
 # Ракеты и ПТУР — редкие, пусть живут долго.
 const PROJECTILE_MAX_LIFETIME := 120.0
@@ -41,12 +44,18 @@ const GUN_AMMO := 400
 const GUN_AP_AMMO := 400
 const GUN_INTERVAL := 0.05
 const GUN_SPEED := 715.0
+# Разброс пушки (СКО, рад): ствол не идеален — ~4.5 м СКО на 1000 м дальности.
+# CCIP считает идеальную траекторию, попадание гуляет вокруг метки.
+const GUN_SPREAD := 0.0045
 const SHELL_HE := 0
 const SHELL_AP := 1
 const SHELL_ATGM := 2
 const SHELL_NAMES := ["ФУГАС", "БРОНЕБОЙНЫЙ", "ПТУР"]
 const HE_DMG := 14.0
 const HE_SPLASH := 7.0
+# Осколочный радиус фугасов и ракет ×3 (постройка задачи): по танкам — прежний
+# радиус (танки практически неуязвимы для осколков, см. DMG_FACTOR).
+const HE_SPLASH_X := 3.0
 const AP_DMG := 26.0
 const ATGM_SPEED := 300.0
 const ATGM_TURN := 3.0
@@ -521,6 +530,7 @@ func _make_rocket(rpos: Vector3, rvel: Vector3, local: bool, shooter: int, atgm 
 	r.flame.position = Vector3(0, 0, 0.9)
 	if atgm:
 		r.flame.scale = Vector3.ONE * 3.2
+		r.node.add_to_group("heat")   # двигатель ПТУР виден в тепловизоре
 	r.node.add_child(r.flame)
 	add_child(r.node)
 	_orient(r)
@@ -589,7 +599,8 @@ func _update_rockets(dt: float) -> void:
 				if r.guided:
 					targets.splash(hit, ATGM_SPLASH, ATGM_DMG, r.shooter, TargetsDef.Weapon.ATGM)
 				else:
-					targets.splash(hit, ROCKET_SPLASH, ROCKET_DMG, r.shooter, TargetsDef.Weapon.HE)
+					# осколки ракеты С-8 — радиус ×3; по танкам прежний радиус (heavy_radius)
+					targets.splash(hit, ROCKET_SPLASH * HE_SPLASH_X, ROCKET_DMG, r.shooter, TargetsDef.Weapon.HE, ROCKET_SPLASH)
 			_kill(i)
 			continue
 		var life := ATGM_LIFE if r.guided else LIFETIME
@@ -941,6 +952,11 @@ func _fire_gun(shooter: int = 0) -> void:
 	var rot: Quaternion = heli.rot
 	var gd := gun_dir_body()
 	var dir: Vector3 = rot * gd
+	# разброс: случайный увод снаряда от идеальной линии ствола
+	var up := Vector3.UP if absf(dir.y) < 0.99 else Vector3.RIGHT
+	var ax := dir.cross(up).normalized()
+	var ay := ax.cross(dir)
+	dir = (dir + ax * rng.randfn(0.0, GUN_SPREAD) + ay * rng.randfn(0.0, GUN_SPREAD)).normalized()
 	var right := gun_barrel == 0
 	var muzzle: Vector3 = heli.pos + rot * _muzzle_body(right)
 	gun_barrel = 1 - gun_barrel
@@ -991,6 +1007,7 @@ func _get_tracer() -> MeshInstance3D:
 	if tracer_pool.is_empty():
 		m = MeshInstance3D.new()
 		m.mesh = tracer_mesh
+		m.add_to_group("heat")   # трассер горячего выстрела виден в тепловизоре
 		add_child(m)
 	else:
 		m = tracer_pool.pop_back()
@@ -1019,11 +1036,12 @@ func _update_bullets(dt: float) -> void:
 			if not th.is_empty():
 				if b.local:
 					if b.shell == SHELL_HE:
-						targets.splash(th["pos"], HE_SPLASH, HE_DMG, b.shooter, TargetsDef.Weapon.HE)
+						# осколки фугаса — радиус ×3; по танкам прежний радиус (heavy_radius)
+						targets.splash(th["pos"], HE_SPLASH * HE_SPLASH_X, HE_DMG, b.shooter, TargetsDef.Weapon.HE, HE_SPLASH)
 					else:
 						targets.hit(th["id"], AP_DMG, b.shooter, TargetsDef.Weapon.AP)
 				if b.shell == SHELL_HE:
-					_explode(th["pos"], 0.55)
+					_explode(th["pos"], 0.8)
 				else:
 					_spark(th["pos"])
 				dead = true
@@ -1031,7 +1049,7 @@ func _update_bullets(dt: float) -> void:
 			var bp: Variant = _box_hit(prev, b.pos)
 			if bp != null:
 				if b.shell == SHELL_HE:
-					_explode(bp, 0.55)
+					_explode(bp, 0.8)
 				else:
 					_spark(bp)
 				dead = true
@@ -1039,7 +1057,7 @@ func _update_bullets(dt: float) -> void:
 			var g: Variant = _ground_hit(prev, b.pos)
 			if g != null:
 				if b.shell == SHELL_HE:
-					_explode(g, 0.55, true, true)
+					_explode(g, 0.8, true, true)
 				elif b.shell == SHELL_AP:
 					_dirt(g)
 				else:
@@ -1068,10 +1086,14 @@ func _rearm_gun(dt: float) -> void:
 	gun_acc += GUN_REARM_RATE * dt
 	while gun_acc >= 1.0 and (gun_ammo < GUN_AMMO or gun_ammo_ap < GUN_AP_AMMO):
 		gun_acc -= 1.0
-		if gun_ammo < GUN_AMMO:
-			gun_ammo += 1
-		else:
+		# оба пула пополняются параллельно (по большей доле дефицита): раньше ББ
+		# ждал полного ФУГАСа — у стрелка на авиабазе ББ «не перезаряжался»
+		var he_left := float(GUN_AMMO - gun_ammo)
+		var ap_left := float(GUN_AP_AMMO - gun_ammo_ap)
+		if ap_left * float(GUN_AMMO) > he_left * float(GUN_AP_AMMO):
 			gun_ammo_ap += 1
+		else:
+			gun_ammo += 1
 
 func _rearm_atgm(dt: float) -> void:
 	if heli.is_crashed or atgm_ammo >= ATGM_AMMO:
