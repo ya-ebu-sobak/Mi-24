@@ -708,7 +708,7 @@ func _update_regiments(dt: float) -> void:
 			reg.adv = 0.0
 		# переход марш<->бой: машины перестраиваются сами — едут на новый слот
 		# (когда игрок далеко, перестроение мгновенное — см. _drive_step)
-		var march_now := reg.st < 0.5
+		var march_now: bool = reg.st < 0.5
 		if march_now != reg.prev_march:
 			reg.prev_march = march_now
 			for tg in reg.units:
@@ -854,7 +854,7 @@ func _march_face(reg: Regiment, tg: Target, slot: Vector2) -> Vector2:
 func _drive_step(tg: Target, reg: Regiment, march: bool) -> void:
 	var target := _march_slot(reg, tg) if march else _slot_xz(reg, tg.off_combat, false)
 	var face := reg.mdir if march else reg.fdir
-	var far := heli == null or heli.is_crashed \
+	var far: bool = heli == null or heli.is_crashed \
 		or Vector2(heli.pos.x - tg.pos.x, heli.pos.z - tg.pos.z).length_squared() > LOD_XZ2
 	if far:
 		tg.drive = false
