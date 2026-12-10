@@ -45,16 +45,16 @@ signal destroyed(id: int, killer: int)
 signal damage_requested(id: int, dmg: float, killer: int, weapon: int)
 
 const KINDS := {
-	"tank": {"hp": 160.0, "radius": 3.2, "speed": 4.0, "armor": Armor.HEAVY, "title": "ТАНК"},
-	"brdm": {"hp": 80.0, "radius": 2.4, "speed": 12.0, "armor": Armor.LIGHT, "title": "БРДМ"},
-	"aa": {"hp": 70.0, "radius": 2.6, "speed": 8.0, "armor": Armor.LIGHT, "title": "ЗСУ"},
-	"truck": {"hp": 60.0, "radius": 2.6, "speed": 9.0, "armor": Armor.LIGHT, "title": "ГРУЗОВИК"},
+	"tank": {"hp": 160.0, "radius": 3.2, "speed": 2.0, "armor": Armor.HEAVY, "title": "ТАНК"},
+	"brdm": {"hp": 80.0, "radius": 2.4, "speed": 6.0, "armor": Armor.LIGHT, "title": "БРДМ"},
+	"aa": {"hp": 70.0, "radius": 2.6, "speed": 4.0, "armor": Armor.LIGHT, "title": "ЗСУ"},
+	"truck": {"hp": 60.0, "radius": 2.6, "speed": 4.5, "armor": Armor.LIGHT, "title": "ГРУЗОВИК"},
 	"squad": {"hp": 40.0, "radius": 2.2, "speed": 5.5, "armor": Armor.SOFT, "title": "ПЕХОТА"},
-	"arty": {"hp": 50.0, "radius": 2.8, "speed": 5.5, "armor": Armor.LIGHT, "title": "АРТИЛЛЕРИЯ"},
+	"arty": {"hp": 50.0, "radius": 2.8, "speed": 2.75, "armor": Armor.LIGHT, "title": "АРТИЛЛЕРИЯ"},
 	# логистика (шаг 3): депо и завод — стационарные склады, конвой — грузовик на маршруте
 	"depot": {"hp": 220.0, "radius": 10.0, "speed": 0.0, "armor": Armor.LIGHT, "title": "ДЕПО"},
 	"factory": {"hp": 320.0, "radius": 16.0, "speed": 0.0, "armor": Armor.HEAVY, "title": "ЗАВОД"},
-	"convoy": {"hp": 60.0, "radius": 2.6, "speed": 11.0, "armor": Armor.LIGHT, "title": "КОНВОЙ"},
+	"convoy": {"hp": 60.0, "radius": 2.6, "speed": 5.5, "armor": Armor.LIGHT, "title": "КОНВОЙ"},
 }
 
 # Составы полков: линейный, артиллерийский и ПВО (одинаковы для обеих сторон).
@@ -64,20 +64,21 @@ const REG_COMPOSITION := {
 	"aa": [["aa", 4], ["truck", 2]],
 }
 # Расстановка полков на карте: у каждой стороны два линейных, артполк и ПВО-полк (зеркально).
+# Спавн ближе к фронту (x=0): центры вдвое ближе, чем раньше.
 const REG_LAYOUT := [
-	[Side.OPFOR, "line", Vector2(4600, 900)],
-	[Side.OPFOR, "line", Vector2(4600, -1900)],
-	[Side.OPFOR, "arty", Vector2(6800, -500)],
-	[Side.OPFOR, "aa", Vector2(5600, -2500)],
-	[Side.ALLY, "line", Vector2(-5200, -2800)],
-	[Side.ALLY, "line", Vector2(-5000, 400)],
-	[Side.ALLY, "arty", Vector2(-8200, -1700)],
-	[Side.ALLY, "aa", Vector2(-5600, -3800)],
+	[Side.OPFOR, "line", Vector2(2300, 900)],
+	[Side.OPFOR, "line", Vector2(2300, -950)],
+	[Side.OPFOR, "arty", Vector2(3400, -250)],
+	[Side.OPFOR, "aa", Vector2(2800, -1250)],
+	[Side.ALLY, "line", Vector2(-2600, -1400)],
+	[Side.ALLY, "line", Vector2(-2500, 200)],
+	[Side.ALLY, "arty", Vector2(-4100, -850)],
+	[Side.ALLY, "aa", Vector2(-2800, -1900)],
 ]
 const REG_RADIUS := {"line": 420.0, "arty": 260.0, "aa": 450.0}
 const ENGAGE := {"line": 1500.0, "arty": 5200.0, "aa": 1400.0}   # дистанция сближения полка (обзор техники ~1300-1600 м)
 const HOLD_MARGIN := 400.0       # марш замирает на engage - это (ближе — уже огневой контакт)
-const REG_SPEED := 17.0           # скорость якоря полка по дороге, м/с (карта ×2 — скорость тоже)
+const REG_SPEED := 8.5            # скорость якоря полка по дороге, м/с (техника вдвое медленнее)
 const SLOWDOWN := 0.7             # юниты передвигаются на 30% медленнее
 const SPOT_RANGE := 3500.0        # дальность обнаружения полков союзниками (хардкор, карта)
 const ROUTE_MORALE := 0.3         # ниже — полк сломлен: отступает (кампания, шаг 4)
@@ -134,6 +135,10 @@ class Regiment:
 	var route_len := 0.0
 	var best_d := INF               # дистанция до ближайшего врага на прошлом тике (чистая функция clock)
 	var goal_done := false          # марш к цели завершён
+	# колонна (следование за передней машиной): накопленный маршрут якоря и флаг марша
+	var adv := 0.0                  # пройденный по маршруту путь (м) — чистая функция clock
+	var on_route := false           # якорь сейчас едет по маршруту (не стоит на круге)
+	var prev_march := true          # стойка на прошлом тике (переход марш<->бой включает перестроение)
 
 class Target:
 	var id := 0
@@ -159,6 +164,9 @@ class Target:
 	var deployed_dir := Vector3(0, 0, -1)
 	var off_march := Vector2.ZERO    # слот в колонне (локальные координаты полка)
 	var off_combat := Vector2.ZERO   # слот в рассыпном строю
+	var march_idx := -1          # номер в колонне (только техника: танки/БРДМ/ЗСУ/грузовики)
+	var drive := false           # машина реально перестраивается (едет на слот сама)
+	var drive_pos := Vector2.ZERO    # позиция при перестроении (XZ)
 	var sep := Vector2.ZERO      # сглаженный сдвиг от расталкивания
 	var sep2 := Vector2.ZERO     # целевой сдвиг (пересчитывается периодически)
 	var pull := Vector2.ZERO     # ближайшая точка дороги (выбираться из воды)
@@ -192,6 +200,7 @@ var _wreck_cache := {}             # ArrayMesh остовов по типу (tan
 var smoke_mesh: SphereMesh
 var soldier_mesh: BoxMesh
 var _sep_t := 0.0
+var _last_dt := 0.0              # dt последнего физтика (для перестроения колонны)
 var _lod_n := 0                  # счётчик физкадров: слоты отложенного обновления моделей (LOD)
 
 func _ready() -> void:
@@ -247,6 +256,11 @@ func spawn(world_seed: int, specs: Array = []) -> void:
 						str(sp.get("order", "")), sp.get("goal"))
 	_link_tractor()
 	_update_regiments(0.0)
+	# при спавне перестроения нет: машина уже стоит на своём слоте
+	for reg in regiments:
+		reg.prev_march = reg.st < 0.5
+		for tg in reg.units:
+			tg.drive = false
 	for tg in targets:
 		if tg.alive and tg.kind != "squad":
 			_place(tg)
@@ -370,11 +384,17 @@ func _spawn_regiment(side, type: String, center: Vector2, rng: RandomNumberGener
 # Слоты построения: на марше — одна колонна за якорем (танки впереди, техника
 # по приоритету), в бою — концентрические кольца вокруг якоря (танки в центре,
 # пехота снаружи, тыл/артиллерия в задней дуге), разброс по золотому углу от id.
+# march_idx — номер машины в колонне: только техника (пехота едет в кузовах,
+# артиллерия — на буксире, своих слотов колонны они не занимают).
 func _assign_slots(reg: Regiment) -> void:
 	var cnt := {}
+	var idx := 0
 	for i in reg.units.size():
 		var tg = reg.units[i]
 		tg.off_march = Vector2(0.0, -float(i + 1) * COL_SPACING)
+		if tg.kind == "tank" or tg.kind == "brdm" or tg.kind == "aa" or tg.kind == "truck":
+			tg.march_idx = idx
+			idx += 1
 		var k: int = cnt.get_or_add(tg.kind, 0)
 		tg.off_combat = _combat_off(tg.kind, tg.id)
 		cnt[tg.kind] = k + 1
@@ -576,6 +596,7 @@ func _make_node(kind: String, rng: RandomNumberGenerator) -> Node3D:
 
 func _physics_process(dt: float) -> void:
 	clock += dt
+	_last_dt = dt
 	_lod_n += 1
 	_update_regiments(dt)
 	# пехота ставится после техники: в кузове она берёт позицию своего грузовика
@@ -611,14 +632,19 @@ func _update_regiments(dt: float) -> void:
 				reg.route_len = float(reg.route["len"])
 			if reg.route_len > 1.0:
 				gspd = REG_SPEED * SLOWDOWN * (0.35 + 0.65 * reg.fuel) * (1.0 - FATIGUE_SLOW * reg.fatigue)
-				# марш замирает только на дистанции огня (best_d — чистая функция clock)
+				# марш замирает только на дистанции огня (best_d — чистая функция clock):
+				# якорь не откатывается к началу маршрута, а стоит на достигнутой точке
+				var raw := maxf(0.0, clock - reg.move_t) * gspd
 				if reg.best_d < reg.engage - HOLD_MARGIN:
-					reg.move_t = clock
-				gadv = minf(maxf(0.0, clock - reg.move_t) * gspd, reg.route_len)
+					raw = minf(raw, reg.adv)
+				gadv = minf(raw, reg.route_len)
 				var gnew: Vector2 = Terrain.path_point(reg.route, gadv)
 				reg.marched += gnew.distance_to(reg.center)
 				reg.center = gnew
 				marching = gadv < reg.route_len - 1.0
+		# колонна: машины стоят на маршруте позади якоря (следуют по его следу)
+		reg.adv = gadv
+		reg.on_route = reg.has_goal and marching
 		reg.goal_done = reg.has_goal and reg.route_len > 1.0 and gadv >= reg.route_len - 1.0
 		var a: float = reg.phase + reg.omega * clock
 		if marching:
@@ -668,15 +694,28 @@ func _update_regiments(dt: float) -> void:
 				reg.move_t = clock
 				reg.route = null
 				reg.route_len = 0.0
+				reg.adv = 0.0
 			elif reg.goal_done and reg.enemy.center.distance_to(reg.goal) > 300.0:
 				reg.base_center = reg.center
 				reg.goal = reg.enemy.center
 				reg.move_t = clock
 				reg.route = null
 				reg.route_len = 0.0
+				reg.adv = 0.0
 		elif reg.enemy == null and reg.goal_done:
 			reg.has_goal = false
 			reg.route = null
+			reg.adv = 0.0
+		# переход марш<->бой: машины перестраиваются сами — едут на новый слот
+		# (когда игрок далеко, перестроение мгновенное — см. _drive_step)
+		var march_now := reg.st < 0.5
+		if march_now != reg.prev_march:
+			reg.prev_march = march_now
+			for tg in reg.units:
+				if not tg.alive or tg.kind == "squad" or tg.kind == "arty":
+					continue
+				tg.drive = true
+				tg.drive_pos = Vector2(tg.pos.x, tg.pos.z)
 
 func _reg_alive(reg: Regiment) -> bool:
 	for tg in reg.units:
@@ -759,8 +798,81 @@ func _place_convoy(tg: Target) -> void:
 func _place_vehicle(tg: Target) -> void:
 	var reg: Regiment = tg.reg
 	var march := reg.st < 0.5
-	_set_ground(tg, _slot_xz(reg, tg.off_march if march else tg.off_combat, march),
-			reg.mdir if march else reg.fdir)
+	if tg.drive:
+		_drive_step(tg, reg, march)
+		return
+	if march:
+		# колонна: машина стоит на следе якоря (позади по фактическому пути) —
+		# на поворотах следует по дуге, а не разворачивается боком
+		var ms := _march_slot(reg, tg)
+		tg.drive_pos = ms
+		_set_ground(tg, ms, _march_face(reg, tg, ms))
+		return
+	_set_ground(tg, _slot_xz(reg, tg.off_combat, false), reg.fdir)
+
+# Слот машины в колонне: точка на пути якоря на COL_SPACING·(номер+1) позади.
+# Марш по дороге — точка маршрута; пока колонна не втянулась на маршрут, хвост
+# уходит назад от старта; стоянка — точка на дуге круга позади якоря.
+func _march_slot(reg: Regiment, tg: Target) -> Vector2:
+	var back := float(tg.march_idx + 1) * COL_SPACING
+	if reg.on_route and reg.route != null and reg.route_len > 1.0:
+		var s := reg.adv - back
+		if s >= 0.0:
+			return Terrain.path_point(reg.route, s)
+		return Terrain.path_point(reg.route, 0.0) + _march_dir0(reg) * (-s)
+	var dirn := 1.0 if reg.omega >= 0.0 else -1.0
+	var a2 := reg.phase + reg.omega * clock - dirn * back / maxf(reg.r_path, 1.0)
+	var hold := 1.0 - reg.st
+	return reg.center + Vector2(cos(a2), sin(a2)) * reg.r_path * hold
+
+# Направление маршрута у его старта (хвост колонны до въезда на маршрут).
+func _march_dir0(reg: Regiment) -> Vector2:
+	var start: Vector2 = Terrain.path_point(reg.route, 0.0)
+	var ahead: Vector2 = Terrain.path_point(reg.route, minf(40.0, reg.route_len))
+	var d := ahead - start
+	if d.length_squared() < 0.01:
+		return reg.mdir
+	return d.normalized()
+
+# Направление "куда едет" в слоте колонны: касательная пути.
+func _march_face(reg: Regiment, tg: Target, slot: Vector2) -> Vector2:
+	if reg.on_route and reg.route != null and reg.route_len > 1.0:
+		var back := float(tg.march_idx + 1) * COL_SPACING
+		var s := reg.adv - back
+		var p2: Vector2
+		if s >= 0.0:
+			p2 = Terrain.path_point(reg.route, minf(s + 20.0, reg.route_len))
+		else:
+			p2 = slot + _march_dir0(reg) * 20.0
+		var d := p2 - slot
+		if d.length_squared() > 0.01:
+			return d.normalized()
+	return reg.mdir
+
+# Перестроение: машина реально едет со своей позиции на слот (марш или бой).
+# Игрок далеко — перестраивается мгновенно (упрощение, когда никто не видит).
+func _drive_step(tg: Target, reg: Regiment, march: bool) -> void:
+	var target := _march_slot(reg, tg) if march else _slot_xz(reg, tg.off_combat, false)
+	var face := reg.mdir if march else reg.fdir
+	var far := heli == null or heli.is_crashed \
+		or Vector2(heli.pos.x - tg.pos.x, heli.pos.z - tg.pos.z).length_squared() > LOD_XZ2
+	if far:
+		tg.drive = false
+		tg.drive_pos = target
+		_set_ground(tg, target, face)
+		return
+	var d := target - tg.drive_pos
+	var dist := d.length()
+	# скорость перестроения: выше темпа колонны, иначе машина не догонит свой слот
+	var speed: float = maxf(float(KINDS[tg.kind]["speed"]), REG_SPEED * SLOWDOWN * 1.6)
+	if dist <= speed * _last_dt + 1.5:
+		tg.drive = false
+		tg.drive_pos = target
+		_set_ground(tg, target, face)
+		return
+	var step := d / dist * speed * _last_dt
+	tg.drive_pos += step
+	_set_ground(tg, tg.drive_pos, d / dist)
 
 # Пехота: едет в кузове грузовика; спешивается при стойке "бой" (и садится обратно при
 # отходе) или навсегда — когда машина погибла/подбита или вертолёт близко и низко

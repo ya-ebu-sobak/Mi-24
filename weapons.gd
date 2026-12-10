@@ -49,7 +49,7 @@ const HE_DMG := 14.0
 const HE_SPLASH := 7.0
 const AP_DMG := 26.0
 const ATGM_SPEED := 300.0
-const ATGM_TURN := 6.0
+const ATGM_TURN := 3.0
 const ATGM_DMG := 190.0
 const ATGM_SPLASH := 10.0
 const ATGM_AMMO := 8
@@ -271,11 +271,11 @@ func _ready() -> void:
 		flash_lights[m] = light
 
 	for i in EXP_POOL_SIZE:
-		exp_free.append(_mk_particles(30, 2.5, 70.0, 5.0, 14.0, -3.0, 3.0, 6.0, Color(0.35, 0.30, 0.25, 0.8), 1))
+		exp_free.append(_mk_particles(30, 6.0, 90.0, 5.0, 14.0, -2.0, 6.0, 14.0, Color(0.35, 0.30, 0.25, 0.8), 1))
 	for i in DIRT_POOL_SIZE:
-		dirt_free.append(_mk_particles(24, 2.0, 25.0, 6.0, 14.0, -16.0, 1.5, 4.0, Color(0.42, 0.33, 0.22, 0.9), 1))
+		dirt_free.append(_mk_particles(24, 3.5, 55.0, 6.0, 14.0, -14.0, 1.5, 4.0, Color(0.42, 0.33, 0.22, 0.9), 1))
 	for i in SPARK_POOL_SIZE:
-		spark_free.append(_mk_particles(5, 0.6, 60.0, 2.0, 6.0, -6.0, 0.3, 0.8, Color(0.50, 0.42, 0.30, 0.8), 2))
+		spark_free.append(_mk_particles(5, 0.8, 60.0, 2.0, 6.0, -6.0, 0.3, 0.8, Color(0.50, 0.42, 0.30, 0.8), 2))
 
 
 func _mk_particles(amount: int, life: float, spread: float,
@@ -291,15 +291,33 @@ func _mk_particles(amount: int, life: float, spread: float,
 	d.spread = spread
 	d.initial_velocity_min = vmin
 	d.initial_velocity_max = vmax
+	# дым сначала летит быстро и тормозит (взрывной импульс гаснет)
+	d.damping_min = 3.0
+	d.damping_max = 6.0
 	d.gravity = Vector3(0, grav_y, 0)
 	d.scale_amount_min = smin
 	d.scale_amount_max = smax
+	# клубы дыма растут по мере замедления
+	var curve := Curve.new()
+	curve.add_point(Vector2(0.0, 0.55))
+	curve.add_point(Vector2(1.0, 1.6))
+	d.scale_amount_curve = curve
+	# не исчезают моментально: держат плотность, затем плавно тают
 	d.color = col
+	d.color_ramp = _fade_ramp()
 	d.mesh = puff_mesh
 	d.layers = layers_mask
 	d.visible = false
 	add_child(d)
 	return d
+
+
+# Прозрачность по времени жизни: полная в начале, спад в последней трети.
+func _fade_ramp() -> Gradient:
+	var g := Gradient.new()
+	g.offsets = PackedFloat32Array([0.0, 0.65, 1.0])
+	g.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0.9), Color(1, 1, 1, 0.0)])
+	return g
 
 
 # ---------------------------------------------------------------- API
@@ -442,7 +460,8 @@ func _update_laser(dt: float) -> void:
 	if _laser_cd > 0.0:
 		return
 	_laser_cd = 0.05
-	var res: Dictionary = Ballistics.ray_hit(_aim_origin, _aim_dir, 4500.0, targets)
+	# дальность лазера не ограничивает пуск: цель можно вести на любой дистанции
+	var res: Dictionary = Ballistics.ray_hit(_aim_origin, _aim_dir, 15000.0, targets)
 	laser_valid = not res.is_empty()
 	if laser_valid:
 		laser_point = res["pos"]
@@ -581,15 +600,10 @@ func _update_rockets(dt: float) -> void:
 		r.trail.global_position = r.pos
 
 func _guide_atgm(r: Rocket, dt: float) -> void:
-	var origin: Vector3 = _aim_origin
-	var adir: Vector3 = _aim_dir
-	var aim: Vector3
-	if laser_valid:
-		aim = laser_point
-	else:
-		var along: float = maxf(30.0, (r.pos - origin).dot(adir))
-		aim = origin + adir * along
-	var to: Vector3 = aim - r.pos
+	# нет лазерной точки (прицел в небо или цель дальше лазера) — ПТУР летит просто прямо
+	if not laser_valid:
+		return
+	var to: Vector3 = laser_point - r.pos
 	var dist: float = to.length()
 	var vdes: float = clampf(dist * 3.0, 80.0, ATGM_SPEED)
 	var desired: Vector3 = to / maxf(dist, 0.001) * vdes
@@ -811,18 +825,20 @@ func _use_explosion_particles(p: Vector3, power: float, ground: bool, amount: in
 	d.global_position = p
 	d.amount = amount
 	if ground:
-		d.spread = 40.0
-		d.initial_velocity_min = 8.0 * power
-		d.initial_velocity_max = 16.0 * power
-		d.gravity = Vector3(0, -14.0, 0)
+		# полусфера дыма над воронкой: широкий конус вверх, быстрый старт с торможением
+		d.spread = 75.0
+		d.initial_velocity_min = 9.0 * power
+		d.initial_velocity_max = 17.0 * power
+		d.gravity = Vector3(0, -8.0, 0)
 		d.scale_amount_min = 2.0 * power
 		d.scale_amount_max = 4.5 * power
 		d.color = Color(0.42, 0.33, 0.22, 0.9)
 	else:
-		d.spread = 70.0
-		d.initial_velocity_min = 5.0 * power
+		# сферический разлёт (полусфера вверх) — клубы разлетаются и тормозят
+		d.spread = 90.0
+		d.initial_velocity_min = 6.0 * power
 		d.initial_velocity_max = 14.0 * power
-		d.gravity = Vector3(0, -3.0, 0)
+		d.gravity = Vector3(0, -2.0, 0)
 		d.scale_amount_min = 3.0 * power
 		d.scale_amount_max = 6.0 * power
 		d.color = Color(0.35, 0.3, 0.25, 0.8)
@@ -845,7 +861,7 @@ func _rearm(dt: float) -> void:
 	if heli.is_crashed or ammo_total() >= capacity():
 		rearm_acc = 0.0
 		return
-	var on_pad: bool = (Vector2(heli.pos.x, heli.pos.z) - Terrain.BASE).length() < PAD_RADIUS \
+	var on_pad: bool = Terrain.near_pad(heli.pos.x, heli.pos.z, PAD_RADIUS) \
 		and _agl() < 0.5 and heli.vel.length() < 1.5
 	if not on_pad:
 		rearm_acc = 0.0
@@ -1044,7 +1060,7 @@ func _rearm_gun(dt: float) -> void:
 	if heli.is_crashed or (gun_ammo >= GUN_AMMO and gun_ammo_ap >= GUN_AP_AMMO):
 		gun_acc = 0.0
 		return
-	var on_pad: bool = (Vector2(heli.pos.x, heli.pos.z) - Terrain.BASE).length() < PAD_RADIUS \
+	var on_pad: bool = Terrain.near_pad(heli.pos.x, heli.pos.z, PAD_RADIUS) \
 		and _agl() < 0.5 and heli.vel.length() < 1.5
 	if not on_pad:
 		gun_acc = 0.0
@@ -1061,7 +1077,7 @@ func _rearm_atgm(dt: float) -> void:
 	if heli.is_crashed or atgm_ammo >= ATGM_AMMO:
 		atgm_acc = 0.0
 		return
-	var on_pad: bool = (Vector2(heli.pos.x, heli.pos.z) - Terrain.BASE).length() < PAD_RADIUS \
+	var on_pad: bool = Terrain.near_pad(heli.pos.x, heli.pos.z, PAD_RADIUS) \
 		and _agl() < 0.5 and heli.vel.length() < 1.5
 	if not on_pad:
 		atgm_acc = 0.0

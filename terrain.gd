@@ -43,7 +43,27 @@ const FLAT_PADS := [
 	Vector2(-5800.0, 800.0),   # депо (ALLY)
 	Vector2(7000.0, -4500.0),  # завод (OPFOR)
 	Vector2(-7000.0, 4500.0),  # завод (ALLY)
+	Vector2(-1800.0, 300.0),   # авиабаза подскока
+	Vector2(-2500.0, 2500.0),  # авиабаза подскока
+	Vector2(-1500.0, -2200.0), # авиабаза подскока
 ]
+
+# Авиабазы подскока (сторона союзников, ближе к фронту, чем база): перезарядка
+# и ремонт. Вне рек и озёр, рельеф вокруг выровнен (см. FLAT_PADS).
+const AIRBASES := [
+	Vector2(-1800.0, 300.0),
+	Vector2(-2500.0, 2500.0),
+	Vector2(-1500.0, -2200.0),
+]
+
+# Стоит ли машина/вертолёт на своей площадке (база или авиабаза подскока).
+static func near_pad(x: float, z: float, r: float) -> bool:
+	if Vector2(x, z).distance_to(BASE) <= r:
+		return true
+	for c: Vector2 in AIRBASES:
+		if Vector2(x - c.x, z - c.y).length() <= r:
+			return true
+	return false
 
 # Озёра: круглые с извилистым берегом (гармоники по углу), в пустых квадрантах —
 # подальше от спавнов полков, дорог и реки.
@@ -577,6 +597,31 @@ static func bridge_y(x: float, z: float) -> float:
 # Ходовая высота под юнитом: земля или дорожное полотно (включая мосты) — что выше
 static func ground_height(x: float, z: float) -> float:
 	return maxf(surface(x, z), road_y(x, z))
+
+# Мосты как препятствия для снарядов: настил — цепочка AABB (чанки ~50 м)
+# [центр Vector3, полуразмеры Vector3] в том же формате, что building_boxes world.gd.
+# Высота: настил + перила (примерно 1 м над ним), низ уходит под воду к опорам.
+static func bridge_boxes() -> Array:
+	var out: Array = []
+	for br in _bridges:
+		var pts: PackedVector2Array = br["pts"]
+		var ys: PackedFloat32Array = br["y"]
+		var chunk := 5   # точек профиля на чанк (шаг 10 м → чанк ~50 м)
+		var i := 0
+		while i < pts.size():
+			var j := mini(i + chunk, pts.size() - 1)
+			var lo := Vector2(INF, INF)
+			var hi := Vector2(-INF, -INF)
+			var ymax := -INF
+			for k in range(i, j + 1):
+				lo = Vector2(minf(lo.x, pts[k].x), minf(lo.y, pts[k].y))
+				hi = Vector2(maxf(hi.x, pts[k].x), maxf(hi.y, pts[k].y))
+				ymax = maxf(ymax, ys[k])
+			var half := Vector3((hi.x - lo.x) * 0.5 + BRIDGE_HALF, 1.4, (hi.y - lo.y) * 0.5 + BRIDGE_HALF)
+			var c := Vector3((lo.x + hi.x) * 0.5, ymax - 0.4, (lo.y + hi.y) * 0.5)
+			out.append([c, half])
+			i = j   # чанки внахлёст на одну точку — без щелей
+	return out
 
 # Полилиния одного ребра (для маршрутов)
 static func _edge_pts(u: int, v: int) -> PackedVector2Array:
