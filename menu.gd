@@ -20,6 +20,7 @@ enum Mode { BATTLE, CAMPAIGN_NEW, CAMPAIGN_LOAD }
 const Bindings = preload("res://bindings.gd")
 const Campaign = preload("res://campaign.gd")
 const Map = preload("res://map.gd")
+const Aircraft = preload("res://aircraft.gd")
 
 var bindings                    # bindings.gd, выставляет main
 var campaign_active := false    # хост ведёт кампанию — показать кнопку записи итога
@@ -41,7 +42,8 @@ var _log_info: Label
 var _log_box: Label
 var strat_map                 # map.gd — карта войны (страница "map")
 var plan_open := false        # открыто меню планирования (этап 7): война на паузе
-var ff_btn: Button            # ускорение войны ×64 (такты пачками, только хост)
+var ff_mult := 1              # ускорение войны на карте планирования: 1..64 (2×, 4×, 8×…)
+var ff_label: Label           # текущий множитель («＋ ускорить» шагает, «Сброс» возвращает ×1)
 var plan_map                  # map.gd — карта войны в планировании (страница "plan")
 var plan_info: Label
 var _new_sliders := {}        # ползунки усиления (этап 8): "eco"/"army"/"terr" → HSlider
@@ -85,6 +87,8 @@ func _build_main() -> VBoxContainer:
 	_hard = CheckBox.new()
 	_hard.text = "Хардкор (сильная инерция, реалистичный полёт)"
 	v.add_child(_hard)
+	v.add_child(lbl("Машина:", 14))
+	v.add_child(_aircraft_option())
 	v.add_child(btn("Случайная битва", func(): _select(Mode.BATTLE, "")))
 	v.add_child(btn("Кампания…", func(): _show("camp")))
 	v.add_child(btn("Присоединиться к кооп игре…", func(): _show("coop")))
@@ -349,11 +353,15 @@ func _build_plan() -> VBoxContainer:
 	plan_map.supply_prio.connect(func(uid): supply_prio.emit(uid))
 	plan_map.depot_requested.connect(func(idx): depot_requested.emit(idx))
 	v.add_child(plan_map)
-	ff_btn = Button.new()
-	ff_btn.text = "Ускорить войну ×64"
-	ff_btn.toggle_mode = true
-	ff_btn.custom_minimum_size = Vector2(320, 40)
-	v.add_child(ff_btn)
+	ff_label = lbl("Война идёт в реальном времени (×1)", 14)
+	ff_label.custom_minimum_size = Vector2(320, 0)
+	v.add_child(ff_label)
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 8)
+	v.add_child(hb)
+	# ускорение войны на карте планирования: «+» шагает 2→4→8→16→32→64, «Сброс» → ×1
+	hb.add_child(btn("＋ ускорить", func(): _ff_step()))
+	hb.add_child(btn("Сброс", func(): _ff_reset()))
 	v.add_child(btn("ВЫЛЕТ", func(): plan_launch.emit(_hard.button_pressed)))
 	v.add_child(btn("Назад", func(): _show("camp")))
 	return v
@@ -373,6 +381,32 @@ func _build_newcamp() -> VBoxContainer:
 	v.add_child(btn("Создать и в планирование", _create_campaign))
 	v.add_child(btn("Назад", func(): _show("camp")))
 	return v
+
+# Шаг ускорения войны: ×1 → ×2 → ×4 → ×8 → ×16 → ×32 → ×64 (дальше не растёт)
+func _ff_step() -> void:
+	ff_mult = mini(ff_mult * 2 if ff_mult > 0 else 2, 64)
+	_ff_label_refresh()
+
+func _ff_reset() -> void:
+	ff_mult = 1
+	_ff_label_refresh()
+
+func _ff_label_refresh() -> void:
+	ff_label.text = "Война идёт в реальном времени (×1)" if ff_mult <= 1 \
+		else "Ускорение войны: ×%d" % ff_mult
+
+# Выбор машины (подготовка к Су-25СМ3/Су-30): список из aircraft.gd
+func _aircraft_option() -> OptionButton:
+	var ob := OptionButton.new()
+	for t in Aircraft.titles():
+		ob.add_item(t)
+	ob.selected = Aircraft.current
+	ob.custom_minimum_size = Vector2(320, 40)
+	ob.item_selected.connect(func(idx: int):
+		Aircraft.select(idx)
+		var inf: Dictionary = Aircraft.info()
+		set_status(Aircraft.title() + ("" if bool(inf.get("ready", false)) else " · подготовка: " + str(inf.get("hint", "")))))
+	return ob
 
 func _create_campaign() -> void:
 	campaign_created.emit(int(_new_sliders["eco"].value), int(_new_sliders["army"].value), int(_new_sliders["terr"].value))
