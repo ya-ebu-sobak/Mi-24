@@ -1,4 +1,4 @@
-extends Node3D
+successfully downloaded text file (SHA: c9cfb6b51a5bfc78c6f26d7b470188c512c7d80f)extends Node3D
 # Ми-24 от первого лица. Точка сборки: создаёт модули и роутит события ввода.
 # Симуляция — sim.gd (шагается словарями действий), локальная картина — view.gd,
 # ввод -> действия роли — roles.gd, транспорт коопа — net.gd, декорации — world.gd.
@@ -113,7 +113,9 @@ func _planning_ui(on: bool) -> void:
 
 # «Создать и в планирование» (этап 8): ползунки усиления задают стартовый мир
 func _on_campaign_created(eco: int, army: int, terr: int) -> void:
-	if started:
+	# новую кампанию можно создать и когда прежняя война закончилась (после
+	# экрана итога кнопка «Создать и в планирование» молчала — started уже true)
+	if started and campaign != null and campaign.war_over().is_empty():
 		return
 	campaign = Campaign.new()
 	campaign.new_campaign(WORLD_SEED, eco, army, terr)
@@ -265,6 +267,10 @@ func _apply_world(specs: Array, factors: Dictionary = {}) -> void:
 	sim.opfor.ammo_factor = factors
 	sim.opfor.shots = {}
 	_update_world_info()
+	# постройки структур войны в мире (депо/заводы/аэродромы у обеих сторон):
+	# раньше они были только отметками на карте, у врага на базе не было ничего
+	if campaign != null and world != null:
+		world.spawn_structures(campaign.state.get("structures", []))
 
 func _update_world_info() -> void:
 	var specs: Array = []
@@ -494,21 +500,57 @@ func _process(d: float) -> void:
 	# стриминг рельефа (этап 11): чанки строятся/выгружаются вокруг игрока
 	if world != null and sim != null and sim.heli != null:
 		world.stream(Vector2(sim.heli.pos.x, sim.heli.pos.z))
-	# меню планирования (этап 7): карта и сводка обновляются 5 раз/с; ускорение
-	# войны ×64 — такты пачками (до 8 за кадр) без полной симуляции sim
-	if menu != null and menu.plan_open and campaign != null and not net.is_client():
-		var accel: bool = menu.ff_btn != null and menu.ff_btn.button_pressed
-		menu.set_plan_data(campaign.state, campaign.summary() + (" · ускорение ×64" if accel else ""))
-		if accel:
-			_ff_acc += d
-			var ticks := int(_ff_acc * 64.0)
-			if ticks > 0:
-				_ff_acc = 0.0
-				for sp in campaign.fast_forward(mini(ticks, 8)):
-					_spawn_convoy_spec(sp)
-				_war_over_note()
-				_push_campaign()
-	# живая карта войны в меню F1 (шаг 5): только хост кампании, данные читаются из campaign.state
+	# потеря вертолёта в кампании: через пару секунд после крушения — возврат
+	# на карту планирования (итог вылета записывается, машина перегоняется на базу)
+	if started and campaign != null and not net.is_client() and sim != null and sim.heli != null:
+		if sim.heli.is_crashed and campaign.war_over().is_empty():
+			_crash_t += d if _crash_t >= 0.0 else 0.0
+			if _crash_t >= 2.0:
+				_crash_t = -1.0
+				_lost_return()
+		elif _crash_t >= 0.0:
+			_crash_t = -1.0
+	# планирование: ускорение войны и карта/сводка в меню F1
+	_plan_tick(d)
+	_menu_ui_tick(d)
+
+var _crash_t := -1.0             # секунды с момента крушения (-1 — не считаем)
+
+# Возврат в планирование после потери вертолёта: итог записывается сразу,
+# перегон на ближайшую свою базу — без симуляции (машина разбита)
+func _lost_return() -> void:
+	if campaign == null or net.is_client():
+		return
+	campaign.record_outcome(sim.targets, sim.opfor.take_shots())
+	campaign.save()
+	_war_over_note()
+	campaign.refresh_tasks()
+	var dest: Vector2 = campaign.transit_dest(_player_pos())
+	sim.heli.reset(Vector3(dest.x, sim.heli.SPAWN.y, dest.y))
+	_apply_world(campaign.build_specs(), campaign.ammo_factors())
+	_planning_ui(true)
+	menu.show_plan(campaign.state, "Вертолёт потерян. " + campaign.summary())
+
+# Планирование: такты ускорения (этап 7, «＋ ускорить» ×2…×64) и обновление
+# карты/сводки 5 раз/с; вызывается из _process
+func _plan_tick(d: float) -> void:
+	if menu == null or not menu.plan_open or campaign == null or net.is_client():
+		return
+	var mult: int = menu.ff_mult if menu.ff_mult > 1 else 0
+	menu.set_plan_data(campaign.state, campaign.summary() + ((" · ускорение ×%d" % menu.ff_mult) if mult > 0 else ""))
+	if mult > 0:
+		_ff_acc += d * float(mult)   # ×N → N тактов войны в реальную секунду
+		var ticks := int(_ff_acc)
+		if ticks > 0:
+			_ff_acc -= float(ticks)
+			for sp in campaign.fast_forward(ticks):
+				_spawn_convoy_spec(sp)
+			_war_over_note()
+			_push_campaign()
+
+# Живая карта войны в меню F1 (шаг 5): хост читает campaign.state,
+# клиент-наблюдатель — вид карты от хоста (этап 12)
+func _menu_ui_tick(d: float) -> void:
 	_menu_t -= d
 	if view.hud.menu_open and _menu_t > 0.0:
 		return

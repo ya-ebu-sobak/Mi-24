@@ -1,4 +1,4 @@
-extends Control
+successfully downloaded text file (SHA: 626da0daf24977cf33d20d4da8636cb5dd0db0f4)extends Control
 # Стратегическая 2D-карта кампании (шаг 5): вся война с высоты — полки обеих сторон
 # (состав, б/к, дух, усталость), депо/заводы со складами, маршруты конвоев, линия фронта.
 # Модуль только читает state из campaign.gd и рисует; игровой логики не содержит и в
@@ -45,6 +45,40 @@ var _sc := 1.0                   # масштаб и сдвиг последне
 var _off := Vector2.ZERO
 var _notice := ""                # подсказка/ошибка командирской карты
 var _notice_t := 0.0
+
+# Ландшафтный подмалёвок (общий для всех карт — меню планирования, карта войны
+# в F1 и карта сохранения): один раз считаем Terrain.height в грубую сетку и
+# кэшируем текстуру; дальше каждая карта просто рисует её под сеткой.
+static var _terrain_tex: ImageTexture = null
+const TERRAIN_W := 160
+const TERRAIN_H := 80
+
+static func terrain_texture() -> ImageTexture:
+	if _terrain_tex != null:
+		return _terrain_tex
+	var img := Image.create_empty(TERRAIN_W, TERRAIN_H, false, Image.FORMAT_RGB8)
+	for py in TERRAIN_H:
+		var wz := EXT_Y - (float(py) + 0.5) / float(TERRAIN_H) * 2.0 * EXT_Y   # верх — север (+Z)
+		for px in TERRAIN_W:
+			var wx := -EXT_X + (float(px) + 0.5) / float(TERRAIN_W) * 2.0 * EXT_X
+			img.set_pixel(px, py, _land_col(Terrain.height(wx, wz)))
+	_terrain_tex = ImageTexture.create_from_image(img)
+	return _terrain_tex
+
+static func _land_col(h: float) -> Color:
+	if h < Terrain.WATER_LEVEL + 0.3:
+		return Color("1e3a4a")               # вода (море, реки, озёра)
+	if h < 1.8:
+		return Color("8a7a58")               # песок у воды
+	if h < 30.0:
+		return Color("4c5c38")               # зелень (низины)
+	if h < 150.0:
+		return Color("555f38")               # предгорья
+	if h < 320.0:
+		return Color("63604f")               # скалы
+	if h < 500.0:
+		return Color("6e6a5e")               # камень
+	return Color("aab0b6")                   # снег
 
 func _ready() -> void:
 	resized.connect(queue_redraw)
@@ -102,6 +136,9 @@ func _draw() -> void:
 	var off := Vector2(size.x / 2.0, (size.y - legend_h) / 2.0)
 	_sc = sc
 	_off = off
+	# ландшафт (этап «карты»: море, реки, горы, снег — те же цвета, что в мире)
+	var tex := terrain_texture()
+	draw_texture_rect(tex, Rect2(_px(Vector2(-EXT_X, EXT_Y), sc, off), Vector2(2.0 * EXT_X * sc, 2.0 * EXT_Y * sc)), false)
 	for gx in range(-4, 5):
 		var wx := gx * 2000.0
 		draw_line(_px(Vector2(wx, -EXT_Y), sc, off), _px(Vector2(wx, EXT_Y), sc, off), COL_GRID, 1.0)
@@ -488,3 +525,5 @@ func _on_cmd_btn(mode: String) -> void:
 		else:
 			_notice_msg("Выберите свой полк")
 	queue_redraw()
+
+
