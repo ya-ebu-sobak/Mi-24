@@ -96,6 +96,8 @@ var sight_mat: ShaderMaterial
 var road_lines: Array = []
 var map_overlay: Control              # полноэкранный оверлей карты войны (шаг 5)
 var map_info: Label
+var sur_btn: Button                   # капитуляция на карте войны (этап 6, только хост кампании)
+var _sur_arm := false                 # подтверждение капитуляции вторым нажатием
 var log_overlay: Control              # полноэкранный оверлей журнала войны (шаг 6)
 var log_box: Label                    # текст журнала (пушит main.gd, только хост кампании)
 var strat_map                         # map.gd
@@ -478,6 +480,11 @@ func build_map_overlay() -> void:
 	strat_map = StratMap.new()
 	strat_map.custom_minimum_size = Vector2(940, 540)
 	v.add_child(strat_map)
+	sur_btn = Button.new()
+	sur_btn.text = "Объявить капитуляцию"
+	sur_btn.custom_minimum_size.x = 460
+	sur_btn.pressed.connect(_on_surrender)
+	v.add_child(sur_btn)
 	var cb := Button.new()
 	cb.text = "Закрыть карту"
 	cb.pressed.connect(toggle_map)
@@ -488,7 +495,23 @@ func toggle_map() -> void:
 		map_overlay.visible = not map_overlay.visible
 		if map_overlay.visible and log_overlay != null:
 			log_overlay.visible = false
+		_sur_arm = false
+		if sur_btn != null:
+			sur_btn.text = "Объявить капитуляцию"
 		strat_map.queue_redraw()
+
+# Капитуляция (этап 6 плана §9): добровольное поражение с подтверждением вторым
+# нажатием; войну заканчивает campaign.gd (surrender), вызов уходит в main.gd
+func _on_surrender() -> void:
+	if main_ref == null:
+		return
+	if not _sur_arm:
+		_sur_arm = true
+		sur_btn.text = "Сдать войну? Нажми ещё раз"
+		return
+	_sur_arm = false
+	sur_btn.text = "Объявить капитуляцию"
+	main_ref.campaign_surrender()
 
 # Журнал войны (шаг 6): живой текст из campaign.state, пушит main.gd (только хост кампании)
 func build_log_overlay() -> void:
@@ -535,6 +558,9 @@ func set_map_data(st: Dictionary, info: String, hc := false, spotted := [], live
 	if map_overlay != null and map_overlay.visible:
 		strat_map.set_state(st, info, hc, spotted, live)
 		map_info.text = info
+		if sur_btn != null:
+			var over = st.get("over", {})
+			sur_btn.visible = st.has("regiments") and not (over is Dictionary and not (over as Dictionary).is_empty())
 
 func toggle_menu() -> void:
 	menu_open = not menu_open
