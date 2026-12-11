@@ -96,6 +96,10 @@ var sight_mat: ShaderMaterial
 var road_lines: Array = []
 var map_overlay: Control              # полноэкранный оверлей карты войны (шаг 5)
 var map_info: Label
+var sur_btn: Button                   # капитуляция на карте войны (этап 6, только хост кампании)
+var _sur_arm := false                 # подтверждение капитуляции вторым нажатием
+var plan_btn: Button                  # возврат в планирование (этап 7, перегон на базу)
+var _plan_arm := false                # подтверждение возврата вторым нажатием
 var log_overlay: Control              # полноэкранный оверлей журнала войны (шаг 6)
 var log_box: Label                    # текст журнала (пушит main.gd, только хост кампании)
 var strat_map                         # map.gd
@@ -478,6 +482,16 @@ func build_map_overlay() -> void:
 	strat_map = StratMap.new()
 	strat_map.custom_minimum_size = Vector2(940, 540)
 	v.add_child(strat_map)
+	sur_btn = Button.new()
+	sur_btn.text = "Объявить капитуляцию"
+	sur_btn.custom_minimum_size.x = 460
+	sur_btn.pressed.connect(_on_surrender)
+	v.add_child(sur_btn)
+	plan_btn = Button.new()
+	plan_btn.text = "Вернуться в планирование (перегон на базу)"
+	plan_btn.custom_minimum_size.x = 460
+	plan_btn.pressed.connect(_on_plan_return)
+	v.add_child(plan_btn)
 	var cb := Button.new()
 	cb.text = "Закрыть карту"
 	cb.pressed.connect(toggle_map)
@@ -488,7 +502,39 @@ func toggle_map() -> void:
 		map_overlay.visible = not map_overlay.visible
 		if map_overlay.visible and log_overlay != null:
 			log_overlay.visible = false
+		_sur_arm = false
+		_plan_arm = false
+		if sur_btn != null:
+			sur_btn.text = "Объявить капитуляцию"
+		if plan_btn != null:
+			plan_btn.text = "Вернуться в планирование (перегон на базу)"
 		strat_map.queue_redraw()
+
+# Капитуляция (этап 6 плана §9): добровольное поражение с подтверждением вторым
+# нажатием; войну заканчивает campaign.gd (surrender), вызов уходит в main.gd
+func _on_surrender() -> void:
+	if main_ref == null:
+		return
+	if not _sur_arm:
+		_sur_arm = true
+		sur_btn.text = "Сдать войну? Нажми ещё раз"
+		return
+	_sur_arm = false
+	sur_btn.text = "Объявить капитуляцию"
+	main_ref.campaign_surrender()
+
+# Возврат в планирование (этап 7): перегон на базу с подтверждением вторым
+# нажатием; проверку «не под огнём» и сам перегон делает main.gd/campaign.gd
+func _on_plan_return() -> void:
+	if main_ref == null:
+		return
+	if not _plan_arm:
+		_plan_arm = true
+		plan_btn.text = "Перегнать вертолёт на базу? Нажми ещё раз"
+		return
+	_plan_arm = false
+	plan_btn.text = "Вернуться в планирование (перегон на базу)"
+	main_ref.campaign_return_to_planning()
 
 # Журнал войны (шаг 6): живой текст из campaign.state, пушит main.gd (только хост кампании)
 func build_log_overlay() -> void:
@@ -531,10 +577,20 @@ func set_log_data(text: String) -> void:
 	if log_overlay != null and log_overlay.visible and log_box != null:
 		log_box.text = text
 
-func set_map_data(st: Dictionary, info: String, hc := false, spotted := [], live := []) -> void:
+func set_map_data(st: Dictionary, info: String, hc := false, spotted := [], live := [], can_plan_ret := false) -> void:
 	if map_overlay != null and map_overlay.visible:
 		strat_map.set_state(st, info, hc, spotted, live)
 		map_info.text = info
+		if sur_btn != null:
+			var over = st.get("over", {})
+			var war_goes: bool = st.has("regiments") and not (over is Dictionary and not (over as Dictionary).is_empty())
+			# капитуляция и возврат — только хост кампании; у клиента карта от хоста (этап 12)
+			var host_of_war: bool = game == null or game.net == null or not game.net.is_client()
+			sur_btn.visible = war_goes and host_of_war
+			# возврат в планирование (этап 7): только пока война идёт и вертолёт
+			# на своей территории вне огня (can_plan считает main.gd)
+			if plan_btn != null:
+				plan_btn.visible = war_goes and can_plan_ret and host_of_war
 
 func toggle_menu() -> void:
 	menu_open = not menu_open

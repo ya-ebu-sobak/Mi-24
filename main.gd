@@ -53,12 +53,20 @@ func _ready() -> void:
 	menu.join_requested.connect(_on_menu_join)
 	menu.host_requested.connect(_on_menu_host)
 	menu.save_requested.connect(_on_campaign_save)
+	menu.plan_launch.connect(_on_plan_launch)
+	menu.campaign_created.connect(_on_campaign_created)
+	menu.commander_order.connect(_on_commander_order)
+	menu.supply_prio.connect(_on_supply_prio)
+	menu.depot_requested.connect(_on_depot_requested)
 	# мир до выбора режима — стандартная расстановка; клиент получит мир хоста событием "w"
 	_update_world_info()
 	sim.heli.crashed.connect(func(m: String): view.hud.crash_msg = m)
 	sim.heli.reset_done.connect(func(): view.hud.crash_msg = "")
 	net.state_changed.connect(func(): view.set_seat(net.role))
 	net.crash_msg_changed.connect(func(m: String): view.hud.crash_msg = m)
+	# карта войны клиенту (этап 12): дельты "cm" + приказы клиента-наблюдателя хосту
+	net.order_cb = _on_remote_order
+	net.campaign_changed.connect(_on_campaign_changed)
 	# доставки конвоев (шаг 3): хост записывает груз в кампанию и обновляет б/к полков
 	sim.targets.supply_arrived.connect(_on_supply_arrived)
 	# уничтожение конвоя вживую (такты войны): груз потерян сразу, а не в конце вылета
@@ -78,22 +86,90 @@ func _on_mode_selected(mode: int, hard: bool, save: String) -> void:
 		menu.Mode.BATTLE:
 			_begin(hard)
 			_apply_world(sim.targets.battle_specs(WORLD_SEED), {})
-		menu.Mode.CAMPAIGN_NEW:
-			campaign = Campaign.new()
-			campaign.new_campaign(WORLD_SEED)
-			menu.campaign_active = true
-			_begin(hard)
-			_apply_world(campaign.build_specs(), campaign.ammo_factors())
-			menu.set_status("Новая кампания: " + campaign.save_name() + (" · сохранена" if campaign.save() else " · НЕ сохранена"))
 		menu.Mode.CAMPAIGN_LOAD:
 			var c := Campaign.new()
 			if not c.load_save(save):
 				menu.set_status("Не удалось загрузить: " + save)
 				return
+			if not c.war_over().is_empty():
+				# война окончена (этап 6): экран итога — карта/журнал из меню, вылетов больше нет
+				menu.set_status(c.war_over_text(c.state) + " · карта и журнал доступны из меню")
+				return
 			campaign = c
+			_war_over_seen = false
 			menu.campaign_active = true
-			_begin(hard)
-			_apply_world(campaign.build_specs(), campaign.ammo_factors())
+			campaign.refresh_tasks()
+			_push_campaign()
+			_planning_ui(true)
+			menu.show_plan(campaign.state, "Кампания загружена · " + campaign.summary())
+
+# Меню планирования (этап 7): план_экран поверх игры или до её начала —
+# без звука и приборов, курсор виден
+func _planning_ui(on: bool) -> void:
+	menu.visible = on
+	view.set_audio(not on)
+	view.hud.show_game_ui(not on)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED
+
+# «Создать и в планирование» (этап 8): ползунки усиления задают стартовый мир
+func _on_campaign_created(eco: int, army: int, terr: int) -> void:
+	if started:
+		return
+	campaign = Campaign.new()
+	campaign.new_campaign(WORLD_SEED, eco, army, terr)
+	_war_over_seen = false
+	menu.campaign_active = true
+	campaign.refresh_tasks()
+	_push_campaign()
+	_planning_ui(true)
+	menu.show_plan(campaign.state, campaign.start_brief()
+		+ " · " + ("сохранена" if campaign.save() else "НЕ сохранена") + " · " + campaign.summary())
+
+# Командирская карта (этап 10): приказы полкам, приоритет подвоза, закладка складов.
+# Клиент-наблюдатель (этап 12) шлёт приказ хосту; ошибки применяет хост у себя.
+# Ошибки — в строку статуса меню; карта и сводка обновятся ближайшим пушем планирования.
+func _on_commander_order(uid: int, order: String, goal) -> void:
+	if campaign == null:
+		if net.is_client():
+			net.send_order("order", uid, order, goal)
+			menu.set_status("Приказ отправлен командиру (хосту).")
+		return
+	var err: String = campaign.commander_order(uid, order, goal)
+	if err != "":
+		menu.set_status("Командир: " + err)
+	_push_campaign()
+
+func _on_supply_prio(uid: int) -> void:
+	if campaign == null:
+		if net.is_client():
+			net.send_order("prio", uid, "", null)
+		return
+	var err: String = campaign.toggle_supply_prio(uid)
+	if err != "":
+		menu.set_status("Командир: " + err)
+	_push_campaign()
+
+func _on_depot_requested(node_idx: int) -> void:
+	if campaign == null:
+		if net.is_client():
+			net.send_order("depot", node_idx, "", null)
+		return
+	var err: String = campaign.build_depot(node_idx)
+	if err != "":
+		menu.set_status("Командир: " + err)
+	_push_campaign()
+
+# «ВЫЛЕТ» из меню планирования: мир стартует/пересобирается по состоянию кампании
+func _on_plan_launch(hard: bool) -> void:
+	if campaign == null:
+		return
+	menu.close_plan()
+	if not started:
+		_begin(hard)
+	else:
+		_planning_ui(false)
+	_apply_world(campaign.build_specs(), campaign.ammo_factors())
+	menu.set_status("Вылет · " + campaign.summary())
 
 func _begin(hard: bool) -> void:
 	started = true
@@ -117,11 +193,11 @@ func join_coop(ip: String, port: int) -> void:
 func _on_menu_join(ip: String, port: int) -> void:
 	join_coop(ip, port)
 
-# Создание кооп-игры из главного меню (menu.gd): хост выбирает место — пилот или стрелок
-func _on_menu_host(port: int, gunner: bool, hard: bool) -> void:
+# Создание кооп-игры из главного меню (menu.gd): хост выбирает место — пилот,
+# стрелок или командир-наблюдатель (этап 12: без вертолёта, командует с карты)
+func _on_menu_host(port: int, seat: int, hard: bool) -> void:
 	if started:
 		return
-	var seat: int = Roles.Seat.GUNNER if gunner else Roles.Seat.PILOT
 	# мир применяем до создания сервера: world_info для события "w" готов до чьего-либо подключения
 	_apply_world(sim.targets.battle_specs(WORLD_SEED), {})
 	if not net.host_game(port, seat):
@@ -159,6 +235,7 @@ func _on_supply_arrived(ammo: float, fuel: float, dest_reg: int, dest_depot: int
 	# конвой доехал: убираем его из войны и из мира для поздних клиентов
 	campaign.convoy_done(conv_uid)
 	_forget_convoy_spec(conv_uid)
+	_push_campaign()
 
 # Уничтоженный вживую конвой (такты войны): груз потерян сразу (только хост),
 # спек уходит из мира для новых клиентов
@@ -170,6 +247,7 @@ func _on_target_destroyed(id: int, _killer: int) -> void:
 		return
 	if campaign != null and not net.is_client():
 		campaign.convoy_lost(int(tg.uid))
+		_push_campaign()
 	_forget_convoy_spec(int(tg.uid))
 
 # Убрать конвой из specs_used (payload события "w" для поздно зашедшего клиента)
@@ -214,6 +292,7 @@ func _on_campaign_save() -> void:
 		return
 	var dead: int = campaign.record_outcome(sim.targets, sim.opfor.take_shots())
 	var ok: bool = campaign.save()
+	_push_campaign()
 	menu.set_status("Итог записан: потерь %d · %s · %s · %s" % [dead, campaign.summary(), campaign.title(), "сохранено" if ok else "НЕ сохранено"])
 
 # ---------------------------------------------------------------- ввод
@@ -310,22 +389,125 @@ func _physics_process(dt: float) -> void:
 func _war_ticks(dt: float) -> void:
 	if campaign == null or net.is_client():
 		return
+	if menu != null and menu.plan_open:
+		return   # меню планирования (этап 7): война на паузе — такты даёт кнопка ускорения
+	for sp in campaign.war_tick(dt, sim.targets.clock, _war_live_regs(), _player_pos()):
+		_spawn_convoy_spec(sp)
+	# война кончилась на такте (этап 6): сейв и статус — один раз, дальше такты стоят
+	_war_over_note()
+	_push_campaign()
+
+# Дельта карты войны клиенту (этап 12): вызывается после любого изменения
+# состояния кампании — такты, приказы, конвои, итоги. Тяжёлого нет: net сам
+# отбирает только изменившиеся ключи (push_campaign).
+func _push_campaign() -> void:
+	if campaign == null or net.is_client():
+		return
+	net.push_campaign(campaign.map_view())
+
+# Клиент: применена дельта карты войны — обновить открытое планирование
+func _on_campaign_changed() -> void:
+	if menu != null and menu.plan_open:
+		menu.set_plan_data(net.campaign_view,
+			"Карта войны от хоста · " + str(net.campaign_view.get("sum", "")))
+
+# Приказ клиента-наблюдателя (этап 12): хост применяет у себя и отвечает дельтой
+func _on_remote_order(kind: String, uid: int, order, goal) -> void:
+	match kind:
+		"order":
+			_on_commander_order(uid, str(order), goal)
+		"prio":
+			_on_supply_prio(uid)
+		"depot":
+			_on_depot_requested(uid)
+	_push_campaign()
+
+# Живые позиции полков текущего вылета для тактов войны/планирования ({uid, x, y})
+func _war_live_regs() -> Array:
 	var live_regs: Array = []
 	for reg in sim.targets.regiments:
 		if int(reg.uid) >= 0 and reg.alive_now:
 			live_regs.append({"uid": int(reg.uid), "x": reg.center.x, "y": reg.center.y})
-	var player_pos = null
-	if sim.heli != null:
-		player_pos = Vector2(sim.heli.pos.x, sim.heli.pos.z)
-	for sp in campaign.war_tick(dt, sim.targets.clock, live_regs, player_pos):
-		sim.targets.spawn_convoy(sp)
-		net.send_convoy(sp)
-		_update_world_info()
+	return live_regs
+
+func _player_pos():
+	if sim.heli == null:
+		return null
+	return Vector2(sim.heli.pos.x, sim.heli.pos.z)
+
+# Новый конвой такта войны: в живой мир + клиенту событием "cv"
+func _spawn_convoy_spec(sp: Dictionary) -> void:
+	sim.targets.spawn_convoy(sp)
+	net.send_convoy(sp)
+	_update_world_info()
+
+# Конец войны (этап 6): первый такт/ускорение с итогом — автосейв и статус
+func _war_over_note() -> void:
+	if campaign == null or net.is_client() or _war_over_seen:
+		return
+	if campaign.war_over().is_empty():
+		return
+	_war_over_seen = true
+	campaign.save()
+	menu.set_status(campaign.war_over_text(campaign.state) + " · итог записан")
+
+var _war_over_seen := false       # конец войны уже отмечен (сейв и статус)
+
+# Капитуляция с карты войны (hud.sur_btn, только хост кампании): добровольное поражение
+func campaign_surrender() -> void:
+	if campaign == null or net.is_client() or not campaign.war_over().is_empty():
+		return
+	campaign.surrender()
+	campaign.save()
+	_war_over_seen = true
+	_push_campaign()
+	menu.set_status(campaign.war_over_text(campaign.state) + " · итог записан")
+
+# Возврат в планирование из вылета (этап 7, hud.plan_btn): проверка «не под огнём
+# и на своей территории», перегон вертолёта на ближайшую дружественную базу без
+# симуляции полёта (war_clock идёт, такты пачкой), затем снова меню планирования
+func campaign_return_to_planning() -> void:
+	if campaign == null or net.is_client() or not campaign.war_over().is_empty():
+		return
+	if sim.heli == null or sim.heli.is_crashed:
+		menu.set_status("Возврат недоступен: вертолёт разбит")
+		return
+	var hp: Vector2 = _player_pos()
+	if not campaign.can_plan(hp, _war_live_regs()):
+		menu.set_status("Возврат недоступен: вражеская территория или по вертолёту ведут огонь")
+		return
+	var dest: Vector2 = campaign.transit_dest(hp)
+	for sp in campaign.transit_home(hp):
+		_spawn_convoy_spec(sp)
+	sim.heli.reset(Vector3(dest.x, sim.heli.SPAWN.y, dest.y))
+	_war_over_note()
+	campaign.refresh_tasks()
+	_push_campaign()
+	_planning_ui(true)
+	menu.show_plan(campaign.state, "Вертолёт на базе. " + campaign.summary())
 
 var _menu_t := 0.0                 # накопитель: карта/журнал в меню обновляются 5 раз/с
+var _ff_acc := 0.0                 # накопитель ускорения войны (этап 7): 64 такта/с реального времени
 
 func _process(d: float) -> void:
 	view.update(d)
+	# стриминг рельефа (этап 11): чанки строятся/выгружаются вокруг игрока
+	if world != null and sim != null and sim.heli != null:
+		world.stream(Vector2(sim.heli.pos.x, sim.heli.pos.z))
+	# меню планирования (этап 7): карта и сводка обновляются 5 раз/с; ускорение
+	# войны ×64 — такты пачками (до 8 за кадр) без полной симуляции sim
+	if menu != null and menu.plan_open and campaign != null and not net.is_client():
+		var accel: bool = menu.ff_btn != null and menu.ff_btn.button_pressed
+		menu.set_plan_data(campaign.state, campaign.summary() + (" · ускорение ×64" if accel else ""))
+		if accel:
+			_ff_acc += d
+			var ticks := int(_ff_acc * 64.0)
+			if ticks > 0:
+				_ff_acc = 0.0
+				for sp in campaign.fast_forward(mini(ticks, 8)):
+					_spawn_convoy_spec(sp)
+				_war_over_note()
+				_push_campaign()
 	# живая карта войны в меню F1 (шаг 5): только хост кампании, данные читаются из campaign.state
 	_menu_t -= d
 	if view.hud.menu_open and _menu_t > 0.0:
@@ -348,8 +530,13 @@ func _process(d: float) -> void:
 				live.append({"uid": int(reg.uid), "center": [reg.center.x, reg.center.y],
 					"goal": ([reg.goal.x, reg.goal.y] if reg.has_goal else null),
 					"order": str(reg.order)})
-			view.hud.set_map_data(campaign.state, campaign.summary(), hardcore, spotted, live)
+			view.hud.set_map_data(campaign.state, campaign.summary(), hardcore, spotted, live,
+				campaign.war_over().is_empty() and campaign.can_plan(_player_pos(), _war_live_regs()))
 			view.hud.set_log_data(campaign.log_text())
+		elif not net.campaign_view.is_empty():
+			# клиент-наблюдатель (этап 12): карта войны и журнал приходят дельтами "cm"
+			view.hud.set_map_data(net.campaign_view, "Карта войны от хоста (только чтение)")
+			view.hud.set_log_data(str(net.campaign_view.get("log", "")))
 		else:
 			view.hud.set_map_data({}, "Кампания не ведётся — карта войны доступна хосту кампании.")
 			view.hud.set_log_data("Журнал войны доступен хосту кампании.")

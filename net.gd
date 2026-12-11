@@ -31,6 +31,12 @@ extends Node
 #     (обе стороны), "o" — снаряды наземного боя; в shell передаётся мощность взрыва ×10
 #     (значение ≥ 20 — тяжёлый артиллерийский снаряд, у клиента длиннее время жизни/дальность).
 #     "cv" — новый конвой тактов войны (спек в data, JSON): клиент спавнит его без пересдачи "w".
+#     "cm" — карта войны (этап 12 плана §13): компактный вид campaign.map_view() в data
+#     (JSON). Первый пуш после подключения — полный вид, дальше — только изменившиеся
+#     ключи (дельты вместо полной пересдачи "w"). Клиент держит вид в campaign_view
+#     (map.gd/меню рисуют от него), сигнал campaign_changed — на каждое применение.
+#     Приказы клиента-наблюдателя: "co" (reliable, клиент -> хост: kind/uid/order/goal) —
+#     хост применяет у себя (order_cb) и отвечает следующей дельтой "cm".
 #     "w" — мир и место для подключившегося клиента (JSON: seed + спеки полков из
 #     кампании/случайной битвы + seat — место клиента в кабине); хост шлёт при
 #     peer_connected, клиент переспавнивает targets — иначе пары [hp, aux] снапшота
@@ -56,6 +62,7 @@ const PING_PERIOD := 0.5      # период замера пинга, с
 
 signal state_changed()
 signal crash_msg_changed(msg: String)
+signal campaign_changed()          # клиент: применена дельта карты войны ("cm")
 
 var mode := Mode.SOLO
 var role: int = Roles.Seat.PILOT   # роль локального игрока (на хосте/клиенте)
@@ -78,6 +85,9 @@ var _ping_cd := 0.0
 var _since_newest := 100.0         # секунд с последнего свежего снапшота (голодание)
 var _was_starved := false
 var _corr := Vector3.ZERO          # сглаженный возврат после экстраполяции
+var campaign_view := {}            # клиент: текущий вид карты войны от хоста (этап 12)
+var order_cb: Callable             # хост: обработчик приказа клиента (main.gd)
+var _camp_sent := {}               # хост: последний отправленный вид карты (для дельт)
 
 func is_solo() -> bool:
 	return mode == Mode.SOLO
@@ -147,6 +157,8 @@ func leave() -> void:
 	_play_t = -1.0
 	ping_ms = -1
 	_corr = Vector3.ZERO
+	campaign_view = {}
+	_camp_sent = {}
 	Engine.time_scale = 1.0
 	_apply_role_flags()
 	state_changed.emit()
@@ -165,8 +177,8 @@ func _on_peer_connected(id: int) -> void:
 		return
 	state = State.IN_GAME
 	status = "Кооп: %s на борту" % _seat_name(_remote_seat())
-	# мир (расстановка полков/кампания) и место клиента должны прийти до снапшотов:
-	# пары [hp, aux] по индексам, а клиент должен знать свою роль
+	# мир (расстановка полков/кампания), место клиента и карта войны должны
+	# прийти до снапшотов: пары [hp, aux] по индексам, клиент должен знать свою роль
 	if world_info != "":
 		var info: String = world_info
 		var parsed = JSON.parse_string(info)
@@ -174,6 +186,8 @@ func _on_peer_connected(id: int) -> void:
 			parsed["seat"] = _remote_seat()
 			info = JSON.stringify(parsed)
 		_rpc_event.rpc_id(id, "w", Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, 0, info)
+	# следующий пуш карты войны — полный (дельты считать не от чего)
+	_camp_sent = {}
 	state_changed.emit()
 
 func _on_peer_disconnected(_id: int) -> void:
@@ -356,6 +370,15 @@ func _rpc_event(kind: String, pos: Vector3, vel: Vector3, dir: Vector3 = Vector3
 			var cv = JSON.parse_string(data)
 			if typeof(cv) == TYPE_DICTIONARY:
 				sim.targets.spawn_convoy(cv)
+		"cm":
+			# карта войны (этап 12): полный вид или дельта — только изменённые ключи;
+			# клиент рисует карту/меню планирования из campaign_view
+			var d = JSON.parse_string(data)
+			if typeof(d) != TYPE_DICTIONARY:
+				return
+			for key in d:
+				campaign_view[key] = d[key]
+			campaign_changed.emit()
 
 func _send_actions(a: Dictionary) -> void:
 	if multiplayer.has_multiplayer_peer() and not multiplayer.get_peers().is_empty():
@@ -441,6 +464,42 @@ func _send_event(kind: String, pos: Vector3, vel: Vector3, dir: Vector3 = Vector
 # Новый конвой тактов войны клиенту (reliable): спек — тот же, что у хоста
 func send_convoy(spec: Dictionary) -> void:
 	_send_event("cv", Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, 0, JSON.stringify(spec))
+
+# ---------------------------------------------------------------- карта войны (этап 12)
+
+# Хост пушит дельту карты войны клиенту (reliable): view — campaign.map_view().
+# Первый пуш после подключения уезжает целиком, дальше — только ключи,
+# значение которых изменилось (сравнение по JSON — значения разнородные).
+func push_campaign(view: Dictionary) -> void:
+	if mode != Mode.HOST or multiplayer.get_peers().is_empty():
+		return
+	var delta := {}
+	for key in view:
+		if not _camp_sent.has(key) or JSON.stringify(view[key]) != JSON.stringify(_camp_sent[key]):
+			delta[key] = view[key]
+	if delta.is_empty():
+		return
+	_camp_sent = view.duplicate(true)
+	_send_event("cm", Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, 0, JSON.stringify(delta))
+
+# Клиент-наблюдатель шлёт приказ хосту (reliable): kind — "order"/"prio"/"depot",
+# goal — null или [x, y]. Хост применяет у себя (order_cb) и отвечает дельтой "cm".
+func send_order(kind: String, uid: int, order: String, goal) -> void:
+	if mode != Mode.CLIENT or multiplayer.get_peers().is_empty():
+		return
+	var g := ""
+	if goal != null:
+		g = JSON.stringify([goal.x, goal.y]) if goal is Vector2 else JSON.stringify(goal)
+	_rpc_order.rpc_id(1, kind, uid, order, g)
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_order(kind: String, uid: int, order: String, goal_json: String) -> void:
+	if mode != Mode.HOST or not order_cb.is_valid():
+		return
+	var goal = null
+	if goal_json != "":
+		goal = JSON.parse_string(goal_json)
+	order_cb.call(kind, uid, order, goal)
 
 # ---------------------------------------------------------------- клиент: воспроизведение
 

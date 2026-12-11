@@ -8,7 +8,12 @@ extends Control
 signal mode_selected(mode: int, hard: bool, save: String)
 signal save_requested()
 signal join_requested(ip: String, port: int)
-signal host_requested(port: int, gunner: bool, hard: bool)
+signal host_requested(port: int, seat: int, hard: bool)   # seat: Roles.Seat.* (этап 12: + командир)
+signal plan_launch(hard: bool)
+signal campaign_created(eco: int, army: int, terr: int)
+signal commander_order(uid: int, order: String, goal)
+signal supply_prio(uid: int)
+signal depot_requested(node_idx: int)
 
 enum Mode { BATTLE, CAMPAIGN_NEW, CAMPAIGN_LOAD }
 
@@ -35,6 +40,12 @@ var _map_info: Label
 var _log_info: Label
 var _log_box: Label
 var strat_map                 # map.gd — карта войны (страница "map")
+var plan_open := false        # открыто меню планирования (этап 7): война на паузе
+var ff_btn: Button            # ускорение войны ×64 (такты пачками, только хост)
+var plan_map                  # map.gd — карта войны в планировании (страница "plan")
+var plan_info: Label
+var _new_sliders := {}        # ползунки усиления (этап 8): "eco"/"army"/"terr" → HSlider
+var _new_vals := {}           # подписи значений ползунков
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -55,6 +66,8 @@ func _ready() -> void:
 	root.add_child(_build_coop())
 	root.add_child(_build_campaign())
 	root.add_child(_build_map())
+	root.add_child(_build_plan())
+	root.add_child(_build_newcamp())
 	root.add_child(_build_log())
 	root.add_child(_build_controls())
 	_show("main")
@@ -96,6 +109,7 @@ func _build_coop() -> VBoxContainer:
 	_host_role = OptionButton.new()
 	_host_role.add_item("Пилот")
 	_host_role.add_item("Стрелок")
+	_host_role.add_item("Командир (наблюдатель)")   # этап 12: без вертолёта, командует с карты
 	_host_role.custom_minimum_size = Vector2(140, 40)
 	hr.add_child(_host_role)
 	hr.add_child(lbl("Порт:", 14))
@@ -134,7 +148,7 @@ func _build_coop() -> VBoxContainer:
 func _host_coop() -> void:
 	var p := _host_port.text.strip_edges().to_int()
 	var port := clampi(p, 1, 65535) if p > 0 else 7777
-	host_requested.emit(port, _host_role.selected == 1, _hard.button_pressed)
+	host_requested.emit(port, _host_role.selected, _hard.button_pressed)
 
 func _join_coop() -> void:
 	var p := _join_port.text.strip_edges().to_int()
@@ -149,7 +163,7 @@ func _build_campaign() -> VBoxContainer:
 	v.add_theme_constant_override("separation", 8)
 	_pages["camp"] = v
 	v.add_child(lbl("Кампания", 26))
-	v.add_child(btn("Новая кампания", func(): _select(Mode.CAMPAIGN_NEW, "")))
+	v.add_child(btn("Новая кампания", func(): _show("newcamp")))
 	v.add_child(lbl("Продолжить / посмотреть на карте:", 16))
 	_save_list = VBoxContainer.new()
 	_save_list.add_theme_constant_override("separation", 4)
@@ -213,6 +227,7 @@ func _controls_back() -> void:
 func _show(which: String) -> void:
 	for k in _pages:
 		_pages[k].visible = k == which
+	plan_open = which == "plan"   # из меню планирования война получает паузу (этап 7)
 	if which == "camp":
 		_save_btn.visible = campaign_active
 		_refresh_saves()
@@ -258,6 +273,9 @@ func _open_map(sname: String) -> void:
 		set_status("Не удалось открыть: " + sname)
 		return
 	_map_info.text = "%s · вылетов: %d · %s" % [sname.replace("campaign_", "Кампания "), int(c.state.get("sorties", 0)), c.summary()]
+	var over_txt: String = Campaign.war_over_text(c.state)
+	if over_txt != "":
+		_map_info.text += "\n" + over_txt
 	strat_map.set_state(c.state, "")
 	_show("map")
 
@@ -268,6 +286,9 @@ func _open_log(sname: String) -> void:
 		set_status("Не удалось открыть: " + sname)
 		return
 	_log_info.text = "%s · записей: %d" % [sname.replace("campaign_", "Кампания "), int(c.state.get("log_n", 0))]
+	var over_txt: String = Campaign.war_over_text(c.state)
+	if over_txt != "":
+		_log_info.text += "\n" + over_txt
 	var txt := c.log_text()
 	_log_box.text = txt if txt != "" else "Пока ничего не произошло."
 	_show("log")
@@ -308,6 +329,90 @@ func _build_map() -> VBoxContainer:
 
 func _select(mode: int, save: String) -> void:
 	mode_selected.emit(mode, _hard.button_pressed, save)
+
+# Меню планирования (этап 7 плана §10): карта войны с задачами штаба, пауза,
+# ускорение войны ×64 и кнопка «ВЫЛЕТ». Открывает его main.gd: после выбора
+# кампании и после возврата из вылета (перегон на базу).
+func _build_plan() -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	_pages["plan"] = v
+	v.add_child(lbl("Меню планирования", 26))
+	plan_info = lbl("", 14)
+	plan_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	plan_info.custom_minimum_size = Vector2(700, 0)
+	v.add_child(plan_info)
+	plan_map = Map.new()
+	plan_map.custom_minimum_size = Vector2(860, 460)
+	plan_map.set_editable(true)   # командирская карта (этап 10): клики — приказы
+	plan_map.commander_order.connect(func(uid, order, goal): commander_order.emit(uid, order, goal))
+	plan_map.supply_prio.connect(func(uid): supply_prio.emit(uid))
+	plan_map.depot_requested.connect(func(idx): depot_requested.emit(idx))
+	v.add_child(plan_map)
+	ff_btn = Button.new()
+	ff_btn.text = "Ускорить войну ×64"
+	ff_btn.toggle_mode = true
+	ff_btn.custom_minimum_size = Vector2(320, 40)
+	v.add_child(ff_btn)
+	v.add_child(btn("ВЫЛЕТ", func(): plan_launch.emit(_hard.button_pressed)))
+	v.add_child(btn("Назад", func(): _show("camp")))
+	return v
+
+# Окно создания кампании (этап 8 плана §11): ползунки усиления −5…+5 —
+# экономика, стартовые армии, размер контролируемой территории. Ползунки
+# меняют сам мир (campaign.new_campaign), результат виден в брифинге.
+func _build_newcamp() -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	_pages["newcamp"] = v
+	v.add_child(lbl("Новая кампания", 26))
+	v.add_child(lbl("Ползунки усиления — меняют стартовый мир, а не формулы:", 14))
+	_new_slider(v, "eco", "Экономика (заводы и склады)")
+	_new_slider(v, "army", "Стартовые армии (резерв в тылу)")
+	_new_slider(v, "terr", "Территория (контроль узлов у фронта)")
+	v.add_child(btn("Создать и в планирование", _create_campaign))
+	v.add_child(btn("Назад", func(): _show("camp")))
+	return v
+
+func _create_campaign() -> void:
+	campaign_created.emit(int(_new_sliders["eco"].value), int(_new_sliders["army"].value), int(_new_sliders["terr"].value))
+
+func _new_slider(v: VBoxContainer, key: String, title: String) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var name_lbl := lbl(title, 13)
+	name_lbl.custom_minimum_size = Vector2(360, 0)
+	row.add_child(name_lbl)
+	var sl := HSlider.new()
+	sl.min_value = -5
+	sl.max_value = 5
+	sl.step = 1
+	sl.value = 0
+	sl.custom_minimum_size = Vector2(220, 24)
+	row.add_child(sl)
+	var val := lbl("0", 13)
+	val.custom_minimum_size = Vector2(40, 0)
+	row.add_child(val)
+	sl.value_changed.connect(func(x: float): val.text = "%+d" % int(x))
+	v.add_child(row)
+	_new_sliders[key] = sl
+	_new_vals[key] = val
+
+func show_plan(st: Dictionary, info := "") -> void:
+	plan_map.set_state(st, "")
+	plan_info.text = info
+	_show("plan")
+
+# Обновление карты и сводки в открытом планировании (пушит main.gd, 5 раз/с)
+func set_plan_data(st: Dictionary, info: String) -> void:
+	if plan_open:
+		plan_map.set_state(st, "")
+		plan_info.text = info
+
+# Закрыть планирование без старта страницы (main.gd — перед вылетом)
+func close_plan() -> void:
+	plan_open = false
+	visible = false
 
 func set_status(t: String) -> void:
 	_status.text = t

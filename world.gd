@@ -7,11 +7,87 @@ const Terrain = preload("res://terrain.gd")
 
 const ROAD_HALF := 5.0
 const DECK_HALF := 6.5
+# Чанковый рельеф (этап 11 плана §14): карта делится на CHUNKS×CHUNKS чанков,
+# вокруг игрока держатся готовые чанки (STREAM_RADIUS по/manhattan), дальние
+# выгружаются. Чанк строится не быстрее одного за кадр — без фризов.
+const CHUNKS := 6
+const STREAM_RADIUS := 2
 
 var rng := RandomNumberGenerator.new()
 var terrain := Terrain.new()
 # AABB построек (центр + половинные размеры) — отдаётся weapons.gd для попаданий
 var building_boxes: Array = []
+var _world_seed := 0
+var _chunks := {}                # Vector2i → MeshInstance3D (чанки рельефа)
+var _chunk_queue: Array = []     # недостающие чанки, ближайшие первыми
+var _stream_at := Vector2.INF    # последняя позиция стриминга
+var _tm: StandardMaterial3D      # общий материал чанков рельефа
+
+# Стриминг рельефа (этап 11): вызывается из main каждый кадр с XZ игрока.
+# Держит готовые чанки в радиусе STREAM_RADIUS, дальние выгружает.
+func stream(p: Vector2) -> void:
+	if p == _stream_at:
+		return
+	_stream_at = p
+	var cell := Terrain.SIZE / float(CHUNKS)
+	var ci := Vector2i(
+		clampi(int((p.x + Terrain.SIZE / 2.0) / cell), 0, CHUNKS - 1),
+		clampi(int((p.y + Terrain.SIZE / 2.0) / cell), 0, CHUNKS - 1))
+	var keep := {}
+	for dx in range(-STREAM_RADIUS - 1, STREAM_RADIUS + 2):
+		for dz in range(-STREAM_RADIUS - 1, STREAM_RADIUS + 2):
+			keep[ci + Vector2i(dx, dz)] = true
+	for key in _chunks.keys():
+		if not keep.has(key):
+			_chunks[key].queue_free()
+			_chunks.erase(key)
+	var want: Array = []
+	for dx in range(-STREAM_RADIUS, STREAM_RADIUS + 1):
+		for dz in range(-STREAM_RADIUS, STREAM_RADIUS + 1):
+			var key := ci + Vector2i(dx, dz)
+			if key.x < 0 or key.y < 0 or key.x >= CHUNKS or key.y >= CHUNKS:
+				continue
+			if _chunks.has(key):
+				continue
+			want.append(key)
+	want.sort_custom(func(a, b):
+		return Vector2(a).distance_to(Vector2(ci)) < Vector2(b).distance_to(Vector2(ci)))
+	_chunk_queue = want
+
+# Один чанк за кадр — без фризов при перелётах через карту
+func _process(_d: float) -> void:
+	if _chunk_queue.is_empty():
+		return
+	var key: Vector2i = _chunk_queue.pop_front()
+	if _chunks.has(key):
+		return
+	_build_chunk(key.x, key.y)
+
+func _build_chunk(cx: int, cz: int) -> void:
+	var cells := Terrain.GRID_N / CHUNKS      # ячеек чанка (GRID_N кратен CHUNKS)
+	var step := Terrain.SIZE / float(Terrain.GRID_N)
+	var x0 := -Terrain.SIZE / 2.0 + cx * cells * step
+	var z0 := -Terrain.SIZE / 2.0 + cz * cells * step
+	# детерминированная покраска: seed от координат чанка, не от порядка стриминга
+	rng.seed = _world_seed * 7919 + cx * 131 + cz * 613
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in cells:
+		for j in cells:
+			var xa := x0 + i * step
+			var za := z0 + j * step
+			var a := Vector3(xa, Terrain.height(xa, za), za)
+			var b := Vector3(xa + step, Terrain.height(xa + step, za), za)
+			var c := Vector3(xa, Terrain.height(xa, za + step), za + step)
+			var d := Vector3(xa + step, Terrain.height(xa + step, za + step), za + step)
+			tri(st, a, b, c)
+			tri(st, b, d, c)
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = _tm
+	add_child(mi)
+	_chunks[Vector2i(cx, cz)] = mi
 
 func tcol(h: float) -> Color:
 	var c: Color
@@ -47,6 +123,7 @@ func _flat_spot(x: float, z: float, d := 40.0, maxd := 16.0) -> bool:
 		and absf(Terrain.height(x, z - d) - h0) < maxd
 
 func build(world_seed: int) -> void:
+	_world_seed = world_seed
 	rng.seed = world_seed
 	var env := Environment.new()
 	var sky := Sky.new()
@@ -75,27 +152,13 @@ func build(world_seed: int) -> void:
 			hs[i * (n + 1) + j] = Terrain.height(-size / 2 + i * grid_step, -size / 2 + j * grid_step)
 	# Сетка высот — источник истины для Terrain.surface() (юниты, дороги, мосты)
 	Terrain.set_grid(hs)
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in n:
-		for j in n:
-			var x0 := -size / 2 + i * grid_step
-			var z0 := -size / 2 + j * grid_step
-			var a := Vector3(x0, hs[i * (n + 1) + j], z0)
-			var b := Vector3(x0 + grid_step, hs[(i + 1) * (n + 1) + j], z0)
-			var c := Vector3(x0, hs[i * (n + 1) + j + 1], z0 + grid_step)
-			var d := Vector3(x0 + grid_step, hs[(i + 1) * (n + 1) + j + 1], z0 + grid_step)
-			tri(st, a, b, c)
-			tri(st, b, d, c)
-	st.generate_normals()
-	var tm := StandardMaterial3D.new()
-	tm.vertex_color_use_as_albedo = true
-	tm.roughness = 1.0
-	tm.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var terr := MeshInstance3D.new()
-	terr.mesh = st.commit()
-	terr.material_override = tm
-	add_child(terr)
+	# рельеф больше не единый меш: чанки строятся вокруг игрока (_build_chunk)
+	_tm = StandardMaterial3D.new()
+	_tm.vertex_color_use_as_albedo = true
+	_tm.roughness = 1.0
+	_tm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_stream_at = Vector2.INF
+	stream(Vector2(Terrain.BASE_X, Terrain.BASE_Z))
 	_build_water()
 	_build_roads()
 	# мосты — физические препятствия: снаряд попадает в настил, а не в воду под ним
