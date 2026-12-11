@@ -54,6 +54,9 @@ const KINDS := {
 	# логистика (шаг 3): депо и завод — стационарные склады, конвой — грузовик на маршруте
 	"depot": {"hp": 220.0, "radius": 10.0, "speed": 0.0, "armor": Armor.LIGHT, "title": "ДЕПО"},
 	"factory": {"hp": 320.0, "radius": 16.0, "speed": 0.0, "armor": Armor.HEAVY, "title": "ЗАВОД"},
+	# аэродром подскока (этап 5 плана global-campaign-plan.md): захватываемый объект,
+	# владение хранится в campaign.state (structures, kind "airbase")
+	"airbase": {"hp": 260.0, "radius": 14.0, "speed": 0.0, "armor": Armor.LIGHT, "title": "АЭРОДРОМ"},
 	"convoy": {"hp": 60.0, "radius": 2.6, "speed": 5.5, "armor": Armor.LIGHT, "title": "КОНВОЙ"},
 }
 
@@ -600,6 +603,16 @@ func _make_node(kind: String, rng: RandomNumberGenerator) -> Node3D:
 			_box(n, Vector3(3, 22, 3), Vector3(12, 11, -6), gf2)     # труба
 			_box(n, Vector3(3, 18, 3), Vector3(18, 9, -6), gf2)      # труба
 			_box(n, Vector3(8, 3, 8), Vector3(20, 1.5, 8), gf2)      # склад
+		"airbase":
+			# аэродром: ангары, вышка, полоса с отметками
+			var ga := Color(0.32 * k, 0.33 * k, 0.30 * k)
+			var gr := Color(0.18 * k, 0.18 * k, 0.18 * k)
+			_box(n, Vector3(12, 5, 9), Vector3(-12, 2.5, -10), ga)   # ангар
+			_box(n, Vector3(12, 5, 9), Vector3(4, 2.5, -10), ga)     # ангар
+			_box(n, Vector3(3, 8, 3), Vector3(16, 4.0, -10), ga)     # вышка
+			_box(n, Vector3(60, 0.15, 14), Vector3(0, 0.1, 4), gr)   # полоса
+			for i in 6:
+				_box(n, Vector3(3, 0.18, 0.7), Vector3(-22.0 + i * 9.0, 0.12, 4), Color(0.9 * k, 0.9 * k, 0.85 * k))  # отметки
 		"arty":
 			# буксируемое орудие: лафет, щит, ствол, сошники, колёса
 			var g5 := Color(0.34 * k, 0.36 * k, 0.25 * k)
@@ -795,7 +808,7 @@ func _place(tg: Target) -> void:
 			_place_squad(tg)
 		"arty":
 			_place_arty(tg)
-		"depot", "factory":
+		"depot", "factory", "airbase":
 			pass   # стационарные: стоят где заспавнены
 		"convoy":
 			_place_convoy(tg)
@@ -1007,7 +1020,7 @@ func _separate() -> void:
 			movers.append(tg)
 		elif tg.kind == "arty" and tg.deployed:
 			obstacles.append(tg)
-		elif tg.kind == "depot" or tg.kind == "factory":
+		elif tg.kind == "depot" or tg.kind == "factory" or tg.kind == "airbase":
 			obstacles.append(tg)   # техника не заезжает в депо/завод
 	# пространственная сетка: проверяем только соседние ячейки вместо всех пар
 	var mp: Array = []
@@ -1065,7 +1078,7 @@ func _separate() -> void:
 func _is_mover(tg: Target) -> bool:
 	if not tg.alive:
 		return false
-	if tg.kind == "depot" or tg.kind == "factory":
+	if tg.kind == "depot" or tg.kind == "factory" or tg.kind == "airbase":
 		return false
 	if tg.kind == "convoy":
 		return not tg.arrived
@@ -1344,118 +1357,3 @@ func _wreck_mesh(kind: String) -> ArrayMesh:
 			_box(null, Vector3(2.5, 1.0, 3.8), Vector3(0, 1.0, 1.2), rust)
 			_box(null, Vector3(4.0, 0.06, 8.0), Vector3(0, 0.03, 0), ash)
 		"arty":
-			_box(null, Vector3(0.5, 0.4, 3.4), Vector3(-1.1, 0.3, 0.8), burnt)
-			_box(null, Vector3(0.5, 0.4, 3.4), Vector3(1.1, 0.3, 0.8), burnt)
-			_box(null, Vector3(2.2, 1.0, 0.25), Vector3(0, 0.5, 1.6), rust)
-			_box(null, Vector3(0.22, 0.22, 5.2), Vector3(0.5, 0.2, -1.6), rust)
-			_box(null, Vector3(4.0, 0.06, 7.5), Vector3(0, 0.03, 0), ash)
-		"squad":
-			for off in [Vector3.ZERO, Vector3(-1.1, 0, 1.0), Vector3(1.1, 0, 1.0), Vector3(-2.0, 0, 2.0), Vector3(2.0, 0, 2.0)]:
-				_box(null, Vector3(0.5, 0.2, 1.5), off + Vector3(0, 0.1, 0), burnt)
-		"depot":
-			_box(null, Vector3(14, 1.6, 8), Vector3(-8, 0.8, -4), burnt)
-			_box(null, Vector3(14, 2.2, 8), Vector3(8, 1.1, -4), rust)
-			_box(null, Vector3(10, 1.0, 6), Vector3(0, 0.5, 6), burnt)
-			_box(null, Vector3(4, 2.0, 4), Vector3(14, 1.0, 5), rust)
-			_box(null, Vector3(36, 0.06, 24), Vector3(0, 0.03, 2), ash)
-		"factory":
-			_box(null, Vector3(30, 3.0, 16), Vector3(0, 1.5, 0), burnt)
-			_box(null, Vector3(14, 2.0, 12), Vector3(-20, 1.0, 10), rust)
-			_box(null, Vector3(3, 3.0, 16), Vector3(14, 1.5, -10), rust)   # упавшая труба
-			_box(null, Vector3(8, 1.5, 8), Vector3(20, 0.75, 8), burnt)
-			_box(null, Vector3(60, 0.06, 40), Vector3(0, 0.03, 0), ash)
-		_:
-			_box(null, Vector3(2.4, 0.9, 5.0), Vector3(0, 0.45, 0), burnt)
-	var mesh := _boxes_mesh(Color(1, 1, 1))
-	_wreck_cache[kind] = mesh
-	return mesh
-
-# ---------------------------------------------------------------- сеть
-
-func get_pos(id: int) -> Vector3:
-	return targets[id].pos
-
-# Скорость цели (для баллистического упреждения). Стоящие цели — ноль.
-func target_vel(id: int) -> Vector3:
-	if id < 0 or id >= targets.size():
-		return Vector3.ZERO
-	var tg: Target = targets[id]
-	if not tg.alive:
-		return Vector3.ZERO
-	if tg.kind == "depot" or tg.kind == "factory":
-		return Vector3.ZERO
-	if tg.kind == "convoy":
-		if tg.arrived:
-			return Vector3.ZERO
-		if tg.c_route == null:
-			return Vector3.ZERO
-		var spd: float = float(tg.c_route["len"]) / maxf(0.1, tg.c_t1 - tg.c_t0)
-		var cs: float = clampf((clock - tg.c_t0) * spd, 0.0, float(tg.c_route["len"]))
-		var p1: Vector2 = Terrain.path_point(tg.c_route, cs)
-		var p2: Vector2 = Terrain.path_point(tg.c_route, cs + 30.0)
-		var cd := p2 - p1
-		if cd.length_squared() < 0.01:
-			return Vector3.ZERO
-		return Vector3(cd.x, 0.0, cd.y).normalized() * spd
-	if tg.kind == "squad":
-		if tg.aux < 0.0 and tg.dismount_t < 0.0:
-			return Vector3.ZERO
-		var seg := _squad_goal(tg, tg.reg) - Vector2(tg.dpos.x, tg.dpos.z)
-		var seg_len := seg.length()
-		var walked := float(KINDS["squad"]["speed"]) * (clock - tg.dismount_t)
-		if seg_len < 0.5 or walked >= seg_len:
-			return Vector3.ZERO
-		return Vector3(seg.x, 0.0, seg.y) / seg_len * float(KINDS["squad"]["speed"])
-	if tg.kind == "arty" and tg.deployed:
-		return Vector3.ZERO
-	var reg: Regiment = tg.reg
-	if reg == null:
-		return Vector3.ZERO
-	return Vector3(reg.vel.x, 0.0, reg.vel.y)
-
-func total() -> int:
-	return targets.size()
-
-# Хардкор (шаг 6): какие вражеские полки сейчас видны хотя бы одному живому союзнику.
-func spot_enemies(range_m: float) -> Array:
-	var out := {}
-	for a in targets:
-		if not a.alive or int(a.side) != Side.ALLY:
-			continue
-		for b in targets:
-			if not b.alive or int(b.side) != Side.OPFOR or b.reg == null or int(b.reg.uid) < 0:
-				continue
-			if a.pos.distance_to(b.pos) <= range_m:
-				out[int(b.reg.uid)] = true
-	return out.keys()
-
-func alive_count() -> int:
-	var n := 0
-	for tg in targets:
-		if tg.alive:
-			n += 1
-	return n
-
-# Снапшот: пары [hp, aux] на цель (aux — момент спешивания пехоты, -1 — сидит в кузове).
-func snapshot() -> Array:
-	var a := []
-	for tg in targets:
-		a.append(tg.hp)
-		a.append(tg.aux)
-	return a
-
-func apply_snapshot(a: Array) -> void:
-	# размер должен совпадать 1:1 (спавн по одним спекам): на время перехода на мир
-	# хоста (событие "w") чужие снапшоты пропускаем, иначе индексы пар поплывут
-	if a.size() != targets.size() * 2:
-		return
-	var n := mini(int(a.size() / 2.0), targets.size())
-	for i in n:
-		var tg: Target = targets[i]
-		tg.hp = float(a[i * 2])
-		var aux := float(a[i * 2 + 1])
-		if aux >= 0.0 and tg.aux < 0.0:
-			tg.aux = aux
-		if tg.hp <= 0.0 and tg.alive:
-			_destroy(tg)
-			destroyed.emit(i, -1)

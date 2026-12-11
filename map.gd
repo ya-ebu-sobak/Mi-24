@@ -122,7 +122,7 @@ func _draw() -> void:
 		_draw_regiment(f, reg, sc, off, hardcore, spotted, live_by_uid.get(int(reg["uid"])))
 	var ly := size.y - legend_h + 16.0
 	draw_string(f, Vector2(m, ly), "Полк: Т — танковый, А — артиллерия, В — ПВО; крест — уничтожен, серый обод — сломлен (отступает).", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
-	draw_string(f, Vector2(m, ly + 17.0), "Д — депо, З — завод (заливка — склад); пунктир — маршрут конвоя. Точка — узел дорог (цвет — владелец). Полосы под полком: б/к · дух · усталость.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
+	draw_string(f, Vector2(m, ly + 17.0), "Д — депо, З — завод, АВ — аэродром (заливка — склад); пунктир — маршрут конвоя. Точка — узел дорог (цвет — владелец). Полосы под полком: б/к · дух · усталость.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
 	if hardcore:
 		draw_string(f, Vector2(m, ly + 34.0), "Разведка: свои полки — только позиция; противник — только там, где его видят союзники.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
 
@@ -142,7 +142,12 @@ func _draw_structure(f: Font, st: Dictionary, sc: float, off: Vector2) -> void:
 	if fill > 0.01:
 		draw_rect(Rect2(p.x - s, p.y + s - 2.0 * s * fill, 2.0 * s, 2.0 * s * fill), Color(col, 0.75))
 	draw_rect(Rect2(p - Vector2(s, s), Vector2(s, s) * 2.0), col, false, 1.5)
-	draw_string(f, p + Vector2(-4.0, 4.0), "Д" if kind == "depot" else "З", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.85))
+	var tag := "З"
+	if kind == "depot":
+		tag = "Д"
+	elif kind == "airbase":
+		tag = "АВ"
+	draw_string(f, p + Vector2(-6.0, 4.0), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.85))
 
 func _draw_regiment(f: Font, reg: Dictionary, sc: float, off: Vector2, hc := false, spotted_uids := [], lv = null) -> void:
 	var alive := 0
@@ -213,7 +218,7 @@ func _hover(f: Font, reg: Dictionary, lv, alive: int, p: Vector2, sc: float, off
 			var pv := dv.orthogonal()
 			draw_colored_polygon(PackedVector2Array([gp, gp - dv * 10.0 + pv * 5.0, gp - dv * 10.0 - pv * 5.0]), Color(col, 0.9))
 	var names := {"line": "Танковый полк", "arty": "Артиллерийский полк", "aa": "Зенитный полк"}
-	var orders := {"attack": "атака", "defend": "оборона"}
+	var orders := {"attack": "атака", "defend": "оборона", "concentrate": "сбор перед ударом"}
 	var lines: Array = [
 		str(names.get(str(reg["type"]), "Полк")) + ", машин: " + str(alive),
 		"Б/к %d%%   дух %d%%   усталость %d%%" % [
@@ -237,4 +242,5 @@ func _hover(f: Font, reg: Dictionary, lv, alive: int, p: Vector2, sc: float, off
 	for l in lines:
 		draw_string(f, rect.position + Vector2(pad, ty), l, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
 		ty += 16.0
+
 
