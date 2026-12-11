@@ -584,11 +584,13 @@ func set_map_data(st: Dictionary, info: String, hc := false, spotted := [], live
 		if sur_btn != null:
 			var over = st.get("over", {})
 			var war_goes: bool = st.has("regiments") and not (over is Dictionary and not (over as Dictionary).is_empty())
-			sur_btn.visible = war_goes
+			# капитуляция и возврат — только хост кампании; у клиента карта от хоста (этап 12)
+			var host_of_war: bool = game == null or game.net == null or not game.net.is_client()
+			sur_btn.visible = war_goes and host_of_war
 			# возврат в планирование (этап 7): только пока война идёт и вертолёт
 			# на своей территории вне огня (can_plan считает main.gd)
 			if plan_btn != null:
-				plan_btn.visible = war_goes and can_plan_ret
+				plan_btn.visible = war_goes and can_plan_ret and host_of_war
 
 func toggle_menu() -> void:
 	menu_open = not menu_open

@@ -8,7 +8,7 @@ extends Control
 signal mode_selected(mode: int, hard: bool, save: String)
 signal save_requested()
 signal join_requested(ip: String, port: int)
-signal host_requested(port: int, gunner: bool, hard: bool)
+signal host_requested(port: int, seat: int, hard: bool)   # seat: Roles.Seat.* (этап 12: + командир)
 signal plan_launch(hard: bool)
 signal campaign_created(eco: int, army: int, terr: int)
 signal commander_order(uid: int, order: String, goal)
@@ -109,6 +109,7 @@ func _build_coop() -> VBoxContainer:
 	_host_role = OptionButton.new()
 	_host_role.add_item("Пилот")
 	_host_role.add_item("Стрелок")
+	_host_role.add_item("Командир (наблюдатель)")   # этап 12: без вертолёта, командует с карты
 	_host_role.custom_minimum_size = Vector2(140, 40)
 	hr.add_child(_host_role)
 	hr.add_child(lbl("Порт:", 14))
@@ -147,7 +148,7 @@ func _build_coop() -> VBoxContainer:
 func _host_coop() -> void:
 	var p := _host_port.text.strip_edges().to_int()
 	var port := clampi(p, 1, 65535) if p > 0 else 7777
-	host_requested.emit(port, _host_role.selected == 1, _hard.button_pressed)
+	host_requested.emit(port, _host_role.selected, _hard.button_pressed)
 
 func _join_coop() -> void:
 	var p := _join_port.text.strip_edges().to_int()

@@ -129,7 +129,10 @@ func _draw() -> void:
 	var owners: Array = state.get("nodes", [])
 	var kn: Dictionary = state.get("key_nodes", {})
 	var capitals: Array = [int(kn.get("opfor", -1)), int(kn.get("ally", -1))]
-	var cities: Array = kn.get("cities", [])
+	# города приходят и числами (локальный state), и float (JSON-дельта "cm") — приводим
+	var cities_int: Array = []
+	for c in kn.get("cities", []):
+		cities_int.append(int(c))
 	for i in Terrain.ROAD_NODES.size():
 		var np := _px(Terrain.ROAD_NODES[i], sc, off)
 		var own := int(owners[i]) if i < owners.size() else -1
@@ -141,7 +144,7 @@ func _draw() -> void:
 		if capitals.has(i):
 			draw_rect(Rect2(np - Vector2(7, 7), Vector2(14, 14)), Color(1, 1, 1, 0.85), false, 1.5)
 			draw_string(f, np + Vector2(10.0, -8.0), "СТ", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.85))
-		elif cities.has(i):
+		elif cities_int.has(i):
 			draw_string(f, np + Vector2(8.0, -8.0), "Г", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.75))
 	draw_string(f, _px(Vector2(200, -EXT_Y + 260), sc, off), "ПРОТИВНИК", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, COL_OPFOR)
 	draw_string(f, _px(Vector2(-2300, -EXT_Y + 260), sc, off), "СОЮЗНИКИ", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, COL_ALLY)
@@ -218,10 +221,7 @@ func _draw_structure(f: Font, st: Dictionary, sc: float, off: Vector2) -> void:
 	draw_string(f, p + Vector2(-6.0, 4.0), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.85))
 
 func _draw_regiment(f: Font, reg: Dictionary, sc: float, off: Vector2, hc := false, spotted_uids := [], lv = null) -> void:
-	var alive := 0
-	for u in reg.get("units", []):
-		if bool(u.get("alive", true)):
-			alive += 1
+	var alive := _reg_alive_count(reg)
 	var center := _v2(reg["center"])
 	if lv != null:
 		center = _v2(lv["center"])
@@ -338,14 +338,29 @@ func _reg_screen(reg: Dictionary) -> Vector2:
 	return _px(center, _sc, _off)
 
 func _reg_radius(reg: Dictionary) -> float:
+	return 9.0 + minf(float(_reg_alive_count(reg)), 24.0) * 0.5
+
+# Живые юниты полка: в полном состоянии — массив записей, в сжатом виде карты
+# от хоста (этап 12, "cm") — строка '0'/'1' в прежнем порядке
+func _reg_alive_count(reg: Dictionary) -> int:
+	var units = reg.get("units", [])
+	if units is String:
+		var n := 0
+		for ch in units:
+			if ch == "1":
+				n += 1
+		return n
 	var alive := 0
-	for u in reg.get("units", []):
+	for u in units:
 		if bool(u.get("alive", true)):
 			alive += 1
-	return 9.0 + minf(float(alive), 24.0) * 0.5
+	return alive
 
 func _reg_alive(reg: Dictionary) -> bool:
-	for u in reg.get("units", []):
+	var units = reg.get("units", [])
+	if units is String:
+		return units.contains("1")
+	for u in units:
 		if bool(u.get("alive", true)):
 			return true
 	return false
