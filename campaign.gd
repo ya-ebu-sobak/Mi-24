@@ -1135,15 +1135,13 @@ func war_over() -> Dictionary:
 	var over = state.get("over", {})
 	return over if over is Dictionary else {}
 
-# Текст экрана окончания войны по любому state (карта и меню читают без экземпляра)
-static func war_over_text(st: Dictionary) -> String:
-	var over = st.get("over", {})
-	if over == null or not (over is Dictionary) or (over as Dictionary).is_empty():
-		return ""
-	var o: Dictionary = over
-	var who := "противника" if int(o.get("winner", 0)) == Targets.Side.OPFOR else "союзников"
-	var why: String = {
-		"capital": "взята столица",
-		"no-army": "армия уничтожена",
-		"military": "воевать нечем — заводы и склады потеряны, дух сломлен",
-		"collapse": "снабжение потеряно, полки сдались в плен",
+# Этап 12 плана (§13 сеть): компактный JSON-вид карты войны для клиента —
+# уезжает событием "cm" (net.gd) вместо полной пересдачи "w". Содержит только
+# то, что рисуют map.gd и меню планирования: полки (юниты сжаты в строку
+# '0'/'1' в прежнем порядке — основная масса данных), структуры, конвои,
+# авиазвенья, узлы дорог, столицы, задачи, итог войны, сводка и журнал.
+func map_view() -> Dictionary:
+	var regs: Array = []
+	for reg in state.get("regiments", []):
+		var un := ""
+		for u in reg.get("units", []):
