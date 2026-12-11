@@ -50,11 +50,11 @@ const Targets = preload("res://targets.gd")
 
 const SAVE_DIR := "user://campaigns"
 const LOG_DIR := "user://logs"
-# v10 (этап 8 плана global-campaign-plan.md): стартовые условия (§11) — ползунки
-# усиления (экономика/армии/территория) в окне создания кампании меняют сам мир:
-# лишние заводы/склады/полки у сторон, сдвиг контроля узлов; в state хранятся
-# eco/army/terr, миграция v9 добавляет их и "cities" в key_nodes.
-const VERSION := 10
+# v11 (этап 9 плана global-campaign-plan.md): авиация обеих сторон (§12) —
+# звенья налётов в упрощённом слое (state.airs, чистая функция war_clock),
+# удар по объекту с шансом, ПВО у цели сбивает звено, игрок перехватывает
+# вражеское звено в радиусе от вертолёта; миграция v10 добавляет airs/air_n.
+const VERSION := 11
 const POOL_BULLET := 1500.0     # полный б/к полка: столько пуль списывают 1.0 пула
 const POOL_ROCKET := 90.0       # ... столько снарядов/РПГ/снарядов арты
 const LEDGER_MAX := 20
@@ -159,6 +159,19 @@ const PLANNING_FRIEND_RADIUS := 4000.0  # свои ближе — дружест
 # под контроль (длиннее снабжение против короче подлёта врага к базам).
 const REAR_SPOT_GAP := 1200.0    # новые структуры в тылу не ближе этого к чужим
 const ARMY_MIN_LINE := 1         # при минусе у союзников остаётся хотя бы 1 линейный полк
+# Авиация сторон (этап 9 плана §12): звенья налётов — упрощённый слой на такте
+# войны. Полёт — чистая функция war_clock (from → to, ETA), результат удара и
+# работа ПВО — вероятностные. Живой модели авиации противника нет, поэтому
+# перехват игроком считается расчётом: вражеское звено, оказавшееся в такт
+# в радиусе AIR_INTERCEPT_RADIUS от вертолёта, сбито (награда в казну).
+const AIR_EVERY := 6             # волна налётов раз в 6 тактов войны
+const AIR_LAUNCH_CHANCE := 0.5   # шанс запуска звена стороной за волну
+const AIR_SPEED := 120.0         # скорость звена, м/с
+const AIR_STRIKE_P := 0.35       # шанс разрушить объект ударом звена
+const AIR_AA_RADIUS := 2200.0    # живой ПВО-полк ближе — прикрывает объект
+const AIR_AA_P := 0.5            # шанс ПВО сбить звено
+const AIR_INTERCEPT_RADIUS := 2500.0  # игрок ближе — звено перехвачено
+const AIR_INTERCEPT_REWARD := 2.0     # награда за перехват (казна союзников)
 
 var state := {}
 var _tick_acc := 0.0             # накопитель игрового времени до следующего такта
@@ -180,7 +193,7 @@ func new_campaign(world_seed: int, eco := 0, army := 0, terr := 0) -> void:
 		"sorties": 0, "ledger": [], "money": [MONEY_START, MONEY_START], "log": [], "log_n": 0,
 		"war_clock": 0.0, "tick_n": 0, "conv_n": 0, "nodes": _default_nodes(),
 		"key_nodes": _default_key_nodes(), "over": {}, "tasks": [], "task_n": 0,
-		"eco": eco, "army": army, "terr": terr,
+		"eco": eco, "army": army, "terr": terr, "airs": [], "air_n": 0,
 		"regiments": regs, "structures": _default_structures(), "convoys": []}
 	_tick_acc = 0.0
 	_conv_lost = 0
@@ -350,7 +363,8 @@ func start_brief() -> String:
 # Миграция старых сейвов: v1 (без б/к и журнала) и v2 (без логистики) — v3,
 # v3 (без экономики и журнала) — v5, v5 (без тактов войны) — v6,
 # v6 (без узлов дорог) — v7, v7 (без столиц и итога войны) — v8,
-# v8 (без задач штаба) — v9, v9 (без раскладки ползунков и городов) — v10
+# v8 (без задач штаба) — v9, v9 (без раскладки ползунков и городов) — v10,
+# v10 (без звеньев авиации) — v11
 func _migrate() -> void:
 	if int(state.get("version", 0)) >= VERSION:
 		return
@@ -412,6 +426,11 @@ func _migrate() -> void:
 			state[key] = 0
 	if not (state["key_nodes"] as Dictionary).has("cities"):
 		state["key_nodes"]["cities"] = _default_key_nodes()["cities"]
+	# v11: звенья авиации (этап 9)
+	if not state.has("airs") or not (state["airs"] is Array):
+		state["airs"] = []
+	if not state.has("air_n"):
+		state["air_n"] = 0
 	state["version"] = VERSION
 
 # Фактор б/к для opfor.ammo_factor: {uid юнита: 0..1} — темп огня полка от остатка пула
@@ -509,6 +528,10 @@ func _run_tick(sim_t0: float, positions: Dictionary = {}, player_pos = null) -> 
 	_staff_phase(tick, positions)
 	# слой целей (этап 5): захват структур полками и восстановление за казну
 	_objectives_phase(positions)
+	# авиация сторон (этап 9): волна налётов раз в AIR_EVERY тактов + ход полётов
+	if tick % AIR_EVERY == 0:
+		_air_launch()
+	_air_phase(player_pos)
 	# распад (этап 6): сторона без единого живого депо теряет полки — сдаются в плен
 	_collapse_phase()
 	# условия победы (этап 6): столица, военное поражение — после всех фаз такта
@@ -1233,6 +1256,96 @@ func can_plan(heli_pos: Vector2, live_regs: Array = []) -> bool:
 				and _center2(st["center"]).distance_to(heli_pos) <= PLANNING_FRIEND_RADIUS:
 			friend = true
 	return friend and not enemy
+
+# ------------------------------------------------- авиация сторон (этап 9, §12)
+# Запуск звена налёта: важнейший живой объект противника (склад > завод >
+# аэродром), вылет со своего аэродрома/депо/базы. Полёт — чистая функция
+# war_clock, результат — на прибытии (_air_phase).
+func _air_launch() -> void:
+	if randf() > AIR_LAUNCH_CHANCE:
+		return
+	var wc := float(state.get("war_clock", 0.0))
+	var airs: Array = state.get("airs", [])
+	var n := int(state.get("air_n", 0))
+	var prio := {"depot": 0, "factory": 1, "airbase": 2}
+	for side in [Targets.Side.OPFOR, Targets.Side.ALLY]:
+		var foe := 1 - side
+		var best: Dictionary = {}
+		var best_p := 99
+		for st in state.get("structures", []):
+			if int(st["side"]) != foe or not bool(st["alive"]):
+				continue
+			var p := int(prio.get(str(st["kind"]), 5))
+			if p < best_p:
+				best_p = p
+				best = st
+		if best.is_empty():
+			continue
+		var home := _air_home(side)
+		var to := _center2(best["center"])
+		var dist := home.distance_to(to)
+		if dist < 1000.0:
+			continue
+		n += 1
+		airs.append({"uid": 10000 + n, "side": side, "kind": "raid",
+			"from": [home.x, home.y], "to": [to.x, to.y],
+			"t0": wc, "eta": wc + dist / AIR_SPEED, "target": int(best["uid"])})
+		log_event("Звено %s вылетело: цель — %s" % [_side_name(side), _struct_name(best).to_lower()])
+	state["airs"] = airs
+	state["air_n"] = n
+
+func _air_home(side: int) -> Vector2:
+	for st in state.get("structures", []):
+		if int(st["side"]) == side and str(st["kind"]) == "airbase" and bool(st["alive"]):
+			return _center2(st["center"])
+	var depot = _find_structure(side, "depot")
+	if depot != null and bool(depot["alive"]):
+		return _center2(depot["center"])
+	return Vector2(Terrain.BASE_X, Terrain.BASE_Z) if side == Targets.Side.ALLY \
+		else Vector2(-Terrain.BASE_X, Terrain.BASE_Z)
+
+# Позиция звена в полёте — чистая функция war_clock
+func _air_pos(air: Dictionary, wc: float) -> Vector2:
+	var from := _center2(air["from"])
+	var to := _center2(air["to"])
+	var dur := maxf(1.0, float(air["eta"]) - float(air["t0"]))
+	return from.lerp(to, clampf((wc - float(air["t0"])) / dur, 0.0, 1.0))
+
+# Ход полётов на такте: перехват игроком (вражеское звено в радиусе от вертолёта),
+# на прибытии — ПВО у цели с шансом сбивает звено, иначе шанс разрушить объект
+func _air_phase(player_pos) -> void:
+	var wc := float(state.get("war_clock", 0.0))
+	var kept: Array = []
+	for air in state.get("airs", []):
+		var pos := _air_pos(air, wc)
+		if int(air["side"]) == Targets.Side.OPFOR and player_pos != null \
+				and pos.distance_to(Vector2(player_pos)) <= AIR_INTERCEPT_RADIUS:
+			var mon: Array = state["money"]
+			mon[Targets.Side.ALLY] = _money(Targets.Side.ALLY) + AIR_INTERCEPT_REWARD
+			log_event("Звено противника перехвачено вашим огнём (награда %d в казну)" % roundi(AIR_INTERCEPT_REWARD))
+			continue
+		if wc < float(air["eta"]):
+			kept.append(air)
+			continue
+		var tgt = _find_structure_uid(int(air["target"]))
+		if tgt != null and bool(tgt["alive"]):
+			var tc := _center2(tgt["center"])
+			var guarded := false
+			for reg in state.get("regiments", []):
+				if str(reg["type"]) == "aa" and int(reg["side"]) == int(tgt["side"]) \
+						and _reg_has_alive(reg) and _center2(reg["center"]).distance_to(tc) <= AIR_AA_RADIUS:
+					guarded = true
+					break
+			if guarded and randf() < AIR_AA_P:
+				log_event("ПВО %s сбила звено налёта у %s" % [_side_name(int(tgt["side"])), _struct_name(tgt).to_lower()])
+			elif randf() < AIR_STRIKE_P:
+				tgt["alive"] = false
+				log_event("Налёт %s: %s разрушен" % [_side_name(int(air["side"])), _struct_name(tgt).to_lower()])
+				if int(air["side"]) == Targets.Side.ALLY:
+					_complete_task("strike", int(air["target"]))
+			else:
+				log_event("Налёт %s отбит: %s уцелел" % [_side_name(int(air["side"])), _struct_name(tgt).to_lower()])
+	state["airs"] = kept
 
 func _find_structure(side: int, kind: String) -> Variant:
 	for st in state.get("structures", []):

@@ -124,6 +124,17 @@ func _draw() -> void:
 		var b := _v2(cv["to"])
 		draw_dashed_line(_px(a, sc, off), _px(b, sc, off), Color(side_col(int(cv["side"])), 0.5), 1.5, 7.0)
 		draw_circle(_px(a.lerp(b, 0.4), sc, off), 3.0, side_col(int(cv["side"])))
+	# маршруты звеньев авиации (этап 9): линия вылета, точка — текущая позиция
+	var wc := float(state.get("war_clock", 0.0))
+	for air in state.get("airs", []):
+		if hardcore and int(air["side"]) != Targets.Side.ALLY:
+			continue   # разведка: чужие звенья не рисуем
+		var fa := _v2(air["from"])
+		var fb := _v2(air["to"])
+		draw_dashed_line(_px(fa, sc, off), _px(fb, sc, off), Color(side_col(int(air["side"])), 0.7), 1.5, 5.0)
+		var dur := maxf(1.0, float(air["eta"]) - float(air["t0"]))
+		var ap := fa.lerp(fb, clampf((wc - float(air["t0"])) / dur, 0.0, 1.0))
+		draw_circle(_px(ap, sc, off), 3.5, side_col(int(air["side"])))
 	for st in state.get("structures", []):
 		_draw_structure(f, st, sc, off)
 	# наша база
@@ -138,7 +149,7 @@ func _draw() -> void:
 		_draw_regiment(f, reg, sc, off, hardcore, spotted, live_by_uid.get(int(reg["uid"])))
 	var ly := size.y - legend_h + 16.0
 	draw_string(f, Vector2(m, ly), "Полк: Т — танковый, А — артиллерия, В — ПВО; крест — уничтожен, серый обод — сломлен (отступает).", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
-	draw_string(f, Vector2(m, ly + 17.0), "Д — депо, З — завод, АВ — аэродром (заливка — склад); пунктир — маршрут конвоя. Точка — узел дорог (цвет — владелец). Полосы под полком: б/к · дух · усталость.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
+	draw_string(f, Vector2(m, ly + 17.0), "Д — депо, З — завод, АВ — аэродром (заливка — склад); пунктир — маршрут конвоя/звена авиации. Точка — узел дорог (цвет — владелец). Полосы под полком: б/к · дух · усталость.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
 	if hardcore:
 		draw_string(f, Vector2(m, ly + 34.0), "Разведка: свои полки — только позиция; противник — только там, где его видят союзники.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
 	# экран окончания войны (этап 6): баннер поверх карты — победитель и причина
