@@ -1,4 +1,4 @@
-extends Node3D
+successfully downloaded text file (SHA: 699252be7d88386e734f85a9c4f442bda74cedd2)extends Node3D
 # Декорации: небо, солнце, рельеф, вода, дороги, площадка, деревья, здания.
 # Только построение сцены, никакой логики; детерминировано по seed,
 # чтобы в мультиплеере у всех клиентов мир был одинаковый.
@@ -22,6 +22,8 @@ var _chunks := {}                # Vector2i → MeshInstance3D (чанки ре�
 var _chunk_queue: Array = []     # недостающие чанки, ближайшие первыми
 var _stream_at := Vector2.INF    # последняя позиция стриминга
 var _tm: StandardMaterial3D      # общий материал чанков рельефа
+var _hs := PackedFloat32Array()  # кэш сетки высот (Тем.high дорог — берём отсюда)
+var _structs_root: Node3D        # контейнер построек структур (депо/заводы/аэродромы)
 
 # Стриминг рельефа (этап 11): вызывается из main каждый кадр с XZ игрока.
 # Держит готовые чанки в радиусе STREAM_RADIUS, дальние выгружает.
@@ -54,14 +56,20 @@ func stream(p: Vector2) -> void:
 		return Vector2(a).distance_to(Vector2(ci)) < Vector2(b).distance_to(Vector2(ci)))
 	_chunk_queue = want
 
-# Один чанк за кадр — без фризов при перелётах через карту
+# Строим чанки в рамках кадра: бюджет ~7 мс — при быстрой сборке успевают 2-3
+# чанка за кадр, тяжёлый первый чанк не фризит (раньше был жёсткий 1/кадр,
+# и стартовая прогрузка 25 чанков подвисала на секунды).
+const CHUNK_BUDGET_MS := 7.0
+
 func _process(_d: float) -> void:
 	if _chunk_queue.is_empty():
 		return
-	var key: Vector2i = _chunk_queue.pop_front()
-	if _chunks.has(key):
-		return
-	_build_chunk(key.x, key.y)
+	var t0 := Time.get_ticks_usec()
+	while not _chunk_queue.is_empty() and (Time.get_ticks_usec() - t0) < CHUNK_BUDGET_MS * 1000.0:
+		var key: Vector2i = _chunk_queue.pop_front()
+		if _chunks.has(key):
+			continue
+		_build_chunk(key.x, key.y)
 
 func _build_chunk(cx: int, cz: int) -> void:
 	var cells := Terrain.GRID_N / CHUNKS      # ячеек чанка (GRID_N кратен CHUNKS)
@@ -72,14 +80,19 @@ func _build_chunk(cx: int, cz: int) -> void:
 	rng.seed = _world_seed * 7919 + cx * 131 + cz * 613
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# высоты берём из кэша сетки (build() уже посчитал Terrain.height для всех
+	# узлов): 4 дорогих вызова высоты на ячейку заменяются чтением массива
+	var n1 := Terrain.GRID_N + 1
+	var hs := _hs
 	for i in cells:
+		var gi := (cx * cells + i) * n1 + cz * cells
+		var xa := x0 + i * step
 		for j in cells:
-			var xa := x0 + i * step
 			var za := z0 + j * step
-			var a := Vector3(xa, Terrain.height(xa, za), za)
-			var b := Vector3(xa + step, Terrain.height(xa + step, za), za)
-			var c := Vector3(xa, Terrain.height(xa, za + step), za + step)
-			var d := Vector3(xa + step, Terrain.height(xa + step, za + step), za + step)
+			var a := Vector3(xa, hs[gi + j], za)
+			var b := Vector3(xa + step, hs[gi + n1 + j], za)
+			var c := Vector3(xa, hs[gi + j + 1], za + step)
+			var d := Vector3(xa + step, hs[gi + n1 + j + 1], za + step)
 			tri(st, a, b, c)
 			tri(st, b, d, c)
 	st.generate_normals()
@@ -152,6 +165,8 @@ func build(world_seed: int) -> void:
 			hs[i * (n + 1) + j] = Terrain.height(-size / 2 + i * grid_step, -size / 2 + j * grid_step)
 	# Сетка высот — источник истины для Terrain.surface() (юниты, дороги, мосты)
 	Terrain.set_grid(hs)
+	# кэш для чанков: Terrain.height дорог, чанки читают готовые высоты отсюда
+	_hs = hs
 	# рельеф больше не единый меш: чанки строятся вокруг игрока (_build_chunk)
 	_tm = StandardMaterial3D.new()
 	_tm.vertex_color_use_as_albedo = true
@@ -163,8 +178,9 @@ func build(world_seed: int) -> void:
 	_build_roads()
 	# мосты — физические препятствия: снаряд попадает в настил, а не в воду под ним
 	building_boxes.append_array(Terrain.bridge_boxes())
-	# площадки: база + авиабазы подскока у фронта (перезарядка и ремонт)
-	for pad_xy: Vector2 in [Vector2(Terrain.BASE_X, Terrain.BASE_Z)] + Terrain.AIRBASES:
+	# площадки: база + авиабазы подскока у фронта (перезарядка и ремонт) + зеркальный
+	# аэродром противника (был только на карте — в мире у врага не было ничего)
+	for pad_xy: Vector2 in [Vector2(Terrain.BASE_X, Terrain.BASE_Z), Vector2(-Terrain.AIRBASES[0].x, Terrain.AIRBASES[0].y)] + Terrain.AIRBASES:
 		var pad := MeshInstance3D.new()
 		var pm := CylinderMesh.new()
 		pm.top_radius = 14.0
@@ -337,3 +353,53 @@ func _pier(st: SurfaceTool, p: Vector2, y_deck: float, col: Color) -> void:
 	_quad(st, v[3], v[2], v[6], v[7], col)
 	_quad(st, v[0], v[3], v[7], v[4], col)
 	_quad(st, v[1], v[2], v[6], v[5], col)
+
+# Постройки структур войны (депо/заводы/аэродромы, у обеих сторон): раньше на карте
+# они были отмечены, а в мире стояли только случайные здания у центра. Вызывает
+# main.gd после _apply_world; при смене владельца/разрушении — перестраивает.
+var _struct_box_from := 0        # building_boxes с этого индекса — постройки структур
+
+func spawn_structures(structs: Array) -> void:
+	if _structs_root != null:
+		_structs_root.queue_free()
+	_structs_root = Node3D.new()
+	add_child(_structs_root)
+	while building_boxes.size() > _struct_box_from:
+		building_boxes.pop_back()   # старые AABB структур убираем, мосты/город не трогаем
+	_struct_box_from = building_boxes.size()
+	for st in structs:
+		if not st is Dictionary or not bool(st.get("alive", true)):
+			continue
+		var c: Vector2 = Vector2(float(st["center"][0]), float(st["center"][1]))
+		var foe := int(st.get("side", 0)) == 1
+		var col := Color("7a6a52") if foe else Color("5a6a58")   # у противника — серее/рыже
+		var h := Terrain.surface(c.x, c.y)
+		var boxes: Array = []
+		match str(st.get("kind", "")):
+			"depot":
+				# склад: два ангара-склада и ряд топливных бочек
+				boxes = [[Vector3(0, 0, 0), Vector3(9, 5, 14)], [Vector3(14, 0, 4), Vector3(7, 4, 9)],
+					[Vector3(-11, 0, -6), Vector3(2.2, 3.0, 2.2)], [Vector3(-11, 0, -1), Vector3(2.2, 3.0, 2.2)]]
+			"factory":
+				# завод: большой цех, пристройка и высокая труба
+				boxes = [[Vector3(0, 0, 0), Vector3(16, 9, 24)], [Vector3(22, 0, 6), Vector3(9, 6, 12)],
+					[Vector3(-14, 0, 14), Vector3(3, 18, 3)]]
+			"airbase":
+				# аэродром подскока: ангар и вышка
+				boxes = [[Vector3(0, 0, 0), Vector3(12, 6, 16)], [Vector3(16, 0, -10), Vector3(2, 7, 2)]]
+			_:
+				continue
+		for b in boxes:
+			var off: Vector3 = b[0]
+			var half: Vector3 = b[1] * 0.5
+			var mi := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = half * 2.0
+			mi.mesh = bm
+			var m := StandardMaterial3D.new()
+			m.albedo_color = col
+			mi.material_override = m
+			mi.position = Vector3(c.x + off.x, h + half.y - 0.5, c.y + off.z)
+			_structs_root.add_child(mi)
+			# попадания: снаряд бьёт в стену постройки, а не в землю под ней
+			building_boxes.append([mi.position, half])

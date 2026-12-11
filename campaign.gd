@@ -1,4 +1,4 @@
-extends RefCounted
+successfully downloaded text file (SHA: ee6fcb8dfb5dbceda3f3b522d7b2a5b2b7dca679)extends RefCounted
 # Шаг 0 кампании (по мотивам кампании BMS Falcon): сохраняющееся состояние войны.
 # Пока это каркас: составы полков и уцелевшие юниты; логистика/мораль/усталость/экономика
 # лягут сюда же позже (счётчики ресурсов рядом с regiments в state).
@@ -78,6 +78,11 @@ const MONEY_PER_FACTORY := 0.25  # надбавка за каждый работ
 const COST := {"tank": 3.0, "brdm": 1.5, "truck": 1.0, "squad": 1.0, "aa": 2.5, "arty": 2.5}
 const NEW_REG_COST := 14.0       # сформировать новый полк (сокращённый состав)
 const NEW_DEPOT_COST := 20.0     # заложить новый склад за казну (этап 10)
+# Мягкий распад (§9): потеря последнего депо не убивает сторону мгновенно —
+# отсрочка на несколько тактов (успеют отбить/отстроить), дальше по одному
+# полку за такт сдаётся в плен.
+const COLLAPSE_GRACE := 4        # тактов без живого депо до начала сдачи в плен
+const COLLAPSE_EVERY := 2        # один полк сдаётся раз в N тактов
 const NEW_REG_CAP := 6           # максимум живых полков у стороны
 const NEW_REG_COMPOSITION := [["tank", 2], ["brdm", 3], ["truck", 4], ["squad", 4]]
 # Журнал войны (шаг 6): state.log (последние LOG_MAX) + файл user://logs/<save>.log
@@ -213,6 +218,11 @@ func _default_structures() -> Array:
 		var sx := 1.0 if side == Targets.Side.OPFOR else -1.0
 		out.append({"uid": uid, "side": side, "kind": "depot",
 			"center": [DEPOT_CENTER.x * sx, DEPOT_CENTER.y * sx], "alive": true, "stock": DEPOT_START})
+		uid += 1
+		# запасное депо глубже в тылу: потеря переднего склада больше не означает
+		# мгновенный распад стороны (налёт или захват успевают отыграть)
+		out.append({"uid": uid, "side": side, "kind": "depot",
+			"center": [(DEPOT_CENTER.x + 1700.0) * sx, (DEPOT_CENTER.y + 900.0) * sx], "alive": true, "stock": DEPOT_START * 0.6})
 		uid += 1
 		out.append({"uid": uid, "side": side, "kind": "factory",
 			"center": [FACTORY_CENTER.x * sx, FACTORY_CENTER.y * sx], "alive": true, "stock": FACTORY_START})
@@ -768,7 +778,7 @@ static func compute_front(st: Dictionary) -> Array:
 		var ax := -INF
 		var ox := INF
 		for reg in st.get("regiments", []):
-			var c: Array = reg["center"]
+			var c := reg["center"]
 			if absf(float(c[1]) - y) > FRONT_HALF:
 				continue
 			var any_alive := false
@@ -817,7 +827,7 @@ func _staff_phase(tick: int, positions: Dictionary) -> void:
 		return
 	var intel: Dictionary = _intel_hist[0]   # штаб видит мир с задержкой
 	for side in [Targets.Side.OPFOR, Targets.Side.ALLY]:
-		var foe: int = 1 - side
+		var foe := 1 - side
 		var own: Array = []
 		var enemy: Array = []
 		for reg in state.get("regiments", []):
@@ -863,7 +873,7 @@ func _staff_phase(tick: int, positions: Dictionary) -> void:
 			for reg in own:
 				if bool(reg.get("player_order", false)):
 					continue   # приказ командира (этап 10) старше штаба
-				var c: Vector2 = intel[int(reg["uid"])]
+				var c := intel[int(reg["uid"])]
 				if _nearest_enemy_dist(c, enemy, intel) > RESERVE_DEPTH:
 					var gx := float(threat["x"]) + (600.0 if side == Targets.Side.OPFOR else -600.0)
 					reg["order"] = "defend"
@@ -877,7 +887,7 @@ func _staff_phase(tick: int, positions: Dictionary) -> void:
 				continue   # приказ командира (этап 10) старше штаба
 			if str(reg["type"]) != "line":
 				continue
-			var c: Vector2 = intel[int(reg["uid"])]
+			var c := intel[int(reg["uid"])]
 			var weak := _reg_alive_count(reg) <= WITHDRAW_UNITS * float((reg["units"] as Array).size()) \
 				or float(reg.get("morale", 1.0)) < WITHDRAW_MORALE
 			if weak:
@@ -916,7 +926,7 @@ func _staff_objective(side: int, foe: int, intel: Dictionary) -> Dictionary:
 	var best: Dictionary = {}
 	var best_p := 99
 	var c := Vector2.ZERO
-	var regs: Array = state.get("regiments", [])
+	var regs := state.get("regiments", [])
 	for reg in regs:
 		if int(reg["side"]) == side and _reg_has_alive(reg) and intel.has(int(reg["uid"])):
 			c = intel[int(reg["uid"])]
@@ -930,7 +940,7 @@ func _staff_objective(side: int, foe: int, intel: Dictionary) -> Dictionary:
 			var sc := _center2(st["center"])
 			if c.distance_to(sc) > 9000.0:
 				continue   # слишком далеко — не в этом наступлении
-			var kind_name: String = {"airbase": "аэродром", "depot": "склад", "factory": "завод"}.get(str(st["kind"]), "объект")
+			var kind_name := {"airbase": "аэродром", "depot": "склад", "factory": "завод"}.get(str(st["kind"]), "объект")
 			var key := "%s:%d" % [side, int(st["uid"])]
 			if not _tasks.has(key):
 				_tasks[key] = true
@@ -1064,7 +1074,7 @@ func _struct_name(st: Dictionary) -> String:
 # карта и журнал показывают экран окончания войны.
 func _victory_phase() -> bool:
 	for side in [Targets.Side.OPFOR, Targets.Side.ALLY]:
-		var foe: int = 1 - side
+		var foe := 1 - side
 		var kn: Dictionary = state.get("key_nodes", {})
 		var cap_i := int(kn.get("opfor" if side == Targets.Side.OPFOR else "ally", -1))
 		var nodes: Array = state.get("nodes", [])
@@ -1100,24 +1110,41 @@ func _collapse_phase() -> void:
 	for side in [Targets.Side.OPFOR, Targets.Side.ALLY]:
 		if not war_over().is_empty():
 			return
-		var depot = _find_structure(side, "depot")
-		if depot != null and bool(depot["alive"]):
+		var alive_depo := false
+		for st0 in state.get("structures", []):
+			if int(st0.get("side", -1)) == side and str(st0.get("kind", "")) == "depot" and bool(st0.get("alive", false)):
+				alive_depo = true
+				break
+		var col: Dictionary = state.get("collapse", {})
+		var key := str(side)
+		if alive_depo:
+			if col.has(key):
+				col.erase(key)
+				state["collapse"] = col
+			continue
+		# отсрочка: сторона без депо держится COLLAPSE_GRACE тактов (починка депо
+		# за казну сбрасывает счётчик), дальше по одному полку за COLLAPSE_EVERY
+		var n := int(col.get(key, 0)) + 1
+		col[key] = n
+		state["collapse"] = col
+		if n < COLLAPSE_GRACE or (n - COLLAPSE_GRACE) % COLLAPSE_EVERY != 0:
 			continue
 		for reg in state.get("regiments", []):
 			if int(reg["side"]) != side or not _reg_has_alive(reg):
 				continue
-			var n := _reg_alive_count(reg)
+			var cnt := _reg_alive_count(reg)
 			for u in reg["units"]:
 				u["alive"] = false
-			reg["losses"] = int(reg.get("losses", 0)) + n
+			reg["losses"] = int(reg.get("losses", 0)) + cnt
 			log_event("Полк %d %s сдался в плен: снабжение потеряно" % [int(reg["uid"]), _side_name(side)])
-			var left := 0
-			for reg2 in state.get("regiments", []):
-				if int(reg2["side"]) == side and _reg_has_alive(reg2):
-					left += 1
-			if left == 0:
-				_end_war(1 - side, "collapse")
-			return
+			break
+		var left := 0
+		for reg2 in state.get("regiments", []):
+			if int(reg2["side"]) == side and _reg_has_alive(reg2):
+				left += 1
+		if left == 0:
+			_end_war(1 - side, "collapse")
+		return
 
 # Добровольная капитуляция (командирская карта, только хост): поражение своего альянса
 func surrender() -> void:
@@ -1159,7 +1186,15 @@ func map_view() -> Dictionary:
 		"regiments": regs, "structures": state.get("structures", []),
 		"convoys": state.get("convoys", []), "airs": state.get("airs", []),
 		"tasks": state.get("tasks", []), "over": state.get("over", {}),
-		"sum": summary(), "log": log_text()}
+		"sum": summary(), "log": _log_tail(8)}
+
+# Короткий хвост журнала для дельт карты: полный журнал тяжело слать каждый такт
+func _log_tail(n: int) -> String:
+	var entries: Array = state.get("log", [])
+	var lines: Array = []
+	for e in entries.slice(maxi(0, entries.size() - n), entries.size()):
+		lines.append("#%d [%s] %s" % [int(e["n"]), str(e.get("t", "")), str(e["text"])])
+	return "\n".join(lines)
 
 # Текст экрана окончания войны по любому state (карта и меню читают без экземпляра)
 static func war_over_text(st: Dictionary) -> String:
@@ -1330,9 +1365,12 @@ func _air_launch() -> void:
 	var wc := float(state.get("war_clock", 0.0))
 	var airs: Array = state.get("airs", [])
 	var n := int(state.get("air_n", 0))
-	var prio := {"depot": 0, "factory": 1, "airbase": 2}
+	# налёты: сперва фронтовые аэродромы и завод, депо — в последнюю очередь.
+	# Раньше депо выгорало за пару волн, и сторона мгновенно теряла снабжение:
+	# вся армия сдавалась в плен, война не успевала начаться
+	var prio := {"airbase": 0, "factory": 1, "depot": 2}
 	for side in [Targets.Side.OPFOR, Targets.Side.ALLY]:
-		var foe: int = 1 - side
+		var foe := 1 - side
 		var best: Dictionary = {}
 		var best_p := 99
 		for st in state.get("structures", []):
