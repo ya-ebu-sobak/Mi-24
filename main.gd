@@ -55,6 +55,9 @@ func _ready() -> void:
 	menu.save_requested.connect(_on_campaign_save)
 	menu.plan_launch.connect(_on_plan_launch)
 	menu.campaign_created.connect(_on_campaign_created)
+	menu.commander_order.connect(_on_commander_order)
+	menu.supply_prio.connect(_on_supply_prio)
+	menu.depot_requested.connect(_on_depot_requested)
 	# мир до выбора режима — стандартная расстановка; клиент получит мир хоста событием "w"
 	_update_world_info()
 	sim.heli.crashed.connect(func(m: String): view.hud.crash_msg = m)
@@ -116,6 +119,29 @@ func _on_campaign_created(eco: int, army: int, terr: int) -> void:
 	_planning_ui(true)
 	menu.show_plan(campaign.state, campaign.start_brief()
 		+ " · " + ("сохранена" if campaign.save() else "НЕ сохранена") + " · " + campaign.summary())
+
+# Командирская карта (этап 10): приказы полкам, приоритет подвоза, закладка складов.
+# Ошибки — в строку статуса меню; карта и сводка обновятся ближайшим пушем планирования.
+func _on_commander_order(uid: int, order: String, goal) -> void:
+	if campaign == null:
+		return
+	var err: String = campaign.commander_order(uid, order, goal)
+	if err != "":
+		menu.set_status("Командир: " + err)
+
+func _on_supply_prio(uid: int) -> void:
+	if campaign == null:
+		return
+	var err: String = campaign.toggle_supply_prio(uid)
+	if err != "":
+		menu.set_status("Командир: " + err)
+
+func _on_depot_requested(node_idx: int) -> void:
+	if campaign == null:
+		return
+	var err: String = campaign.build_depot(node_idx)
+	if err != "":
+		menu.set_status("Командир: " + err)
 
 # «ВЫЛЕТ» из меню планирования: мир стартует/пересобирается по состоянию кампании
 func _on_plan_launch(hard: bool) -> void:

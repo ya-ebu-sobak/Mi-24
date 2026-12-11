@@ -23,6 +23,12 @@ const COL_MORALE := Color(0.3, 0.85, 0.35)
 const COL_FATIG := Color(1.0, 0.55, 0.15)
 const REG_TAG := {"line": "Т", "arty": "А", "aa": "В"}
 
+# Командирская карта (этап 10): в режиме редактирования клики отдают приказы —
+# сигналы уходит владельцу (menu.gd → main.gd → campaign.gd), карта состояние не меняет
+signal commander_order(uid: int, order: String, goal)
+signal supply_prio(uid: int)
+signal depot_requested(node_idx: int)
+
 var state := {}
 var info := ""
 var hardcore := false            # режим разведки (шаг 6): свои — только позиция, враги — если видны
@@ -30,6 +36,15 @@ var spotted: Array = []          # uid полков противника, вид
 
 var live: Array = []             # живые данные полков текущего вылета: центр, цель, приказ (main.gd)
 var _mouse := Vector2.INF
+
+var editable := false            # командирская карта: клики — приказы (планирование, хост)
+var _sel := -1                   # выбранный полк (uid)
+var _mode := ""                  # выбранный приказ: attack/move/depot
+var _btns: Array = []            # [{rect: Rect2, label: String, mode: String}]
+var _sc := 1.0                   # масштаб и сдвиг последней отрисовки — обратное преобразование кликов
+var _off := Vector2.ZERO
+var _notice := ""                # подсказка/ошибка командирской карты
+var _notice_t := 0.0
 
 func _ready() -> void:
 	resized.connect(queue_redraw)
@@ -42,9 +57,21 @@ func set_state(st: Dictionary, info_text: String, hc := false, spotted_uids := [
 	live = live_arr
 	queue_redraw()
 
+func set_editable(on: bool) -> void:
+	editable = on
+	mouse_filter = Control.MOUSE_FILTER_STOP if on else Control.MOUSE_FILTER_IGNORE
+	_sel = -1
+	_mode = ""
+	queue_redraw()
+
 func _process(_d: float) -> void:
 	if state.is_empty():
 		return
+	if _notice_t > 0.0:
+		_notice_t -= _d
+		if _notice_t <= 0.0:
+			_notice = ""
+		queue_redraw()
 	var mp := get_local_mouse_position()
 	if mp != _mouse:
 		_mouse = mp
@@ -73,6 +100,8 @@ func _draw() -> void:
 	var avail := size - Vector2(m * 2.0, m * 2.0 + legend_h)
 	var sc := minf(avail.x / (2.0 * EXT_X), maxf(0.1, avail.y) / (2.0 * EXT_Y))
 	var off := Vector2(size.x / 2.0, (size.y - legend_h) / 2.0)
+	_sc = sc
+	_off = off
 	for gx in range(-4, 5):
 		var wx := gx * 2000.0
 		draw_line(_px(Vector2(wx, -EXT_Y), sc, off), _px(Vector2(wx, EXT_Y), sc, off), COL_GRID, 1.0)
@@ -152,6 +181,9 @@ func _draw() -> void:
 	draw_string(f, Vector2(m, ly + 17.0), "Д — депо, З — завод, АВ — аэродром (заливка — склад); пунктир — маршрут конвоя/звена авиации. Точка — узел дорог (цвет — владелец). Полосы под полком: б/к · дух · усталость.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
 	if hardcore:
 		draw_string(f, Vector2(m, ly + 34.0), "Разведка: свои полки — только позиция; противник — только там, где его видят союзники.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
+	# командирская карта (этап 10): панель приказов над легендой
+	if editable:
+		_draw_commander(f)
 	# экран окончания войны (этап 6): баннер поверх карты — победитель и причина
 	var over_txt := Campaign.war_over_text(state)
 	if over_txt != "":
@@ -229,6 +261,14 @@ func _draw_regiment(f: Font, reg: Dictionary, sc: float, off: Vector2, hc := fal
 	_bar(bx, by, bw, float(reg.get("ammo", 1.0)), COL_AMMO)
 	_bar(bx, by + 5.0, bw, float(reg.get("morale", 1.0)), COL_MORALE)
 	_bar(bx, by + 10.0, bw, float(reg.get("fatigue", 0.0)), COL_FATIG)
+	# командирская карта (этап 10): выбор, приказ командира «К», приоритет подвоза «П»
+	if editable and int(reg["side"]) == Targets.Side.ALLY:
+		if int(reg["uid"]) == _sel:
+			draw_arc(p, r + 4.0, 0.0, TAU, 40, Color(1, 1, 1, 0.9), 1.5)
+		if bool(reg.get("player_order", false)):
+			draw_string(f, p + Vector2(r + 3.0, -r - 2.0), "К", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.9))
+		if bool(reg.get("supply_prio", false)):
+			draw_string(f, p + Vector2(r + 3.0, -r + 10.0), "П", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, COL_AMMO)
 	_hover(f, reg, lv, alive, p, sc, off, col)
 
 func _bar(x: float, y: float, w: float, v: float, col: Color) -> void:
@@ -278,5 +318,160 @@ func _hover(f: Font, reg: Dictionary, lv, alive: int, p: Vector2, sc: float, off
 	for l in lines:
 		draw_string(f, rect.position + Vector2(pad, ty), l, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
 		ty += 16.0
+
+# --- командирская карта (этап 10) -------------------------------------------
+# Клик по своему полку — выбор; кнопки панели — приказ (attack/move — с точкой
+# на карте, retreat/auto/prio — сразу); «Склад» — клик по своему узлу дорог.
+# Всё уходит сигналами владельцу, состояние не меняет.
+
+func _notice_msg(t: String) -> void:
+	_notice = t
+	_notice_t = 3.0
+	queue_redraw()
+
+func _reg_screen(reg: Dictionary) -> Vector2:
+	var center := _v2(reg["center"])
+	for lv in live:
+		if int(lv["uid"]) == int(reg["uid"]):
+			center = _v2(lv["center"])
+			break
+	return _px(center, _sc, _off)
+
+func _reg_radius(reg: Dictionary) -> float:
+	var alive := 0
+	for u in reg.get("units", []):
+		if bool(u.get("alive", true)):
+			alive += 1
+	return 9.0 + minf(float(alive), 24.0) * 0.5
+
+func _reg_alive(reg: Dictionary) -> bool:
+	for u in reg.get("units", []):
+		if bool(u.get("alive", true)):
+			return true
+	return false
+
+func _reg_at(mp: Vector2, side: int) -> int:
+	for reg in state.get("regiments", []):
+		if int(reg["side"]) != side or not _reg_alive(reg):
+			continue
+		if hardcore and side != Targets.Side.ALLY and not spotted.has(int(reg["uid"])):
+			continue
+		if _reg_screen(reg).distance_to(mp) <= maxf(14.0, _reg_radius(reg) + 5.0):
+			return int(reg["uid"])
+	return -1
+
+func _reg_by_uid(uid: int) -> Dictionary:
+	for reg in state.get("regiments", []):
+		if int(reg["uid"]) == uid:
+			return reg
+	return {}
+
+func _draw_commander(f: Font) -> void:
+	_btns = []
+	var labels := [["attack", "Атака"], ["move", "В точку"], ["retreat", "Отход"],
+		["auto", "Авто"], ["prio", "Подвоз"], ["depot", "Склад"]]
+	var bx := 26.0
+	var by := size.y - 36.0 - 34.0
+	for b in labels:
+		var w := f.get_string_size(str(b[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 18.0
+		var r := Rect2(Vector2(bx, by), Vector2(w, 26.0))
+		var active: bool = str(b[0]) == _mode
+		draw_rect(r, Color(0.15, 0.35, 0.15, 0.7) if active else Color(0, 0, 0, 0.55))
+		draw_rect(r, Color(COL_ALLY, 0.9 if active else 0.45), false, 1.2)
+		draw_string(f, r.position + Vector2(9.0, 18.0), str(b[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
+		_btns.append({"rect": r, "mode": str(b[0])})
+		bx += w + 8.0
+	var hint := "Выберите свой полк кликом"
+	if _sel >= 0:
+		var reg := _reg_by_uid(_sel)
+		if not reg.is_empty():
+			hint = "Полк %d (%s)" % [_sel, str(REG_TAG.get(str(reg["type"]), "?"))]
+			if bool(reg.get("player_order", false)):
+				hint += " · приказ командира"
+			if bool(reg.get("supply_prio", false)):
+				hint += " · подвоз первым"
+	if _mode == "attack":
+		hint += " · клик по полку противника — атака"
+	elif _mode == "move":
+		hint += " · клик по карте — выдвижение и удержание"
+	elif _mode == "depot":
+		hint += " · клик по своему узлу дорог — склад (%d)" % roundi(Campaign.NEW_DEPOT_COST)
+	draw_string(f, Vector2(26.0, by - 6.0), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_ALLY)
+	if _notice != "":
+		draw_string(f, Vector2(26.0, by - 24.0), _notice, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.7, 0.2))
+
+func _gui_input(event: InputEvent) -> void:
+	if not editable or state.is_empty():
+		return
+	var mb := event as InputEventMouseButton
+	if mb == null or not mb.pressed or mb.button_index != MOUSE_BUTTON_LEFT:
+		return
+	accept_event()
+	for b in _btns:
+		if (b["rect"] as Rect2).has_point(mb.position):
+			_on_cmd_btn(str(b["mode"]))
+			return
+	if Campaign.war_over_text(state) != "":
+		_notice_msg("Война окончена")
+		return
+	if _mode == "depot":
+		var best_i := -1
+		var best_d := 14.0
+		for i in Terrain.ROAD_NODES.size():
+			var d := _px(Terrain.ROAD_NODES[i], _sc, _off).distance_to(mb.position)
+			if d < best_d:
+				best_d = d
+				best_i = i
+		if best_i >= 0:
+			depot_requested.emit(best_i)
+			_mode = ""
+		else:
+			_notice_msg("Кликните ближе к узлу дорог")
+		queue_redraw()
+		return
+	var own_uid := _reg_at(mb.position, Targets.Side.ALLY)
+	if own_uid >= 0:
+		_sel = own_uid
+		queue_redraw()
+		return
+	if _mode == "attack":
+		if _sel < 0:
+			_notice_msg("Выберите свой полк")
+		else:
+			var foe_uid := _reg_at(mb.position, 1 - Targets.Side.ALLY)
+			if foe_uid >= 0:
+				var c := _v2(_reg_by_uid(foe_uid)["center"])
+				commander_order.emit(_sel, "attack", c)
+				_mode = ""
+			else:
+				_notice_msg("Приказ «атака»: кликните по полку противника")
+	elif _mode == "move":
+		if _sel >= 0:
+			var world := Vector2((mb.position.x - _off.x) / _sc, -(mb.position.y - _off.y) / _sc)
+			commander_order.emit(_sel, "move", world)
+			_mode = ""
+	else:
+		_sel = -1   # клик в пустое место — снять выбор
+	queue_redraw()
+
+func _on_cmd_btn(mode: String) -> void:
+	if mode == "attack" or mode == "move" or mode == "depot":
+		_mode = mode
+	elif mode == "retreat":
+		if _sel >= 0:
+			commander_order.emit(_sel, "retreat", null)
+		else:
+			_notice_msg("Выберите свой полк")
+	elif mode == "auto":
+		if _sel >= 0:
+			commander_order.emit(_sel, "auto", null)
+		else:
+			_notice_msg("Выберите свой полк")
+	elif mode == "prio":
+		if _sel >= 0:
+			supply_prio.emit(_sel)
+		else:
+			_notice_msg("Выберите свой полк")
+	queue_redraw()
 
 

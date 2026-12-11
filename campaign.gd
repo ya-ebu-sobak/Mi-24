@@ -54,7 +54,11 @@ const LOG_DIR := "user://logs"
 # звенья налётов в упрощённом слое (state.airs, чистая функция war_clock),
 # удар по объекту с шансом, ПВО у цели сбивает звено, игрок перехватывает
 # вражеское звено в радиусе от вертолёта; миграция v10 добавляет airs/air_n.
-const VERSION := 11
+# v12 (этап 10 плана global-campaign-plan.md): командирская карта (§6) —
+# приказы командира полкам (player_order, штаб их не трогает), приоритет
+# подвоза (supply_prio), закладка складов за казну; миграция v11 проставляет
+# поля полкам.
+const VERSION := 12
 const POOL_BULLET := 1500.0     # полный б/к полка: столько пуль списывают 1.0 пула
 const POOL_ROCKET := 90.0       # ... столько снарядов/РПГ/снарядов арты
 const LEDGER_MAX := 20
@@ -73,6 +77,7 @@ const MONEY_INCOME := 0.5        # базовый доход за такт во�
 const MONEY_PER_FACTORY := 0.25  # надбавка за каждый работающий завод за такт
 const COST := {"tank": 3.0, "brdm": 1.5, "truck": 1.0, "squad": 1.0, "aa": 2.5, "arty": 2.5}
 const NEW_REG_COST := 14.0       # сформировать новый полк (сокращённый состав)
+const NEW_DEPOT_COST := 20.0     # заложить новый склад за казну (этап 10)
 const NEW_REG_CAP := 6           # максимум живых полков у стороны
 const NEW_REG_COMPOSITION := [["tank", 2], ["brdm", 3], ["truck", 4], ["squad", 4]]
 # Журнал войны (шаг 6): state.log (последние LOG_MAX) + файл user://logs/<save>.log
@@ -364,7 +369,7 @@ func start_brief() -> String:
 # v3 (без экономики и журнала) — v5, v5 (без тактов войны) — v6,
 # v6 (без узлов дорог) — v7, v7 (без столиц и итога войны) — v8,
 # v8 (без задач штаба) — v9, v9 (без раскладки ползунков и городов) — v10,
-# v10 (без звеньев авиации) — v11
+# v10 (без звеньев авиации) — v11, v11 (без командирских приказов в полках) — v12
 func _migrate() -> void:
 	if int(state.get("version", 0)) >= VERSION:
 		return
@@ -431,6 +436,12 @@ func _migrate() -> void:
 		state["airs"] = []
 	if not state.has("air_n"):
 		state["air_n"] = 0
+	# v12: командирская карта (этап 10) — поля полкам: приказ командира и приоритет подвоза
+	for reg in state.get("regiments", []):
+		if not reg.has("player_order"):
+			reg["player_order"] = false
+		if not reg.has("supply_prio"):
+			reg["supply_prio"] = false
 	state["version"] = VERSION
 
 # Фактор б/к для opfor.ammo_factor: {uid юнита: 0..1} — темп огня полка от остатка пула
@@ -549,9 +560,18 @@ func _launch_convoys(sim_t0: float) -> Array:
 	for st in state.get("structures", []):
 		if str(st["kind"]) != "factory" or not bool(st["alive"]):
 			continue
-		var depot = _find_structure(int(st["side"]), "depot")
+		# груз завода — на самый пустой живой склад своей стороны (этап 10: раскладка снабжения)
+		var depot: Dictionary = {}
+		var depot_s := INF
+		for d in state.get("structures", []):
+			if int(d["side"]) != int(st["side"]) or str(d["kind"]) != "depot" or not bool(d["alive"]):
+				continue
+			var s := float(d.get("stock", 0.0))
+			if s < depot_s:
+				depot_s = s
+				depot = d
 		var stock := float(st.get("stock", 0.0))
-		if depot == null or not bool(depot["alive"]) or stock < 0.1:
+		if depot.is_empty() or stock < 0.1:
 			continue
 		var cargo: float = minf(stock, CONVOY_CARGO)
 		st["stock"] = stock - cargo
@@ -567,14 +587,21 @@ func _launch_convoys(sim_t0: float) -> Array:
 		var avail := float(st.get("stock", 0.0))
 		if avail < 0.1:
 			continue
-		# подвоз самому пустому по б/к живому полку своей стороны — конвой за такт-волну
+		# подвоз: полки с приоритетом командира (этап 10) обслуживаются первыми,
+		# затем — самый пустой по б/к живой полк своей стороны
 		var best: Dictionary = {}
 		var best_a := 1.1
+		var best_p := false
 		for reg in state.get("regiments", []):
 			if int(reg["side"]) != int(st["side"]) or not _reg_has_alive(reg):
 				continue
 			var a := float(reg.get("ammo", 1.0))
-			if a < best_a:
+			var p := bool(reg.get("supply_prio", false))
+			if p and not best_p:
+				best_p = true
+				best_a = a
+				best = reg
+			elif p == best_p and a < best_a:
 				best_a = a
 				best = reg
 		if best.is_empty():
@@ -828,6 +855,8 @@ func _staff_phase(tick: int, positions: Dictionary) -> void:
 		# резервы: тыловые полки в обороне идут на угрожаемый участок
 		if not threat.is_empty():
 			for reg in own:
+				if bool(reg.get("player_order", false)):
+					continue   # приказ командира (этап 10) старше штаба
 				var c := intel[int(reg["uid"])]
 				if _nearest_enemy_dist(c, enemy, intel) > RESERVE_DEPTH:
 					var gx := float(threat["x"]) + (600.0 if side == Targets.Side.OPFOR else -600.0)
@@ -838,6 +867,8 @@ func _staff_phase(tick: int, positions: Dictionary) -> void:
 		var obj := _staff_objective(side, foe, intel)
 		var n := 0
 		for reg in own:
+			if bool(reg.get("player_order", false)):
+				continue   # приказ командира (этап 10) старше штаба
 			if str(reg["type"]) != "line":
 				continue
 			var c := intel[int(reg["uid"])]
@@ -1347,6 +1378,83 @@ func _air_phase(player_pos) -> void:
 				log_event("Налёт %s отбит: %s уцелел" % [_side_name(int(air["side"])), _struct_name(tgt).to_lower()])
 	state["airs"] = kept
 
+# ------------------------------------------------- командирская карта (этап 10, §6)
+# Приказ командира полку союзников (клик по карте войны в планировании).
+# order: "attack" (цель — точка/враг), "move" (выдвижение и удержание точки),
+# "retreat" (отход к своему складу), "auto" (вернуть полк под управление штаба).
+# Приказ командира старше штаба: _staff_phase и _command_phase его не перебивают.
+# Возвращает "" при успехе, иначе текст ошибки для строки статуса меню.
+func commander_order(uid: int, order: String, goal) -> String:
+	if not war_over().is_empty():
+		return "Война окончена"
+	for reg in state.get("regiments", []):
+		if int(reg["uid"]) != uid or int(reg["side"]) != Targets.Side.ALLY or not _reg_has_alive(reg):
+			continue
+		if order == "auto":
+			reg["player_order"] = false
+			log_event("Командир: полк %d возвращён под управление штаба" % uid)
+			return ""
+		var g := _center2(goal) if goal != null else Vector2.ZERO
+		if order == "attack" and goal == null:
+			return "Цель атаки не выбрана"
+		var title := str({"attack": "атаковать", "move": "выдвижение", "retreat": "отход к складу"}.get(order, order))
+		if order == "retreat":
+			var depot = _find_structure(Targets.Side.ALLY, "depot")
+			if depot == null or not bool(depot["alive"]):
+				return "Нет живого склада для отхода"
+			g = _center2(depot["center"])
+			order = "move"
+		if order == "move":
+			order = "defend"
+		reg["order"] = order
+		reg["goal"] = [g.x, g.y]
+		reg["player_order"] = true
+		log_event("Командир: полк %d — %s (%d, %d)" % [uid, title, roundi(g.x), roundi(g.y)])
+		return ""
+	return "Полк не найден"
+
+# Приоритет подвоза полку: конвои со склада идут к нему первыми
+func toggle_supply_prio(uid: int) -> String:
+	if not war_over().is_empty():
+		return "Война окончена"
+	for reg in state.get("regiments", []):
+		if int(reg["uid"]) == uid and int(reg["side"]) == Targets.Side.ALLY:
+			reg["supply_prio"] = not bool(reg.get("supply_prio", false))
+			log_event("Командир: полк %d — приоритет подвоза %s" % [uid, "включён" if bool(reg["supply_prio"]) else "снят"])
+			return ""
+	return "Полк не найден"
+
+# Проверка места под новый склад: свой узел дорог, рядом нет живых структур,
+# казна не пуста. Возвращает "" или текст ошибки
+func can_build_depot(node_idx: int) -> String:
+	if not war_over().is_empty():
+		return "Война окончена"
+	if node_idx < 0 or node_idx >= Terrain.ROAD_NODES.size():
+		return "Это не узел дорог"
+	var nodes: Array = state.get("nodes", [])
+	if node_idx >= nodes.size() or int(nodes[node_idx]) != Targets.Side.ALLY:
+		return "Узел не наш"
+	var p: Vector2 = Terrain.ROAD_NODES[node_idx]
+	for st in state.get("structures", []):
+		if bool(st.get("alive", true)) and _center2(st["center"]).distance_to(p) < REAR_SPOT_GAP:
+			return "Рядом уже есть структура"
+	if _money(Targets.Side.ALLY) < NEW_DEPOT_COST:
+		return "Нужно %d в казне" % roundi(NEW_DEPOT_COST)
+	return ""
+
+# Закладка нового склада за казну (клик по своему узлу дорог на карте)
+func build_depot(node_idx: int) -> String:
+	var err := can_build_depot(node_idx)
+	if err != "":
+		return err
+	var p: Vector2 = Terrain.ROAD_NODES[node_idx]
+	(state["structures"] as Array).append({"uid": _struct_uid_next(), "side": Targets.Side.ALLY,
+		"kind": "depot", "center": [p.x, p.y], "alive": true, "stock": 0.0})
+	var mon: Array = state["money"]
+	mon[Targets.Side.ALLY] = _money(Targets.Side.ALLY) - NEW_DEPOT_COST
+	log_event("Командир: заложен новый склад (узел %d) за %d" % [node_idx, roundi(NEW_DEPOT_COST)])
+	return ""
+
 func _find_structure(side: int, kind: String) -> Variant:
 	for st in state.get("structures", []):
 		if int(st["side"]) == side and str(st["kind"]) == kind:
@@ -1528,7 +1636,23 @@ func _command_phase() -> void:
 		if money >= NEW_REG_COST and alive_regs < NEW_REG_CAP and _add_new_regiment(side):
 			var mon2: Array = state["money"]
 			mon2[side] = money - NEW_REG_COST
+			money -= NEW_REG_COST
 			log_event("Командир %s: сформирован новый полк" % _side_name(side))
+		# 2b) закладка склада за казну (этап 10): складов меньше двух — штаб строит в тылу,
+		#     деньги копит сверх резерва на новый полк
+		var depots := 0
+		for st in state.get("structures", []):
+			if int(st["side"]) == side and str(st["kind"]) == "depot" and bool(st["alive"]):
+				depots += 1
+		var spots := _rear_spots(side, 1)
+		if money >= NEW_REG_COST + NEW_DEPOT_COST and depots < 2 and not spots.is_empty():
+			var sp: Vector2 = spots[0]
+			(state["structures"] as Array).append({"uid": _struct_uid_next(), "side": side,
+				"kind": "depot", "center": [sp.x, sp.y], "alive": true, "stock": 0.0})
+			money -= NEW_DEPOT_COST
+			var mon3: Array = state["money"]
+			mon3[side] = money
+			log_event("Командир %s: заложен новый склад в тылу" % _side_name(side))
 		# 3) приказы: здоровые линейные полки — в атаку (к ближайшему живому вражескому полку,
 		#    без живых врагов — к вражескому складу); ослабленные духом/б/к/усталостью — в оборону;
 		#    артиллерия и ПВО держат позиции
@@ -1541,6 +1665,8 @@ func _command_phase() -> void:
 		for reg in regs:
 			if not _reg_has_alive(reg):
 				continue
+			if bool(reg.get("player_order", false)):
+				continue   # приказ командира (этап 10) старше штаба
 			var c := _center2(reg["center"])
 			var weak: bool = float(reg.get("morale", 1.0)) < 0.5 or float(reg.get("ammo", 1.0)) < 0.35 \
 				or float(reg.get("fatigue", 0.0)) > 0.6

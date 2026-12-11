@@ -11,6 +11,9 @@ signal join_requested(ip: String, port: int)
 signal host_requested(port: int, gunner: bool, hard: bool)
 signal plan_launch(hard: bool)
 signal campaign_created(eco: int, army: int, terr: int)
+signal commander_order(uid: int, order: String, goal)
+signal supply_prio(uid: int)
+signal depot_requested(node_idx: int)
 
 enum Mode { BATTLE, CAMPAIGN_NEW, CAMPAIGN_LOAD }
 
@@ -340,6 +343,10 @@ func _build_plan() -> VBoxContainer:
 	v.add_child(plan_info)
 	plan_map = Map.new()
 	plan_map.custom_minimum_size = Vector2(860, 460)
+	plan_map.set_editable(true)   # командирская карта (этап 10): клики — приказы
+	plan_map.commander_order.connect(func(uid, order, goal): commander_order.emit(uid, order, goal))
+	plan_map.supply_prio.connect(func(uid): supply_prio.emit(uid))
+	plan_map.depot_requested.connect(func(idx): depot_requested.emit(idx))
 	v.add_child(plan_map)
 	ff_btn = Button.new()
 	ff_btn.text = "Ускорить войну ×64"
