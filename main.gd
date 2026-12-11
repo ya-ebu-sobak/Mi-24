@@ -444,6 +444,9 @@ var _ff_acc := 0.0                 # накопитель ускорения в�
 
 func _process(d: float) -> void:
 	view.update(d)
+	# стриминг рельефа (этап 11): чанки строятся/выгружаются вокруг игрока
+	if world != null and sim != null and sim.heli != null:
+		world.stream(Vector2(sim.heli.pos.x, sim.heli.pos.z))
 	# меню планирования (этап 7): карта и сводка обновляются 5 раз/с; ускорение
 	# войны ×64 — такты пачками (до 8 за кадр) без полной симуляции sim
 	if menu != null and menu.plan_open and campaign != null and not net.is_client():
