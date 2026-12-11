@@ -50,9 +50,10 @@ const Targets = preload("res://targets.gd")
 
 const SAVE_DIR := "user://campaigns"
 const LOG_DIR := "user://logs"
-# v7 (этапы 2–3 плана global-campaign-plan.md): захват узлов дорог (state.nodes)
-# и упрощённые стыки полков вдали от игрока; миграция v6 добавляет nodes.
-const VERSION := 7
+# v8 (этап 6 плана global-campaign-plan.md): условия победы (§9) — столицы-узлы
+# (state.key_nodes), итог войны (state.over), распад стороны без снабжения;
+# миграция v7 добавляет key_nodes и over.
+const VERSION := 8
 const POOL_BULLET := 1500.0     # полный б/к полка: столько пуль списывают 1.0 пула
 const POOL_ROCKET := 90.0       # ... столько снарядов/РПГ/снарядов арты
 const LEDGER_MAX := 20
@@ -133,6 +134,14 @@ const POCKET_AMMO := 0.002       # снабжение котла прекращ�
 const CAPTURE_RADIUS := 900.0    # радиус захвата структуры полком
 const REPAIR_COST := 10.0        # цена восстановления структуры из казны
 const REPAIR_TICKS := 10         # тактов работы инженеров до восстановления
+# Условия победы (этап 6 плана §9): война кончается не только истреблением.
+# Столицы — узлы дорог в глубоком тылу (state.key_nodes, индексы ROAD_NODES):
+# захват чужой столицы — победа. Военное поражение: нет живых полков, или нет
+# ни заводов, ни складов при среднем духе ниже MIL_BREAK_MORALE — воевать нечем.
+# Распад: у стороны не осталось ни одного живого депо — полки по одному за такт
+# сдаются в плен (юниты исчезают без вертолёта на месте). Плюс добровольная
+# капитуляция с командирской карты (surrender, кнопка в карте войны меню F1).
+const MIL_BREAK_MORALE := 0.2    # средний дух живых полков ниже — армия небоеспособна
 
 var state := {}
 var _tick_acc := 0.0             # накопитель игрового времени до следующего такта
@@ -153,6 +162,7 @@ func new_campaign(world_seed: int) -> void:
 	state = {"version": VERSION, "seed": world_seed, "created": Time.get_unix_time_from_system(),
 		"sorties": 0, "ledger": [], "money": [MONEY_START, MONEY_START], "log": [], "log_n": 0,
 		"war_clock": 0.0, "tick_n": 0, "conv_n": 0, "nodes": _default_nodes(),
+		"key_nodes": _default_key_nodes(), "over": {},
 		"regiments": regs, "structures": _default_structures(), "convoys": []}
 	_tick_acc = 0.0
 	_conv_lost = 0
@@ -196,9 +206,21 @@ func _default_nodes() -> Array:
 		out.append(Targets.Side.OPFOR if n.x > 0.0 else Targets.Side.ALLY)
 	return out
 
+# Столицы (этап 6 плана §9): критические территории — узлы дорог в глубоком тылу.
+# OPFOR — самый восточный узел, ALLY — самый западный (детерминировано по графе).
+func _default_key_nodes() -> Dictionary:
+	var opfor := 0
+	var ally := 0
+	for i in Terrain.ROAD_NODES.size():
+		if Terrain.ROAD_NODES[i].x > Terrain.ROAD_NODES[opfor].x:
+			opfor = i
+		if Terrain.ROAD_NODES[i].x < Terrain.ROAD_NODES[ally].x:
+			ally = i
+	return {"opfor": opfor, "ally": ally}
+
 # Миграция старых сейвов: v1 (без б/к и журнала) и v2 (без логистики) — v3,
 # v3 (без экономики и журнала) — v5, v5 (без тактов войны) — v6,
-# v6 (без узлов дорог) — v7
+# v6 (без узлов дорог) — v7, v7 (без столиц и итога войны) — v8
 func _migrate() -> void:
 	if int(state.get("version", 0)) >= VERSION:
 		return
@@ -244,6 +266,11 @@ func _migrate() -> void:
 	if not state.has("nodes") or not (state["nodes"] is Array) \
 			or (state["nodes"] as Array).size() != Terrain.ROAD_NODES.size():
 		state["nodes"] = _default_nodes()
+	# v8: столицы и итог войны (этап 6)
+	if not state.has("key_nodes") or not (state["key_nodes"] is Dictionary):
+		state["key_nodes"] = _default_key_nodes()
+	if not state.has("over") or not (state["over"] is Dictionary):
+		state["over"] = {}
 	state["version"] = VERSION
 
 # Фактор б/к для opfor.ammo_factor: {uid юнита: 0..1} — темп огня полка от остатка пула
@@ -302,7 +329,7 @@ func build_specs() -> Array:
 # FULL_SIM_RADIUS от игрока не считаются — там работает полный уровень симуляции.
 func war_tick(dt: float, sim_clock: float, live_regs: Array = [], player_pos = null) -> Array:
 	var launched: Array = []
-	if state.is_empty():
+	if state.is_empty() or not war_over().is_empty():
 		return launched
 	state["war_clock"] = float(state.get("war_clock", 0.0)) + dt
 	_tick_acc += dt
@@ -341,6 +368,11 @@ func _run_tick(sim_t0: float, positions: Dictionary = {}, player_pos = null) -> 
 	_staff_phase(tick, positions)
 	# слой целей (этап 5): захват структур полками и восстановление за казну
 	_objectives_phase(positions)
+	# распад (этап 6): сторона без единого живого депо теряет полки — сдаются в плен
+	_collapse_phase()
+	# условия победы (этап 6): столица, военное поражение — после всех фаз такта
+	if _victory_phase():
+		return []
 	# волна конвоев раз в CONVOY_EVERY тактов
 	if tick % CONVOY_EVERY == 0:
 		return _launch_convoys(sim_t0)
@@ -820,6 +852,102 @@ func _objectives_phase(positions: Dictionary) -> void:
 func _struct_name(st: Dictionary) -> String:
 	return {"depot": "Склад", "factory": "Завод", "airbase": "Аэродром"}.get(str(st["kind"]), "Объект")
 
+# ------------------------------------------------- конец войны (этап 6 плана §9)
+# Условия проверяются на каждом такте после всех фаз: захват столицы противника
+# (критическая территория — узел дорог в глубоком тылу), военное поражение
+# (нет полков; или нет ни заводов, ни складов при сломленном духе). Распад:
+# сторона без единого живого депо теряет по полку за такт — сдача в плен.
+# Итог хранится в state.over {winner, reason}: такты войны останавливаются,
+# карта и журнал показывают экран окончания войны.
+func _victory_phase() -> bool:
+	for side in [Targets.Side.OPFOR, Targets.Side.ALLY]:
+		var foe := 1 - side
+		var kn: Dictionary = state.get("key_nodes", {})
+		var cap_i := int(kn.get("opfor" if side == Targets.Side.OPFOR else "ally", -1))
+		var nodes: Array = state.get("nodes", [])
+		if cap_i >= 0 and cap_i < nodes.size() and int(nodes[cap_i]) == foe:
+			_end_war(foe, "capital")
+			return true
+		var army := 0
+		var morale_sum := 0.0
+		for reg in state.get("regiments", []):
+			if int(reg["side"]) != side or not _reg_has_alive(reg):
+				continue
+			army += 1
+			morale_sum += float(reg.get("morale", 1.0))
+		if army == 0:
+			_end_war(foe, "no-army")
+			return true
+		var factories := 0
+		var depots := 0
+		for st in state.get("structures", []):
+			if int(st["side"]) != side or not bool(st["alive"]):
+				continue
+			if str(st["kind"]) == "factory":
+				factories += 1
+			elif str(st["kind"]) == "depot":
+				depots += 1
+		if factories == 0 and depots == 0 and morale_sum / float(army) < MIL_BREAK_MORALE:
+			_end_war(foe, "military")
+			return true
+	return false
+
+# Распад: ни одного живого депо — снабжения нет, полки сдаются по одному за такт
+func _collapse_phase() -> void:
+	for side in [Targets.Side.OPFOR, Targets.Side.ALLY]:
+		if not war_over().is_empty():
+			return
+		var depot = _find_structure(side, "depot")
+		if depot != null and bool(depot["alive"]):
+			continue
+		for reg in state.get("regiments", []):
+			if int(reg["side"]) != side or not _reg_has_alive(reg):
+				continue
+			var n := _reg_alive_count(reg)
+			for u in reg["units"]:
+				u["alive"] = false
+			reg["losses"] = int(reg.get("losses", 0)) + n
+			log_event("Полк %d %s сдался в плен: снабжение потеряно" % [int(reg["uid"]), _side_name(side)])
+			var left := 0
+			for reg2 in state.get("regiments", []):
+				if int(reg2["side"]) == side and _reg_has_alive(reg2):
+					left += 1
+			if left == 0:
+				_end_war(1 - side, "collapse")
+			return
+
+# Добровольная капитуляция (командирская карта, только хост): поражение своего альянса
+func surrender() -> void:
+	if state.is_empty() or not war_over().is_empty():
+		return
+	_end_war(Targets.Side.OPFOR, "surrender")
+
+func _end_war(winner: int, reason: String) -> void:
+	if not war_over().is_empty():
+		return
+	state["over"] = {"winner": winner, "reason": reason}
+	log_event(war_over_text(state))
+
+func war_over() -> Dictionary:
+	var over = state.get("over", {})
+	return over if over is Dictionary else {}
+
+# Текст экрана окончания войны по любому state (карта и меню читают без экземпляра)
+static func war_over_text(st: Dictionary) -> String:
+	var over = st.get("over", {})
+	if over == null or not (over is Dictionary) or (over as Dictionary).is_empty():
+		return ""
+	var o: Dictionary = over
+	var who := "противника" if int(o.get("winner", 0)) == Targets.Side.OPFOR else "союзников"
+	var why: String = {
+		"capital": "взята столица",
+		"no-army": "армия уничтожена",
+		"military": "воевать нечем — заводы и склады потеряны, дух сломлен",
+		"collapse": "снабжение потеряно, полки сдались в плен",
+		"surrender": "командование объявило капитуляцию",
+	}.get(str(o.get("reason", "")), "война окончена")
+	return "ВОЙНА ОКОНЧЕНА: победа %s — %s" % [who, why]
+
 func _find_structure(side: int, kind: String) -> Variant:
 	for st in state.get("structures", []):
 		if int(st["side"]) == side and str(st["kind"]) == kind:
@@ -1099,7 +1227,8 @@ func summary() -> String:
 			d_ok += 1
 	return "потерь враг/свои: %d/%d · война: %s · худший б/к: %d%% · топливо: %d%% · дух: %d%% · усталость: %d%% · заводы %d/2 · депо %d/2 · казна %d/%d" \
 		% [lo, la, _war_time(), roundi(min_a * 100.0), roundi(min_f * 100.0), roundi(min_m * 100.0), roundi(max_t * 100.0), f_ok, d_ok,
-		roundi(_money(Targets.Side.OPFOR)), roundi(_money(Targets.Side.ALLY))]
+		roundi(_money(Targets.Side.OPFOR)), roundi(_money(Targets.Side.ALLY))] \
+		+ ("" if war_over().is_empty() else " · " + war_over_text(state))
 
 # Игровое время войны (war_clock): «3 д. 07:25»
 func _war_time() -> String:

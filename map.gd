@@ -88,8 +88,11 @@ func _draw() -> void:
 		draw_polyline(fpts, COL_FRONT, 2.0)
 	else:
 		draw_line(_px(Vector2(0, -EXT_Y), sc, off), _px(Vector2(0, EXT_Y), sc, off), COL_FRONT, 2.0)
-	# узлы дорог (этап 2): цвет — владелец, пустой кружок — ничейный
+	# узлы дорог (этап 2): цвет — владелец, пустой кружок — ничейный;
+	# столицы (этап 6): критические территории — узел в глубоком тылу, метка «СТ»
 	var owners: Array = state.get("nodes", [])
+	var kn: Dictionary = state.get("key_nodes", {})
+	var capitals: Array = [int(kn.get("opfor", -1)), int(kn.get("ally", -1))]
 	for i in Terrain.ROAD_NODES.size():
 		var np := _px(Terrain.ROAD_NODES[i], sc, off)
 		var own := int(owners[i]) if i < owners.size() else -1
@@ -98,6 +101,9 @@ func _draw() -> void:
 		else:
 			draw_circle(np, 4.0, Color(side_col(own), 0.85))
 			draw_arc(np, 4.0, 0.0, TAU, 16, Color(1, 1, 1, 0.5), 1.0)
+		if capitals.has(i):
+			draw_rect(Rect2(np - Vector2(7, 7), Vector2(14, 14)), Color(1, 1, 1, 0.85), false, 1.5)
+			draw_string(f, np + Vector2(10.0, -8.0), "СТ", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.85))
 	draw_string(f, _px(Vector2(200, -EXT_Y + 260), sc, off), "ПРОТИВНИК", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, COL_OPFOR)
 	draw_string(f, _px(Vector2(-2300, -EXT_Y + 260), sc, off), "СОЮЗНИКИ", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, COL_ALLY)
 	# маршруты конвоев текущего вылета (state.convoys — план последнего build_specs)
@@ -125,6 +131,15 @@ func _draw() -> void:
 	draw_string(f, Vector2(m, ly + 17.0), "Д — депо, З — завод, АВ — аэродром (заливка — склад); пунктир — маршрут конвоя. Точка — узел дорог (цвет — владелец). Полосы под полком: б/к · дух · усталость.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
 	if hardcore:
 		draw_string(f, Vector2(m, ly + 34.0), "Разведка: свои полки — только позиция; противник — только там, где его видят союзники.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
+	# экран окончания войны (этап 6): баннер поверх карты — победитель и причина
+	var over_txt := Campaign.war_over_text(state)
+	if over_txt != "":
+		var w := f.get_string_size(over_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 36.0
+		var rect := Rect2(Vector2((size.x - w) / 2.0, 14.0), Vector2(w, 40.0))
+		draw_rect(rect, Color(0, 0, 0, 0.75))
+		var win: int = int(state.get("over", {}).get("winner", 0))
+		draw_rect(rect, Color(side_col(win), 0.9), false, 2.0)
+		draw_string(f, rect.position + Vector2(18.0, 27.0), over_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, side_col(win))
 
 func _draw_structure(f: Font, st: Dictionary, sc: float, off: Vector2) -> void:
 	var p := _px(_v2(st["center"]), sc, off)
