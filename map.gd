@@ -79,7 +79,25 @@ func _draw() -> void:
 	for gy in range(-1, 2):
 		var wy := gy * 2000.0
 		draw_line(_px(Vector2(-EXT_X, wy), sc, off), _px(Vector2(EXT_X, wy), sc, off), COL_GRID, 1.0)
-	draw_line(_px(Vector2(0, -EXT_Y), sc, off), _px(Vector2(0, EXT_Y), sc, off), COL_FRONT, 2.0)
+	# линия фронта (этап 2 плана): вычисляется из позиций живых полков, не статичная x=0
+	var front: Array = Campaign.compute_front(state)
+	if front.size() >= 2:
+		var fpts := PackedVector2Array()
+		for fp in front:
+			fpts.append(_px(Vector2(float(fp[0]), float(fp[1])), sc, off))
+		draw_polyline(fpts, COL_FRONT, 2.0)
+	else:
+		draw_line(_px(Vector2(0, -EXT_Y), sc, off), _px(Vector2(0, EXT_Y), sc, off), COL_FRONT, 2.0)
+	# узлы дорог (этап 2): цвет — владелец, пустой кружок — ничейный
+	var owners: Array = state.get("nodes", [])
+	for i in Terrain.ROAD_NODES.size():
+		var np := _px(Terrain.ROAD_NODES[i], sc, off)
+		var own := int(owners[i]) if i < owners.size() else -1
+		if own < 0:
+			draw_arc(np, 4.0, 0.0, TAU, 16, Color(1, 1, 1, 0.4), 1.2)
+		else:
+			draw_circle(np, 4.0, Color(side_col(own), 0.85))
+			draw_arc(np, 4.0, 0.0, TAU, 16, Color(1, 1, 1, 0.5), 1.0)
 	draw_string(f, _px(Vector2(200, -EXT_Y + 260), sc, off), "ПРОТИВНИК", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, COL_OPFOR)
 	draw_string(f, _px(Vector2(-2300, -EXT_Y + 260), sc, off), "СОЮЗНИКИ", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, COL_ALLY)
 	# маршруты конвоев текущего вылета (state.convoys — план последнего build_specs)
@@ -104,7 +122,7 @@ func _draw() -> void:
 		_draw_regiment(f, reg, sc, off, hardcore, spotted, live_by_uid.get(int(reg["uid"])))
 	var ly := size.y - legend_h + 16.0
 	draw_string(f, Vector2(m, ly), "Полк: Т — танковый, А — артиллерия, В — ПВО; крест — уничтожен, серый обод — сломлен (отступает).", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
-	draw_string(f, Vector2(m, ly + 17.0), "Д — депо, З — завод (заливка — склад); пунктир — маршрут конвоя. Полосы под полком: б/к · дух · усталость.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
+	draw_string(f, Vector2(m, ly + 17.0), "Д — депо, З — завод, АВ — аэродром (заливка — склад); пунктир — маршрут конвоя. Точка — узел дорог (цвет — владелец). Полосы под полком: б/к · дух · усталость.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
 	if hardcore:
 		draw_string(f, Vector2(m, ly + 34.0), "Разведка: свои полки — только позиция; противник — только там, где его видят союзники.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
 
@@ -124,7 +142,12 @@ func _draw_structure(f: Font, st: Dictionary, sc: float, off: Vector2) -> void:
 	if fill > 0.01:
 		draw_rect(Rect2(p.x - s, p.y + s - 2.0 * s * fill, 2.0 * s, 2.0 * s * fill), Color(col, 0.75))
 	draw_rect(Rect2(p - Vector2(s, s), Vector2(s, s) * 2.0), col, false, 1.5)
-	draw_string(f, p + Vector2(-4.0, 4.0), "Д" if kind == "depot" else "З", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.85))
+	var tag := "З"
+	if kind == "depot":
+		tag = "Д"
+	elif kind == "airbase":
+		tag = "АВ"
+	draw_string(f, p + Vector2(-6.0, 4.0), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.85))
 
 func _draw_regiment(f: Font, reg: Dictionary, sc: float, off: Vector2, hc := false, spotted_uids := [], lv = null) -> void:
 	var alive := 0
@@ -195,7 +218,7 @@ func _hover(f: Font, reg: Dictionary, lv, alive: int, p: Vector2, sc: float, off
 			var pv := dv.orthogonal()
 			draw_colored_polygon(PackedVector2Array([gp, gp - dv * 10.0 + pv * 5.0, gp - dv * 10.0 - pv * 5.0]), Color(col, 0.9))
 	var names := {"line": "Танковый полк", "arty": "Артиллерийский полк", "aa": "Зенитный полк"}
-	var orders := {"attack": "атака", "defend": "оборона"}
+	var orders := {"attack": "атака", "defend": "оборона", "concentrate": "сбор перед ударом"}
 	var lines: Array = [
 		str(names.get(str(reg["type"]), "Полк")) + ", машин: " + str(alive),
 		"Б/к %d%%   дух %d%%   усталость %d%%" % [
@@ -219,3 +242,5 @@ func _hover(f: Font, reg: Dictionary, lv, alive: int, p: Vector2, sc: float, off
 	for l in lines:
 		draw_string(f, rect.position + Vector2(pad, ty), l, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
 		ty += 16.0
+
+
