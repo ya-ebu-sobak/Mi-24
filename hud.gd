@@ -415,10 +415,42 @@ func build_menu() -> void:
 	jb.custom_minimum_size.x = 460
 	jb.pressed.connect(toggle_log)
 	v.add_child(jb)
+	# управление временем войны (этап 7 плана §10): пачки тактов без полной симуляции
+	var ff1 := Button.new()
+	ff1.text = "Война +10 мин (пачка тактов)"
+	ff1.custom_minimum_size.x = 460
+	ff1.pressed.connect(func(): _war_ff(600.0))
+	v.add_child(ff1)
+	var ff2 := Button.new()
+	ff2.text = "Война +1 час (пачка тактов)"
+	ff2.custom_minimum_size.x = 460
+	ff2.pressed.connect(func(): _war_ff(3600.0))
+	v.add_child(ff2)
+	var fb := Button.new()
+	fb.text = "Перегнать вертолёт на свою базу"
+	fb.custom_minimum_size.x = 460
+	fb.pressed.connect(_on_ferry)
+	v.add_child(fb)
 	var cb := Button.new()
 	cb.text = "Закрыть (F1)"
 	cb.pressed.connect(toggle_menu)
 	v.add_child(cb)
+
+# Этап 7: пачка тактов войны (хост/соло кампании — проверяет main.war_advance)
+func _war_ff(seconds: float) -> void:
+	if main_ref != null:
+		main_ref.war_advance(seconds)
+
+# Этап 7: возврат в планирование — авто-перегон на ближайшую свою базу
+func _on_ferry() -> void:
+	if main_ref != null:
+		var ok: bool = main_ref.ferry_home()
+		if not ok:
+			set_map_note("Перегон недоступен: вертолёт разбит или под огнем врага.")
+
+func set_map_note(t: String) -> void:
+	if map_info != null:
+		map_info.text = t
 
 func _on_inv(on: bool, a: String) -> void:
 	ctl.map[a].inv = on

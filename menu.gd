@@ -9,6 +9,7 @@ signal mode_selected(mode: int, hard: bool, save: String)
 signal save_requested()
 signal join_requested(ip: String, port: int)
 signal host_requested(port: int, gunner: bool, hard: bool)
+signal campaign_custom(econ: int, army: int, terr: int)   # этап 8: ползунки −5…+5
 
 enum Mode { BATTLE, CAMPAIGN_NEW, CAMPAIGN_LOAD }
 
@@ -54,6 +55,7 @@ func _ready() -> void:
 	root.add_child(_build_main())
 	root.add_child(_build_coop())
 	root.add_child(_build_campaign())
+	root.add_child(_build_newcamp())
 	root.add_child(_build_map())
 	root.add_child(_build_log())
 	root.add_child(_build_controls())
@@ -149,7 +151,7 @@ func _build_campaign() -> VBoxContainer:
 	v.add_theme_constant_override("separation", 8)
 	_pages["camp"] = v
 	v.add_child(lbl("Кампания", 26))
-	v.add_child(btn("Новая кампания", func(): _select(Mode.CAMPAIGN_NEW, "")))
+	v.add_child(btn("Новая кампания…", func(): _show("newcamp")))
 	v.add_child(lbl("Продолжить / посмотреть на карте:", 16))
 	_save_list = VBoxContainer.new()
 	_save_list.add_theme_constant_override("separation", 4)
@@ -166,6 +168,46 @@ func _build_campaign() -> VBoxContainer:
 	v.add_child(_del_btn)
 	v.add_child(btn("Назад", func(): _show("main")))
 	return v
+
+# Окно создания кампании (этап 8 плана §11): три ползунка усиления −5…+5 —
+# экономика, стартовые армии, размер контролируемой территории. Плюс усиливает
+# сторону игрока, меняя сам мир: лишние завод/склад, резервные полки, глубже тыл.
+var _sl_econ: HSlider
+var _sl_army: HSlider
+var _sl_terr: HSlider
+
+func _build_newcamp() -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	_pages["newcamp"] = v
+	v.add_child(lbl("Новая кампания — стартовые условия", 24))
+	v.add_child(lbl("Ползунки меняют сам мир, а не скрытые бонусы: \" +\": у тебя больше\nзаводов и складов, резервные полки, глубже тыл — но линии снабжения длиннее.", 13))
+	_sl_econ = _slider(v, "Экономика")
+	_sl_army = _slider(v, "Стартовые армии")
+	_sl_terr = _slider(v, "Размер контролируемой территории")
+	v.add_child(btn("Начать войну", _start_custom))
+	v.add_child(btn("Назад", func(): _show("camp")))
+	return v
+
+func _slider(parent: Control, title: String) -> HSlider:
+	var l := lbl(title + ": 0", 14)
+	parent.add_child(l)
+	var s := HSlider.new()
+	s.min_value = 0
+	s.max_value = 10
+	s.step = 1
+	s.value = 5          # 0..10, ползунок −5…+5
+	s.custom_minimum_size = Vector2(460, 30)
+	parent.add_child(s)
+	s.value_changed.connect(func(v: float): l.text = "%s: %+d" % [title, int(v) - 5])
+	return s
+
+func _start_custom() -> void:
+	campaign_custom.emit(int(_sl_econ.value) - 5, int(_sl_army.value) - 5, int(_sl_terr.value) - 5)
+
+# Значение флажка хардкора для main (этап 8: новая кампания с ползунками)
+func hard_flag() -> bool:
+	return _hard.button_pressed
 
 # Удаление всех кампаний с подтверждением вторым нажатием
 func _delete_all() -> void:

@@ -11,6 +11,8 @@ const World = preload("res://world.gd")
 const View = preload("res://view.gd")
 const Menu = preload("res://menu.gd")
 const Campaign = preload("res://campaign.gd")
+const Terrain = preload("res://terrain.gd")
+const Targets = preload("res://targets.gd")
 
 const WORLD_SEED := 12345                  # общий seed: у всех клиентов мир одинаковый
 
@@ -53,6 +55,7 @@ func _ready() -> void:
 	menu.join_requested.connect(_on_menu_join)
 	menu.host_requested.connect(_on_menu_host)
 	menu.save_requested.connect(_on_campaign_save)
+	menu.campaign_custom.connect(_on_campaign_custom)   # этап 8: новая кампания с ползунками
 	# мир до выбора режима — стандартная расстановка; клиент получит мир хоста событием "w"
 	_update_world_info()
 	sim.heli.crashed.connect(func(m: String): view.hud.crash_msg = m)
@@ -71,6 +74,25 @@ func _ready() -> void:
 
 # Выбор режима из главного меню (menu.gd); режим хоста авторитетен в коопе — клиент не интегрирует heli.
 # Клиент может выбрать что угодно: мир (полки/кампанию) он получит от хоста событием "w" (net.gd).
+# Новая кампания: без ползунков (CAMPAIGN_NEW) и с ползунками §11 (campaign_custom)
+func _begin_campaign(hard: bool, sliders: Array) -> void:
+	campaign = Campaign.new()
+	campaign.new_campaign(WORLD_SEED, sliders)
+	_war_over_seen = false
+	menu.campaign_active = true
+	_begin(hard)
+	_apply_world(campaign.build_specs(), campaign.ammo_factors())
+	menu.set_status("Новая кампания: " + campaign.save_name() + (" · сохранена" if campaign.save() else " · НЕ сохранена"))
+
+# Этап 8: ползунки стартовых условий из окна создания кампании (−5…+5)
+func _on_campaign_custom(econ: int, army: int, terr: int) -> void:
+	if started:
+		return
+	_begin_campaign(_hard_flag(), [econ, army, terr])
+
+func _hard_flag() -> bool:
+	return menu.hard_flag()
+
 func _on_mode_selected(mode: int, hard: bool, save: String) -> void:
 	if started:
 		return
@@ -79,13 +101,7 @@ func _on_mode_selected(mode: int, hard: bool, save: String) -> void:
 			_begin(hard)
 			_apply_world(sim.targets.battle_specs(WORLD_SEED), {})
 		menu.Mode.CAMPAIGN_NEW:
-			campaign = Campaign.new()
-			campaign.new_campaign(WORLD_SEED)
-			_war_over_seen = false
-			menu.campaign_active = true
-			_begin(hard)
-			_apply_world(campaign.build_specs(), campaign.ammo_factors())
-			menu.set_status("Новая кампания: " + campaign.save_name() + (" · сохранена" if campaign.save() else " · НЕ сохранена"))
+			_begin_campaign(hard, [0, 0, 0])
 		menu.Mode.CAMPAIGN_LOAD:
 			var c := Campaign.new()
 			if not c.load_save(save):
@@ -316,17 +332,71 @@ func _physics_process(dt: float) -> void:
 func _war_ticks(dt: float) -> void:
 	if campaign == null or net.is_client():
 		return
-	var live_regs: Array = []
-	for reg in sim.targets.regiments:
-		if int(reg.uid) >= 0 and reg.alive_now:
-			live_regs.append({"uid": int(reg.uid), "x": reg.center.x, "y": reg.center.y})
-	var player_pos = null
-	if sim.heli != null:
-		player_pos = Vector2(sim.heli.pos.x, sim.heli.pos.z)
-	for sp in campaign.war_tick(dt, sim.targets.clock, live_regs, player_pos):
+	for sp in campaign.war_tick(dt, sim.targets.clock, _live_regs(), _player_xz()):
 		sim.targets.spawn_convoy(sp)
 		net.send_convoy(sp)
 		_update_world_info()
+
+# Живые позиции полков вылета для тактов войны (uid ≥ 0, полк жив)
+func _live_regs() -> Array:
+	var out: Array = []
+	for reg in sim.targets.regiments:
+		if int(reg.uid) >= 0 and reg.alive_now:
+			out.append({"uid": int(reg.uid), "x": reg.center.x, "y": reg.center.y})
+	return out
+
+# Позиция вертолёта игрока (XZ) или null
+func _player_xz():
+	if sim.heli == null:
+		return null
+	return Vector2(sim.heli.pos.x, sim.heli.pos.z)
+
+# Управление временем войны (этап 7 плана §10): кнопки в меню F1 — пачка тактов
+# без полной симуляции (эквивалент ускорения ×N, только хост/соло кампании).
+func war_advance(seconds: float) -> void:
+	if campaign == null or net.is_client() or not started:
+		return
+	for sp in campaign.advance_war(seconds, sim.targets.clock, _live_regs(), _player_xz()):
+		sim.targets.spawn_convoy(sp)
+		net.send_convoy(sp)
+	_update_world_info()
+	view.hud.set_log_data(campaign.log_text())
+
+# Возврат в планирование из вылета (этап 7 §10): вертолёт «сам» перегоняется на
+# ближайшую дружественную авиабазу — без симуляции полёта, но war_clock тикает
+# на время перегона по дальности. Недоступно на вражеской территории или под огнем.
+func ferry_home() -> bool:
+	if campaign == null or net.is_client() or not started or sim.heli == null:
+		return false
+	if sim.heli.is_crashed:
+		return false
+	var hp := Vector2(sim.heli.pos.x, sim.heli.pos.z)
+	# под огнем: живой враг рядом с вертолётом — перегон недоступен
+	for tg in sim.targets.targets:
+		if tg.alive and int(tg.side) == Targets.Side.OPFOR \
+				and Vector2(tg.pos.x - hp.x, tg.pos.z - hp.y).length() <= 2500.0:
+			return false
+	# ближайший живой свой аэродром, иначе своя база
+	var dest := Vector2(Terrain.BASE_X, Terrain.BASE_Z)
+	var bd := hp.distance_to(dest)
+	for st in campaign.state.get("structures", []):
+		if not bool(st.get("alive", true)) or str(st["kind"]) != "airbase":
+			continue
+		if int(st["side"]) != Targets.Side.ALLY:
+			continue
+		var c := Vector2(float(st["center"][0]), float(st["center"][1]))
+		var d := hp.distance_to(c)
+		if d < bd:
+			bd = d
+			dest = c
+	# время перегона = дальность / крейсерская 80 м/с — война тикает на это время
+	for sp in campaign.advance_war(bd / 80.0, sim.targets.clock, _live_regs(), _player_xz()):
+		sim.targets.spawn_convoy(sp)
+		net.send_convoy(sp)
+	sim.heli.reset(Vector3(dest.x, sim.heli.GEAR, dest.y))
+	_update_world_info()
+	view.hud.set_log_data(campaign.log_text())
+	return true
 	# война кончилась на такте (этап 6): сейв и статус — один раз, дальше такты стоят
 	if not campaign.war_over().is_empty() and not _war_over_seen:
 		_war_over_seen = true
@@ -370,7 +440,12 @@ func _process(d: float) -> void:
 				live.append({"uid": int(reg.uid), "center": [reg.center.x, reg.center.y],
 					"goal": ([reg.goal.x, reg.goal.y] if reg.has_goal else null),
 					"order": str(reg.order)})
-			view.hud.set_map_data(campaign.state, campaign.summary(), hardcore, spotted, live)
+			# брифинг (этап 7): к сводке — текущая задача штаба, если поставлена
+			var brief: String = campaign.summary()
+			var task: String = campaign.current_task()
+			if task != "":
+				brief += "\nЗадача штаба: " + task
+			view.hud.set_map_data(campaign.state, brief, hardcore, spotted, live)
 			view.hud.set_log_data(campaign.log_text())
 		else:
 			view.hud.set_map_data({}, "Кампания не ведётся — карта войны доступна хосту кампании.")
