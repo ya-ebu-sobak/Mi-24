@@ -50,7 +50,9 @@ const Targets = preload("res://targets.gd")
 
 const SAVE_DIR := "user://campaigns"
 const LOG_DIR := "user://logs"
-const VERSION := 6
+# v7 (этапы 2–3 плана global-campaign-plan.md): захват узлов дорог (state.nodes)
+# и упрощённые стыки полков вдали от игрока; миграция v6 добавляет nodes.
+const VERSION := 7
 const POOL_BULLET := 1500.0     # полный б/к полка: столько пуль списывают 1.0 пула
 const POOL_ROCKET := 90.0       # ... столько снарядов/РПГ/снарядов арты
 const LEDGER_MAX := 20
@@ -95,6 +97,25 @@ const MORALE_FIRE := 0.6        # нижняя граница темпа огн�
 const FATIGUE_PER_M := 1.0 / 60000.0   # марш 30 км → усталость 0.5
 const FATIGUE_REST := 0.03      # отдых за такт войны
 const FATIGUE_FIRE := 0.5       # макс. штраф темпа огня от усталости
+# Фронт и узлы (этап 2 плана §5): узлы дорог — «города» командирской карты.
+# Полк, простоявший NODE_HOLD_TICKS тактов в радиусе NODE_CAP_RADIUS от узла
+# без врагов поблизости, объявляет узел своим. Владение узлами хранится в
+# state.nodes (по индексам Terrain.ROAD_NODES: -1 — ничей, 0/1 — сторона).
+const Terrain = preload("res://terrain.gd")
+const NODE_CAP_RADIUS := 900.0     # радиус захвата узла полком
+const NODE_ENEMY_RADIUS := 2200.0  # враги в этом радиусе не дают захватить узел
+const NODE_HOLD_TICKS := 5         # тактов удержания до захвата (5 мин войны)
+# Линия фронта (этап 2): вычисляется из позиций живых полков (compute_front).
+const FRONT_BAND := 1500.0      # шаг полос y при вычислении фронта
+const FRONT_HALF := 1100.0      # полудиапазон полосы y
+const FRONT_EXT_Y := 6000.0     # предел по y (за ним — фланги без полков)
+# Упрощённые стыки (этап 3 плана §3): вероятностные бои вдали от игрока.
+# Пара вражеских полков ближе SKIRMISH_RANGE и оба дальше FULL_SIM_RADIUS от
+# вертолёта игрока — стык решается расчётом на такте войны, а не полной симуляцией.
+const SKIRMISH_RANGE := 2600.0
+const FULL_SIM_RADIUS := 4000.0
+const SKIRMISH_LOSS := 0.06     # шанс потери юнита за такт при равных силах
+const SKIRMISH_AMMO := 0.004    # расход б/к полка за такт стыка
 
 var state := {}
 var _tick_acc := 0.0             # накопитель игрового времени до следующего такта
@@ -114,7 +135,7 @@ func new_campaign(world_seed: int) -> void:
 			"ammo": 1.0, "fuel": 1.0, "morale": 1.0, "fatigue": 0.0, "losses": 0, "units": units})
 	state = {"version": VERSION, "seed": world_seed, "created": Time.get_unix_time_from_system(),
 		"sorties": 0, "ledger": [], "money": [MONEY_START, MONEY_START], "log": [], "log_n": 0,
-		"war_clock": 0.0, "tick_n": 0, "conv_n": 0,
+		"war_clock": 0.0, "tick_n": 0, "conv_n": 0, "nodes": _default_nodes(),
 		"regiments": regs, "structures": _default_structures(), "convoys": []}
 	_tick_acc = 0.0
 	_conv_lost = 0
@@ -134,8 +155,17 @@ func _default_structures() -> Array:
 		uid += 1
 	return out
 
+# Владение узлами дорог на начало войны: фронт — по середине карты,
+# чей берег — тот и владелец (OPFOR — восток +x, ALLY — запад −x)
+func _default_nodes() -> Array:
+	var out: Array = []
+	for n in Terrain.ROAD_NODES:
+		out.append(Targets.Side.OPFOR if n.x > 0.0 else Targets.Side.ALLY)
+	return out
+
 # Миграция старых сейвов: v1 (без б/к и журнала) и v2 (без логистики) — v3,
-# v3 (без экономики и журнала) — v5, v5 (без тактов войны) — v6
+# v3 (без экономики и журнала) — v5, v5 (без тактов войны) — v6,
+# v6 (без узлов дорог) — v7
 func _migrate() -> void:
 	if int(state.get("version", 0)) >= VERSION:
 		return
@@ -168,6 +198,9 @@ func _migrate() -> void:
 		state["tick_n"] = 0
 	if not state.has("conv_n"):
 		state["conv_n"] = 0
+	if not state.has("nodes") or not (state["nodes"] is Array) \
+			or (state["nodes"] as Array).size() != Terrain.ROAD_NODES.size():
+		state["nodes"] = _default_nodes()
 	state["version"] = VERSION
 
 # Фактор б/к для opfor.ammo_factor: {uid юнита: 0..1} — темп огня полка от остатка пула
@@ -220,7 +253,11 @@ func build_specs() -> Array:
 # а раз в CONVOY_EVERY тактов — волну конвоев. Конвои больше не привязаны к вылету:
 # спавнятся в живой мир (targets.spawn_convoy) и уезжают клиенту событием "cv".
 # Возвращает спеки новых конвоев (спавнит их вызывающий — main.gd).
-func war_tick(dt: float, sim_clock: float) -> Array:
+# live_regs — живые позиции полков текущего вылета [{uid, x, y}] (main.gd читает
+# их из sim.targets.regiments; между вылетами берутся центры из state);
+# player_pos — позиция вертолёта игрока (XZ) или null: стыки в радиусе
+# FULL_SIM_RADIUS от игрока не считаются — там работает полный уровень симуляции.
+func war_tick(dt: float, sim_clock: float, live_regs: Array = [], player_pos = null) -> Array:
 	var launched: Array = []
 	if state.is_empty():
 		return launched
@@ -228,10 +265,10 @@ func war_tick(dt: float, sim_clock: float) -> Array:
 	_tick_acc += dt
 	while _tick_acc >= TICK:
 		_tick_acc -= TICK
-		launched.append_array(_run_tick(sim_clock + CONVOY_DELAY))
+		launched.append_array(_run_tick(sim_clock + CONVOY_DELAY, _positions(live_regs), player_pos))
 	return launched
 
-func _run_tick(sim_t0: float) -> Array:
+func _run_tick(sim_t0: float, positions: Dictionary = {}, player_pos = null) -> Array:
 	var tick := int(state.get("tick_n", 0)) + 1
 	state["tick_n"] = tick
 	# производство: завод за такт делает новую продукцию (было — за вылет)
@@ -251,6 +288,10 @@ func _run_tick(sim_t0: float) -> Array:
 			continue
 		reg["morale"] = clampf(float(reg.get("morale", 1.0)) + MORALE_REST, 0.0, 1.0)
 		reg["fatigue"] = clampf(float(reg.get("fatigue", 0.0)) - FATIGUE_REST, 0.0, 1.0)
+	# упрощённые стыки вдали от игрока (этап 3): вероятностные потери и расход б/к
+	_skirmish_phase(positions, player_pos)
+	# захват узлов дорог (этап 2): полк у узла без врагов объявляет узел своим
+	_capture_phase(positions)
 	# волна конвоев раз в CONVOY_EVERY тактов
 	if tick % CONVOY_EVERY == 0:
 		return _launch_convoys(sim_t0)
@@ -327,6 +368,157 @@ func _drop_convoy(uid: int) -> void:
 			kept.append(cv)
 	state["convoys"] = kept
 
+# ------------------------------------------------- упрощённые стыки (этап 3)
+# Пары вражеских полков в радиусе SKIRMISH_RANGE друг от друга и дальше
+# FULL_SIM_RADIUS от игрока решаются расчётом: шанс потери юнита пропорционален
+# силе противника (правило «кто кого» — вес вида COST), расход б/к, дух падает
+# за потери. Живые юниты и в живом симе не воскресают: record_outcome больше
+# не оживляет записей, которых уже нет в состоянии.
+func _skirmish_phase(positions: Dictionary, player_pos) -> void:
+	var regs: Array = []
+	for reg in state.get("regiments", []):
+		if _reg_has_alive(reg) and positions.has(int(reg["uid"])):
+			regs.append(reg)
+	for i in regs.size():
+		for j in range(i + 1, regs.size()):
+			var a: Dictionary = regs[i]
+			var b: Dictionary = regs[j]
+			if int(a["side"]) == int(b["side"]):
+				continue
+			var pa: Vector2 = positions[int(a["uid"])]
+			var pb: Vector2 = positions[int(b["uid"])]
+			if pa.distance_to(pb) > SKIRMISH_RANGE:
+				continue
+			# рядом с игроком — полный уровень симуляции (targets/opfor), стык не считаем
+			if _near_player(pa, player_pos) or _near_player(pb, player_pos):
+				continue
+			_skirmish_pair(a, b)
+			_skirmish_pair(b, a)
+
+# Один такт стыка для полка reg против foe: возможная потеря юнита (гибнут
+# первыми дешёвые/мягкие — пехота и грузовики, танки — последними), расход б/к,
+# удар по духу. Полная гибель полка — запись в журнал.
+func _skirmish_pair(reg: Dictionary, foe: Dictionary) -> void:
+	var foe_n := _reg_alive_count(foe)
+	var own_n := _reg_alive_count(reg)
+	if foe_n <= 0 or own_n <= 0:
+		return
+	var p := clampf(SKIRMISH_LOSS * float(foe_n) / maxf(1.0, float(own_n + foe_n)), 0.0, 0.5)
+	if randf() < p:
+		var alive_u: Array = []
+		for u in reg["units"]:
+			if bool(u["alive"]):
+				alive_u.append(u)
+		alive_u.sort_custom(func(x, y): return float(COST.get(str(x["kind"]), 1.0)) < float(COST.get(str(y["kind"]), 1.0)))
+		alive_u[0]["alive"] = false
+		reg["losses"] = int(reg.get("losses", 0)) + 1
+		reg["morale"] = clampf(float(reg.get("morale", 1.0)) - MORALE_PER_LOSS, 0.0, 1.0)
+		if _reg_alive_count(reg) == 0:
+			log_event("Полк %d %s уничтожен в бою (вдали от игрока)" % [int(reg["uid"]), _side_name(int(reg["side"]))])
+	reg["ammo"] = clampf(float(reg.get("ammo", 1.0)) - SKIRMISH_AMMO, 0.0, 1.0)
+
+func _reg_alive_count(reg: Dictionary) -> int:
+	var n := 0
+	for u in reg["units"]:
+		if bool(u["alive"]):
+			n += 1
+	return n
+
+func _near_player(p: Vector2, player_pos) -> bool:
+	return player_pos != null and Vector2(player_pos).distance_to(p) <= FULL_SIM_RADIUS
+
+# ------------------------------------------------- фронт и узлы (этап 2)
+# Позиции полков для тактов: живые данные вылета ({uid, x, y} из sim.targets),
+# для полков вне вылета — центры из state.
+func _positions(live_regs: Array) -> Dictionary:
+	var out := {}
+	for lr in live_regs:
+		out[int(lr["uid"])] = Vector2(float(lr["x"]), float(lr["y"]))
+	for reg in state.get("regiments", []):
+		if _reg_has_alive(reg) and not out.has(int(reg["uid"])):
+			out[int(reg["uid"])] = _center2(reg["center"])
+	return out
+
+# Захват узлов дорог: полк стороны, простоявший NODE_HOLD_TICKS тактов подряд
+# в радиусе NODE_CAP_RADIUS от узла (врагов в NODE_ENEMY_RADIUS нет), объявляет
+# узел своим. Прерванное удержание сбрасывается. Событие — в журнал войны.
+func _capture_phase(positions: Dictionary) -> void:
+	var nodes: Array = state.get("nodes", [])
+	if nodes.size() < Terrain.ROAD_NODES.size():
+		return
+	var regs: Array = []
+	for reg in state.get("regiments", []):
+		if _reg_has_alive(reg) and positions.has(int(reg["uid"])):
+			regs.append(reg)
+	for i in Terrain.ROAD_NODES.size():
+		var node: Vector2 = Terrain.ROAD_NODES[i]
+		for side in [Targets.Side.OPFOR, Targets.Side.ALLY]:
+			var holder := false
+			var enemy_near := false
+			for reg in regs:
+				var d: float = positions[int(reg["uid"])].distance_to(node)
+				if int(reg["side"]) == side:
+					if d <= NODE_CAP_RADIUS:
+						holder = true
+						break
+				elif d <= NODE_ENEMY_RADIUS:
+					enemy_near = true
+			var key := "%d:%d" % [i, side]
+			if enemy_near:
+				_node_hold[key] = 0
+			elif holder:
+				_node_hold[key] = int(_node_hold.get(key, 0)) + 1
+			else:
+				_node_hold[key] = 0
+			if holder and not enemy_near and int(_node_hold[key]) >= NODE_HOLD_TICKS \
+					and int(nodes[i]) != side:
+				nodes[i] = side
+				_node_hold[key] = 0
+				log_event("Узел дорог %d занят %s" % [i, _side_name(side)])
+
+var _node_hold := {}   # ключ "индекс:сторона" → тактов удержания (транзиентно, не в сейве)
+
+# Линия фронта (этап 2): полилиния по полосам y — середина между самой
+# передовой живой позицией каждой стороны в полосе. Для карты войны и будущей
+# командирской карты. Статическая: работает и без экземпляра кампании (map.gd).
+static func compute_front(st: Dictionary) -> Array:
+	var out: Array = []
+	var y := -FRONT_EXT_Y
+	while y <= FRONT_EXT_Y:
+		var ax := -INF
+		var ox := INF
+		for reg in st.get("regiments", []):
+			var c := reg["center"]
+			if absf(float(c[1]) - y) > FRONT_HALF:
+				continue
+			var any_alive := false
+			for u in reg.get("units", []):
+				if bool(u.get("alive", true)):
+					any_alive = true
+					break
+			if not any_alive:
+				continue
+			if int(reg["side"]) == Targets.Side.ALLY:
+				ax = maxf(ax, float(c[0]))
+			else:
+				ox = minf(ox, float(c[0]))
+		var fx := -INF
+		if ax > -INF and ox < INF:
+			fx = (ax + ox) * 0.5
+		elif ax > -INF:
+			fx = ax
+		elif ox < INF:
+			fx = ox
+		if fx > -INF:
+			out.append([fx, y])
+		y += FRONT_BAND
+	return out
+
+func front_line() -> Array:
+	if state.is_empty():
+		return []
+	return compute_front(state)
+
 func _find_structure(side: int, kind: String) -> Variant:
 	for st in state.get("structures", []):
 		if int(st["side"]) == side and str(st["kind"]) == kind:
@@ -384,7 +576,10 @@ func record_outcome(tg, shots: Dictionary = {}) -> int:
 				reg["losses"] = int(reg.get("losses", 0)) + 1
 				losses[side] += 1
 				lost += 1
-			u["alive"] = now
+			# оживления нет: юнит, погибший в стыке вдали от игрока (этап 3),
+			# остаётся мёртвым, даже если в живом симе его запись ещё жива
+			if not now:
+				u["alive"] = false
 		var f: float = 0.0
 		for u2 in reg["units"]:
 			var s: Dictionary = shots.get(int(u2["uid"]), {})
@@ -675,3 +870,4 @@ static func delete_all_saves() -> int:
 			if fname.ends_with(".log"):
 				dl.remove(fname)
 	return n
+

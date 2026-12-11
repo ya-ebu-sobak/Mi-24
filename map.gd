@@ -79,7 +79,25 @@ func _draw() -> void:
 	for gy in range(-1, 2):
 		var wy := gy * 2000.0
 		draw_line(_px(Vector2(-EXT_X, wy), sc, off), _px(Vector2(EXT_X, wy), sc, off), COL_GRID, 1.0)
-	draw_line(_px(Vector2(0, -EXT_Y), sc, off), _px(Vector2(0, EXT_Y), sc, off), COL_FRONT, 2.0)
+	# линия фронта (этап 2 плана): вычисляется из позиций живых полков, не статичная x=0
+	var front: Array = Campaign.compute_front(state)
+	if front.size() >= 2:
+		var fpts := PackedVector2Array()
+		for fp in front:
+			fpts.append(_px(Vector2(float(fp[0]), float(fp[1])), sc, off))
+		draw_polyline(fpts, COL_FRONT, 2.0)
+	else:
+		draw_line(_px(Vector2(0, -EXT_Y), sc, off), _px(Vector2(0, EXT_Y), sc, off), COL_FRONT, 2.0)
+	# узлы дорог (этап 2): цвет — владелец, пустой кружок — ничейный
+	var owners: Array = state.get("nodes", [])
+	for i in Terrain.ROAD_NODES.size():
+		var np := _px(Terrain.ROAD_NODES[i], sc, off)
+		var own := int(owners[i]) if i < owners.size() else -1
+		if own < 0:
+			draw_arc(np, 4.0, 0.0, TAU, 16, Color(1, 1, 1, 0.4), 1.2)
+		else:
+			draw_circle(np, 4.0, Color(side_col(own), 0.85))
+			draw_arc(np, 4.0, 0.0, TAU, 16, Color(1, 1, 1, 0.5), 1.0)
 	draw_string(f, _px(Vector2(200, -EXT_Y + 260), sc, off), "ПРОТИВНИК", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, COL_OPFOR)
 	draw_string(f, _px(Vector2(-2300, -EXT_Y + 260), sc, off), "СОЮЗНИКИ", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, COL_ALLY)
 	# маршруты конвоев текущего вылета (state.convoys — план последнего build_specs)
@@ -104,7 +122,7 @@ func _draw() -> void:
 		_draw_regiment(f, reg, sc, off, hardcore, spotted, live_by_uid.get(int(reg["uid"])))
 	var ly := size.y - legend_h + 16.0
 	draw_string(f, Vector2(m, ly), "Полк: Т — танковый, А — артиллерия, В — ПВО; крест — уничтожен, серый обод — сломлен (отступает).", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
-	draw_string(f, Vector2(m, ly + 17.0), "Д — депо, З — завод (заливка — склад); пунктир — маршрут конвоя. Полосы под полком: б/к · дух · усталость.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
+	draw_string(f, Vector2(m, ly + 17.0), "Д — депо, З — завод (заливка — склад); пунктир — маршрут конвоя. Точка — узел дорог (цвет — владелец). Полосы под полком: б/к · дух · усталость.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
 	if hardcore:
 		draw_string(f, Vector2(m, ly + 34.0), "Разведка: свои полки — только позиция; противник — только там, где его видят союзники.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
 
@@ -219,3 +237,4 @@ func _hover(f: Font, reg: Dictionary, lv, alive: int, p: Vector2, sc: float, off
 	for l in lines:
 		draw_string(f, rect.position + Vector2(pad, ty), l, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
 		ty += 16.0
+

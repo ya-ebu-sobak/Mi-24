@@ -305,10 +305,19 @@ func _physics_process(dt: float) -> void:
 # вылет — производство, казна, отдых полков и конвои без привязки к вылету.
 # Считает только хост (клиент — авторитет снапшотов); новые конвои спавним в живой
 # мир и уезжают клиенту событием "cv". В меню F1 симуляция стоит — такты тоже.
+# Этапы 2–3: в такт уходят живые позиции полков и позиция игрока — стыки вдали
+# от игрока решаются упрощённо, узлы дорог захватываются по живым позициям.
 func _war_ticks(dt: float) -> void:
 	if campaign == null or net.is_client():
 		return
-	for sp in campaign.war_tick(dt, sim.targets.clock):
+	var live_regs: Array = []
+	for reg in sim.targets.regiments:
+		if int(reg.uid) >= 0 and reg.alive_now:
+			live_regs.append({"uid": int(reg.uid), "x": reg.center.x, "y": reg.center.y})
+	var player_pos = null
+	if sim.heli != null:
+		player_pos = Vector2(sim.heli.pos.x, sim.heli.pos.z)
+	for sp in campaign.war_tick(dt, sim.targets.clock, live_regs, player_pos):
 		sim.targets.spawn_convoy(sp)
 		net.send_convoy(sp)
 		_update_world_info()
@@ -344,3 +353,4 @@ func _process(d: float) -> void:
 		else:
 			view.hud.set_map_data({}, "Кампания не ведётся — карта войны доступна хосту кампании.")
 			view.hud.set_log_data("Журнал войны доступен хосту кампании.")
+
