@@ -540,4 +540,3 @@ func _process(d: float) -> void:
 		else:
 			view.hud.set_map_data({}, "Кампания не ведётся — карта войны доступна хосту кампании.")
 			view.hud.set_log_data("Журнал войны доступен хосту кампании.")
-
