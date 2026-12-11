@@ -53,6 +53,7 @@ func _ready() -> void:
 	menu.join_requested.connect(_on_menu_join)
 	menu.host_requested.connect(_on_menu_host)
 	menu.save_requested.connect(_on_campaign_save)
+	menu.plan_launch.connect(_on_plan_launch)
 	# мир до выбора режима — стандартная расстановка; клиент получит мир хоста событием "w"
 	_update_world_info()
 	sim.heli.crashed.connect(func(m: String): view.hud.crash_msg = m)
@@ -83,9 +84,11 @@ func _on_mode_selected(mode: int, hard: bool, save: String) -> void:
 			campaign.new_campaign(WORLD_SEED)
 			_war_over_seen = false
 			menu.campaign_active = true
-			_begin(hard)
-			_apply_world(campaign.build_specs(), campaign.ammo_factors())
-			menu.set_status("Новая кампания: " + campaign.save_name() + (" · сохранена" if campaign.save() else " · НЕ сохранена"))
+			campaign.refresh_tasks()
+			# меню планирования (этап 7): мир стартует по кнопке «ВЫЛЕТ»
+			_planning_ui(true)
+			menu.show_plan(campaign.state, "Новая кампания: " + campaign.save_name()
+				+ (" · сохранена" if campaign.save() else " · НЕ сохранена") + " · " + campaign.summary())
 		menu.Mode.CAMPAIGN_LOAD:
 			var c := Campaign.new()
 			if not c.load_save(save):
@@ -98,8 +101,29 @@ func _on_mode_selected(mode: int, hard: bool, save: String) -> void:
 			campaign = c
 			_war_over_seen = false
 			menu.campaign_active = true
-			_begin(hard)
-			_apply_world(campaign.build_specs(), campaign.ammo_factors())
+			campaign.refresh_tasks()
+			_planning_ui(true)
+			menu.show_plan(campaign.state, "Кампания загружена · " + campaign.summary())
+
+# Меню планирования (этап 7): план_экран поверх игры или до её начала —
+# без звука и приборов, курсор виден
+func _planning_ui(on: bool) -> void:
+	menu.visible = on
+	view.set_audio(not on)
+	view.hud.show_game_ui(not on)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED
+
+# «ВЫЛЕТ» из меню планирования: мир стартует/пересобирается по состоянию кампании
+func _on_plan_launch(hard: bool) -> void:
+	if campaign == null:
+		return
+	menu.close_plan()
+	if not started:
+		_begin(hard)
+	else:
+		_planning_ui(false)
+	_apply_world(campaign.build_specs(), campaign.ammo_factors())
+	menu.set_status("Вылет · " + campaign.summary())
 
 func _begin(hard: bool) -> void:
 	started = true
@@ -316,22 +340,41 @@ func _physics_process(dt: float) -> void:
 func _war_ticks(dt: float) -> void:
 	if campaign == null or net.is_client():
 		return
+	if menu != null and menu.plan_open:
+		return   # меню планирования (этап 7): война на паузе — такты даёт кнопка ускорения
+	for sp in campaign.war_tick(dt, sim.targets.clock, _war_live_regs(), _player_pos()):
+		_spawn_convoy_spec(sp)
+	# война кончилась на такте (этап 6): сейв и статус — один раз, дальше такты стоят
+	_war_over_note()
+
+# Живые позиции полков текущего вылета для тактов войны/планирования ({uid, x, y})
+func _war_live_regs() -> Array:
 	var live_regs: Array = []
 	for reg in sim.targets.regiments:
 		if int(reg.uid) >= 0 and reg.alive_now:
 			live_regs.append({"uid": int(reg.uid), "x": reg.center.x, "y": reg.center.y})
-	var player_pos = null
-	if sim.heli != null:
-		player_pos = Vector2(sim.heli.pos.x, sim.heli.pos.z)
-	for sp in campaign.war_tick(dt, sim.targets.clock, live_regs, player_pos):
-		sim.targets.spawn_convoy(sp)
-		net.send_convoy(sp)
-		_update_world_info()
-	# война кончилась на такте (этап 6): сейв и статус — один раз, дальше такты стоят
-	if not campaign.war_over().is_empty() and not _war_over_seen:
-		_war_over_seen = true
-		campaign.save()
-		menu.set_status(campaign.war_over_text(campaign.state) + " · итог записан")
+	return live_regs
+
+func _player_pos():
+	if sim.heli == null:
+		return null
+	return Vector2(sim.heli.pos.x, sim.heli.pos.z)
+
+# Новый конвой такта войны: в живой мир + клиенту событием "cv"
+func _spawn_convoy_spec(sp: Dictionary) -> void:
+	sim.targets.spawn_convoy(sp)
+	net.send_convoy(sp)
+	_update_world_info()
+
+# Конец войны (этап 6): первый такт/ускорение с итогом — автосейв и статус
+func _war_over_note() -> void:
+	if campaign == null or net.is_client() or _war_over_seen:
+		return
+	if campaign.war_over().is_empty():
+		return
+	_war_over_seen = true
+	campaign.save()
+	menu.set_status(campaign.war_over_text(campaign.state) + " · итог записан")
 
 var _war_over_seen := false       # конец войны уже отмечен (сейв и статус)
 
@@ -344,10 +387,46 @@ func campaign_surrender() -> void:
 	_war_over_seen = true
 	menu.set_status(campaign.war_over_text(campaign.state) + " · итог записан")
 
+# Возврат в планирование из вылета (этап 7, hud.plan_btn): проверка «не под огнём
+# и на своей территории», перегон вертолёта на ближайшую дружественную базу без
+# симуляции полёта (war_clock идёт, такты пачкой), затем снова меню планирования
+func campaign_return_to_planning() -> void:
+	if campaign == null or net.is_client() or not campaign.war_over().is_empty():
+		return
+	if sim.heli == null or sim.heli.is_crashed:
+		menu.set_status("Возврат недоступен: вертолёт разбит")
+		return
+	var hp: Vector2 = _player_pos()
+	if not campaign.can_plan(hp, _war_live_regs()):
+		menu.set_status("Возврат недоступен: вражеская территория или по вертолёту ведут огонь")
+		return
+	var dest: Vector2 = campaign.transit_dest(hp)
+	for sp in campaign.transit_home(hp):
+		_spawn_convoy_spec(sp)
+	sim.heli.reset(Vector3(dest.x, sim.heli.SPAWN.y, dest.y))
+	_war_over_note()
+	campaign.refresh_tasks()
+	_planning_ui(true)
+	menu.show_plan(campaign.state, "Вертолёт на базе. " + campaign.summary())
+
 var _menu_t := 0.0                 # накопитель: карта/журнал в меню обновляются 5 раз/с
+var _ff_acc := 0.0                 # накопитель ускорения войны (этап 7): 64 такта/с реального времени
 
 func _process(d: float) -> void:
 	view.update(d)
+	# меню планирования (этап 7): карта и сводка обновляются 5 раз/с; ускорение
+	# войны ×64 — такты пачками (до 8 за кадр) без полной симуляции sim
+	if menu != null and menu.plan_open and campaign != null and not net.is_client():
+		var accel: bool = menu.ff_btn != null and menu.ff_btn.button_pressed
+		menu.set_plan_data(campaign.state, campaign.summary() + (" · ускорение ×64" if accel else ""))
+		if accel:
+			_ff_acc += d
+			var ticks := int(_ff_acc * 64.0)
+			if ticks > 0:
+				_ff_acc = 0.0
+				for sp in campaign.fast_forward(mini(ticks, 8)):
+					_spawn_convoy_spec(sp)
+				_war_over_note()
 	# живая карта войны в меню F1 (шаг 5): только хост кампании, данные читаются из campaign.state
 	_menu_t -= d
 	if view.hud.menu_open and _menu_t > 0.0:
@@ -370,7 +449,8 @@ func _process(d: float) -> void:
 				live.append({"uid": int(reg.uid), "center": [reg.center.x, reg.center.y],
 					"goal": ([reg.goal.x, reg.goal.y] if reg.has_goal else null),
 					"order": str(reg.order)})
-			view.hud.set_map_data(campaign.state, campaign.summary(), hardcore, spotted, live)
+			view.hud.set_map_data(campaign.state, campaign.summary(), hardcore, spotted, live,
+				campaign.war_over().is_empty() and campaign.can_plan(_player_pos(), _war_live_regs()))
 			view.hud.set_log_data(campaign.log_text())
 		else:
 			view.hud.set_map_data({}, "Кампания не ведётся — карта войны доступна хосту кампании.")

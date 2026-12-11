@@ -88,6 +88,13 @@ func _draw() -> void:
 		draw_polyline(fpts, COL_FRONT, 2.0)
 	else:
 		draw_line(_px(Vector2(0, -EXT_Y), sc, off), _px(Vector2(0, EXT_Y), sc, off), COL_FRONT, 2.0)
+	# оперативные задачи штаба (этап 7): активные задачи с наградой из казны
+	var tasks_y := 18.0
+	for t in state.get("tasks", []):
+		if bool(t.get("done", false)):
+			continue
+		draw_string(f, Vector2(m, tasks_y + 14.0), "Задача: %s — награда %d" % [str(t.get("text", "")), roundi(float(t.get("reward", 0.0)))], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_AMMO)
+		tasks_y += 18.0
 	# узлы дорог (этап 2): цвет — владелец, пустой кружок — ничейный;
 	# столицы (этап 6): критические территории — узел в глубоком тылу, метка «СТ»
 	var owners: Array = state.get("nodes", [])

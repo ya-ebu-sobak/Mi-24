@@ -9,6 +9,7 @@ signal mode_selected(mode: int, hard: bool, save: String)
 signal save_requested()
 signal join_requested(ip: String, port: int)
 signal host_requested(port: int, gunner: bool, hard: bool)
+signal plan_launch(hard: bool)
 
 enum Mode { BATTLE, CAMPAIGN_NEW, CAMPAIGN_LOAD }
 
@@ -35,6 +36,10 @@ var _map_info: Label
 var _log_info: Label
 var _log_box: Label
 var strat_map                 # map.gd — карта войны (страница "map")
+var plan_open := false        # открыто меню планирования (этап 7): война на паузе
+var ff_btn: Button            # ускорение войны ×64 (такты пачками, только хост)
+var plan_map                  # map.gd — карта войны в планировании (страница "plan")
+var plan_info: Label
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -55,6 +60,7 @@ func _ready() -> void:
 	root.add_child(_build_coop())
 	root.add_child(_build_campaign())
 	root.add_child(_build_map())
+	root.add_child(_build_plan())
 	root.add_child(_build_log())
 	root.add_child(_build_controls())
 	_show("main")
@@ -213,6 +219,7 @@ func _controls_back() -> void:
 func _show(which: String) -> void:
 	for k in _pages:
 		_pages[k].visible = k == which
+	plan_open = which == "plan"   # из меню планирования война получает паузу (этап 7)
 	if which == "camp":
 		_save_btn.visible = campaign_active
 		_refresh_saves()
@@ -314,6 +321,46 @@ func _build_map() -> VBoxContainer:
 
 func _select(mode: int, save: String) -> void:
 	mode_selected.emit(mode, _hard.button_pressed, save)
+
+# Меню планирования (этап 7 плана §10): карта войны с задачами штаба, пауза,
+# ускорение войны ×64 и кнопка «ВЫЛЕТ». Открывает его main.gd: после выбора
+# кампании и после возврата из вылета (перегон на базу).
+func _build_plan() -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	_pages["plan"] = v
+	v.add_child(lbl("Меню планирования", 26))
+	plan_info = lbl("", 14)
+	plan_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	plan_info.custom_minimum_size = Vector2(700, 0)
+	v.add_child(plan_info)
+	plan_map = Map.new()
+	plan_map.custom_minimum_size = Vector2(860, 460)
+	v.add_child(plan_map)
+	ff_btn = Button.new()
+	ff_btn.text = "Ускорить войну ×64"
+	ff_btn.toggle_mode = true
+	ff_btn.custom_minimum_size = Vector2(320, 40)
+	v.add_child(ff_btn)
+	v.add_child(btn("ВЫЛЕТ", func(): plan_launch.emit(_hard.button_pressed)))
+	v.add_child(btn("Назад", func(): _show("camp")))
+	return v
+
+func show_plan(st: Dictionary, info := "") -> void:
+	plan_map.set_state(st, "")
+	plan_info.text = info
+	_show("plan")
+
+# Обновление карты и сводки в открытом планировании (пушит main.gd, 5 раз/с)
+func set_plan_data(st: Dictionary, info: String) -> void:
+	if plan_open:
+		plan_map.set_state(st, "")
+		plan_info.text = info
+
+# Закрыть планирование без старта страницы (main.gd — перед вылетом)
+func close_plan() -> void:
+	plan_open = false
+	visible = false
 
 func set_status(t: String) -> void:
 	_status.text = t

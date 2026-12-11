@@ -50,10 +50,11 @@ const Targets = preload("res://targets.gd")
 
 const SAVE_DIR := "user://campaigns"
 const LOG_DIR := "user://logs"
-# v8 (этап 6 плана global-campaign-plan.md): условия победы (§9) — столицы-узлы
-# (state.key_nodes), итог войны (state.over), распад стороны без снабжения;
-# миграция v7 добавляет key_nodes и over.
-const VERSION := 8
+# v9 (этап 7 плана global-campaign-plan.md): меню планирования (§10) — оперативные
+# задачи штаба (state.tasks с наградой из казны), ускорение войны пачками тактов
+# (fast_forward), перегон вертолёта на базу без симуляции полёта (transit_home);
+# миграция v8 добавляет tasks и task_n.
+const VERSION := 9
 const POOL_BULLET := 1500.0     # полный б/к полка: столько пуль списывают 1.0 пула
 const POOL_ROCKET := 90.0       # ... столько снарядов/РПГ/снарядов арты
 const LEDGER_MAX := 20
@@ -142,6 +143,15 @@ const REPAIR_TICKS := 10         # тактов работы инженеров 
 # сдаются в плен (юниты исчезают без вертолёта на месте). Плюс добровольная
 # капитуляция с командирской карты (surrender, кнопка в карте войны меню F1).
 const MIL_BREAK_MORALE := 0.2    # средний дух живых полков ниже — армия небоеспособна
+# Меню планирования (этап 7 плана §10): оперативные задачи штаба с наградой из
+# казны, ускорение войны пачками тактов и перегон вертолёта на ближайшую
+# дружественную базу без симуляции полёта (возврат в планирование из вылета).
+const TASKS_MAX := 3             # активных оперативных задач не больше
+const TASK_REWARD := {"airbase": 8.0, "factory": 7.0, "depot": 6.0}   # награда за объект
+const TASK_REWARD_CONV := 4.0    # награда за перехват конвоя
+const TRANSIT_SPEED := 60.0      # скорость перегона вертолёта на базу, м/с
+const PLANNING_ENEMY_RADIUS := 2500.0   # враги ближе — по вертолёту ведут огонь, возврата нет
+const PLANNING_FRIEND_RADIUS := 4000.0  # свои ближе — дружественная территория
 
 var state := {}
 var _tick_acc := 0.0             # накопитель игрового времени до следующего такта
@@ -162,7 +172,7 @@ func new_campaign(world_seed: int) -> void:
 	state = {"version": VERSION, "seed": world_seed, "created": Time.get_unix_time_from_system(),
 		"sorties": 0, "ledger": [], "money": [MONEY_START, MONEY_START], "log": [], "log_n": 0,
 		"war_clock": 0.0, "tick_n": 0, "conv_n": 0, "nodes": _default_nodes(),
-		"key_nodes": _default_key_nodes(), "over": {},
+		"key_nodes": _default_key_nodes(), "over": {}, "tasks": [], "task_n": 0,
 		"regiments": regs, "structures": _default_structures(), "convoys": []}
 	_tick_acc = 0.0
 	_conv_lost = 0
@@ -220,7 +230,8 @@ func _default_key_nodes() -> Dictionary:
 
 # Миграция старых сейвов: v1 (без б/к и журнала) и v2 (без логистики) — v3,
 # v3 (без экономики и журнала) — v5, v5 (без тактов войны) — v6,
-# v6 (без узлов дорог) — v7, v7 (без столиц и итога войны) — v8
+# v6 (без узлов дорог) — v7, v7 (без столиц и итога войны) — v8,
+# v8 (без задач штаба) — v9
 func _migrate() -> void:
 	if int(state.get("version", 0)) >= VERSION:
 		return
@@ -271,6 +282,11 @@ func _migrate() -> void:
 		state["key_nodes"] = _default_key_nodes()
 	if not state.has("over") or not (state["over"] is Dictionary):
 		state["over"] = {}
+	# v9: задачи штаба (этап 7)
+	if not state.has("tasks") or not (state["tasks"] is Array):
+		state["tasks"] = []
+	if not state.has("task_n"):
+		state["task_n"] = 0
 	state["version"] = VERSION
 
 # Фактор б/к для opfor.ammo_factor: {uid юнита: 0..1} — темп огня полка от остатка пула
@@ -440,6 +456,8 @@ func convoy_lost(uid: int) -> void:
 			_conv_lost += 1
 			_drop_convoy(uid)
 			log_event("Конвой %s уничтожен — груз потерян" % _side_name(int(cv["side"])))
+			if int(cv["side"]) == Targets.Side.OPFOR:
+				_complete_task("convoy", uid)
 			return
 
 func _drop_convoy(uid: int) -> void:
@@ -948,6 +966,149 @@ static func war_over_text(st: Dictionary) -> String:
 	}.get(str(o.get("reason", "")), "война окончена")
 	return "ВОЙНА ОКОНЧЕНА: победа %s — %s" % [who, why]
 
+# ------------------------------------------------- меню планирования (этап 7)
+# Оперативные задачи (§8/§10): штаб ставит игроку удар по объекту противника
+# (аэродром > склад > завод) и перехват вражеского конвоя, с наградой из казны.
+# Обновление — между вылетами (_command_phase) и при открытии меню планирования
+# (refresh_tasks, только хост). Невыполнимые задачи (объект разрушен, конвой
+# доехал/пропал) убираются. Выполнение засчитывает record_outcome (объект
+# разрушен в вылете) и convoy_lost (конвой перехвачен).
+func refresh_tasks() -> void:
+	if state.is_empty() or not war_over().is_empty():
+		return
+	var tasks: Array = []
+	for t in state.get("tasks", []):
+		if bool(t.get("done", false)):
+			continue
+		if str(t["kind"]) == "strike":
+			var st = _find_structure_uid(int(t["target"]))
+			if st == null or not bool(st["alive"]) or int(st["side"]) != Targets.Side.OPFOR:
+				continue
+		else:
+			var found := false
+			for cv in state.get("convoys", []):
+				if int(cv["uid"]) == int(t["target"]):
+					found = true
+					break
+			if not found:
+				continue
+		tasks.append(t)
+	var n := int(state.get("task_n", 0))
+	var have := {}
+	for t2 in tasks:
+		have[str(t2["kind"]) + ":" + str(t2["target"])] = true
+	if tasks.size() < TASKS_MAX:
+		# задача-удар: важнейший живой объект противника (аэродром > склад > завод)
+		var prio := {"airbase": 0, "depot": 1, "factory": 2}
+		var best: Dictionary = {}
+		var best_p := 99
+		for st2 in state.get("structures", []):
+			if int(st2["side"]) != Targets.Side.OPFOR or not bool(st2["alive"]):
+				continue
+			var p := int(prio.get(str(st2["kind"]), 5))
+			if p < best_p and not have.has("strike:" + str(st2["uid"])):
+				best_p = p
+				best = st2
+		if not best.is_empty():
+			n += 1
+			var text := "Ударить по %s противника" % _struct_name(best).to_lower()
+			tasks.append({"uid": n, "kind": "strike", "target": int(best["uid"]),
+				"text": text, "reward": float(TASK_REWARD.get(str(best["kind"]), 5.0)), "done": false})
+			log_event("Штаб: новая задача — %s (награда %d)" % [text, roundi(float(TASK_REWARD.get(str(best["kind"]), 5.0)))])
+	if tasks.size() < TASKS_MAX:
+		# перехват: вражеский конвой в пути
+		for cv in state.get("convoys", []):
+			if int(cv["side"]) != Targets.Side.OPFOR or have.has("convoy:" + str(cv["uid"])):
+				continue
+			n += 1
+			tasks.append({"uid": n, "kind": "convoy", "target": int(cv["uid"]),
+				"text": "Перехватить конвой %d" % int(cv["uid"]), "reward": TASK_REWARD_CONV, "done": false})
+			log_event("Штаб: новая задача — перехватить конвой %d (награда %d)" % [int(cv["uid"]), roundi(TASK_REWARD_CONV)])
+			break
+	state["tasks"] = tasks
+	state["task_n"] = n
+
+func _find_structure_uid(uid: int) -> Variant:
+	for st in state.get("structures", []):
+		if int(st["uid"]) == uid:
+			return st
+	return null
+
+# Задача выполнена: награда — в казну союзников, запись в журнал
+func _complete_task(kind: String, target: int) -> void:
+	for t in state.get("tasks", []):
+		if bool(t.get("done", false)) or str(t["kind"]) != kind or int(t["target"]) != target:
+			continue
+		t["done"] = true
+		var reward := float(t.get("reward", 0.0))
+		var mon: Array = state["money"]
+		mon[Targets.Side.ALLY] = _money(Targets.Side.ALLY) + reward
+		log_event("Задача выполнена: %s (награда %d в казну)" % [str(t.get("text", "")), roundi(reward)])
+		return
+
+# Ускорение войны (§10): такты исполняются пачкой без полной симуляции sim —
+# позиции полков из state (центры), игрока «в мире» нет. war_clock идёт на
+# время тактов. Конвои, запущенные вне вылета, стартуют с начала следующего
+# (t0 = 0, как у недоезжевших). Возвращает спеки новых конвоев: вызывающий
+# спавнит их в живой мир, когда он есть (не больше 64 тактов за вызов).
+func fast_forward(ticks: int) -> Array:
+	var launched: Array = []
+	if state.is_empty() or ticks <= 0 or not war_over().is_empty():
+		return launched
+	for i in mini(ticks, 64):
+		state["war_clock"] = float(state.get("war_clock", 0.0)) + TICK
+		launched.append_array(_run_tick(0.0, {}, null))
+		if not war_over().is_empty():
+			break
+	for cv in state.get("convoys", []):
+		cv["t0"] = 0.0
+	return launched
+
+# Точка перегона: ближайшая дружественная база — своя (Terrain.BASE) или живой
+# союзный аэродром подскока
+func transit_dest(heli_pos: Vector2) -> Vector2:
+	var dest := Vector2(Terrain.BASE_X, Terrain.BASE_Z)
+	var bd := heli_pos.distance_to(dest)
+	for st in state.get("structures", []):
+		if str(st["kind"]) != "airbase" or int(st["side"]) != Targets.Side.ALLY or not bool(st["alive"]):
+			continue
+		var d := heli_pos.distance_to(_center2(st["center"]))
+		if d < bd:
+			bd = d
+			dest = _center2(st["center"])
+	return dest
+
+# Возврат в планирование (§10): вертолёт «сам» перегоняется на базу — без
+# симуляции полёта, но со временем войны: war_clock идёт на время перегона,
+# такты исполняются пачкой. Возвращает спеки конвоев (см. fast_forward).
+func transit_home(heli_pos: Vector2) -> Array:
+	var dest := transit_dest(heli_pos)
+	var secs := heli_pos.distance_to(dest) / TRANSIT_SPEED
+	state["war_clock"] = float(state.get("war_clock", 0.0)) + secs
+	return fast_forward(int(secs / TICK))
+
+# Разрешён ли возврат в планирование: вертолёт на дружественной территории
+# (свои полки/структуры в PLANNING_FRIEND_RADIUS) и не под огнём (враги дальше
+# PLANNING_ENEMY_RADIUS). Позиции — живые данные вылета, между вылетами — центры state.
+func can_plan(heli_pos: Vector2, live_regs: Array = []) -> bool:
+	var positions := _positions(live_regs)
+	var enemy := false
+	var friend := false
+	for reg in state.get("regiments", []):
+		if not _reg_has_alive(reg) or not positions.has(int(reg["uid"])):
+			continue
+		var d: float = positions[int(reg["uid"])].distance_to(heli_pos)
+		if int(reg["side"]) == Targets.Side.OPFOR:
+			if d <= PLANNING_ENEMY_RADIUS:
+				enemy = true
+		elif d <= PLANNING_FRIEND_RADIUS:
+			friend = true
+	for st in state.get("structures", []):
+		if bool(st["alive"]) and int(st["side"]) == Targets.Side.ALLY \
+				and _center2(st["center"]).distance_to(heli_pos) <= PLANNING_FRIEND_RADIUS:
+			friend = true
+	return friend and not enemy
+
 func _find_structure(side: int, kind: String) -> Variant:
 	for st in state.get("structures", []):
 		if int(st["side"]) == side and str(st["kind"]) == kind:
@@ -1027,6 +1188,8 @@ func record_outcome(tg, shots: Dictionary = {}) -> int:
 		st["alive"] = bool(alive.get(int(st["uid"]), was))
 		if was and not bool(st["alive"]):
 			log_event("Уничтожен %s: %s" % [{"depot": "склад", "factory": "завод", "airbase": "аэродром"}.get(str(st["kind"]), "объект"), _side_name(int(st["side"]))])
+			if int(st["side"]) == Targets.Side.OPFOR:
+				_complete_task("strike", int(st["uid"]))
 	var conv_lost := _conv_lost
 	# конвои: уничтоженные уже выброшены (convoy_lost), недоезжевшие продолжат
 	# в следующем вылете — выезд в его начале (t0 = 0)
@@ -1089,6 +1252,7 @@ func _center2(c) -> Vector2:
 # формирование новых полков и приказы полкам на следующий вылет. Марш к цели
 # в бою считает targets.gd как чистую функцию общего clock — у клиента так же.
 func _command_phase() -> void:
+	refresh_tasks()   # задачи штаба обновляются между вылетами (только хост)
 	for side in [Targets.Side.OPFOR, Targets.Side.ALLY]:
 		var money := _money(side)
 		var regs: Array = []
