@@ -10,6 +10,7 @@ signal save_requested()
 signal join_requested(ip: String, port: int)
 signal host_requested(port: int, gunner: bool, hard: bool)
 signal plan_launch(hard: bool)
+signal campaign_created(eco: int, army: int, terr: int)
 
 enum Mode { BATTLE, CAMPAIGN_NEW, CAMPAIGN_LOAD }
 
@@ -40,6 +41,8 @@ var plan_open := false        # открыто меню планирования
 var ff_btn: Button            # ускорение войны ×64 (такты пачками, только хост)
 var plan_map                  # map.gd — карта войны в планировании (страница "plan")
 var plan_info: Label
+var _new_sliders := {}        # ползунки усиления (этап 8): "eco"/"army"/"terr" → HSlider
+var _new_vals := {}           # подписи значений ползунков
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -61,6 +64,7 @@ func _ready() -> void:
 	root.add_child(_build_campaign())
 	root.add_child(_build_map())
 	root.add_child(_build_plan())
+	root.add_child(_build_newcamp())
 	root.add_child(_build_log())
 	root.add_child(_build_controls())
 	_show("main")
@@ -155,7 +159,7 @@ func _build_campaign() -> VBoxContainer:
 	v.add_theme_constant_override("separation", 8)
 	_pages["camp"] = v
 	v.add_child(lbl("Кампания", 26))
-	v.add_child(btn("Новая кампания", func(): _select(Mode.CAMPAIGN_NEW, "")))
+	v.add_child(btn("Новая кампания", func(): _show("newcamp")))
 	v.add_child(lbl("Продолжить / посмотреть на карте:", 16))
 	_save_list = VBoxContainer.new()
 	_save_list.add_theme_constant_override("separation", 4)
@@ -345,6 +349,46 @@ func _build_plan() -> VBoxContainer:
 	v.add_child(btn("ВЫЛЕТ", func(): plan_launch.emit(_hard.button_pressed)))
 	v.add_child(btn("Назад", func(): _show("camp")))
 	return v
+
+# Окно создания кампании (этап 8 плана §11): ползунки усиления −5…+5 —
+# экономика, стартовые армии, размер контролируемой территории. Ползунки
+# меняют сам мир (campaign.new_campaign), результат виден в брифинге.
+func _build_newcamp() -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	_pages["newcamp"] = v
+	v.add_child(lbl("Новая кампания", 26))
+	v.add_child(lbl("Ползунки усиления — меняют стартовый мир, а не формулы:", 14))
+	_new_slider(v, "eco", "Экономика (заводы и склады)")
+	_new_slider(v, "army", "Стартовые армии (резерв в тылу)")
+	_new_slider(v, "terr", "Территория (контроль узлов у фронта)")
+	v.add_child(btn("Создать и в планирование", _create_campaign))
+	v.add_child(btn("Назад", func(): _show("camp")))
+	return v
+
+func _create_campaign() -> void:
+	campaign_created.emit(int(_new_sliders["eco"].value), int(_new_sliders["army"].value), int(_new_sliders["terr"].value))
+
+func _new_slider(v: VBoxContainer, key: String, title: String) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var name_lbl := lbl(title, 13)
+	name_lbl.custom_minimum_size = Vector2(360, 0)
+	row.add_child(name_lbl)
+	var sl := HSlider.new()
+	sl.min_value = -5
+	sl.max_value = 5
+	sl.step = 1
+	sl.value = 0
+	sl.custom_minimum_size = Vector2(220, 24)
+	row.add_child(sl)
+	var val := lbl("0", 13)
+	val.custom_minimum_size = Vector2(40, 0)
+	row.add_child(val)
+	sl.value_changed.connect(func(x: float): val.text = "%+d" % int(x))
+	v.add_child(row)
+	_new_sliders[key] = sl
+	_new_vals[key] = val
 
 func show_plan(st: Dictionary, info := "") -> void:
 	plan_map.set_state(st, "")

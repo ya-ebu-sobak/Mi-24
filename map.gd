@@ -100,6 +100,7 @@ func _draw() -> void:
 	var owners: Array = state.get("nodes", [])
 	var kn: Dictionary = state.get("key_nodes", {})
 	var capitals: Array = [int(kn.get("opfor", -1)), int(kn.get("ally", -1))]
+	var cities: Array = kn.get("cities", [])
 	for i in Terrain.ROAD_NODES.size():
 		var np := _px(Terrain.ROAD_NODES[i], sc, off)
 		var own := int(owners[i]) if i < owners.size() else -1
@@ -111,6 +112,8 @@ func _draw() -> void:
 		if capitals.has(i):
 			draw_rect(Rect2(np - Vector2(7, 7), Vector2(14, 14)), Color(1, 1, 1, 0.85), false, 1.5)
 			draw_string(f, np + Vector2(10.0, -8.0), "СТ", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.85))
+		elif cities.has(i):
+			draw_string(f, np + Vector2(8.0, -8.0), "Г", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.75))
 	draw_string(f, _px(Vector2(200, -EXT_Y + 260), sc, off), "ПРОТИВНИК", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, COL_OPFOR)
 	draw_string(f, _px(Vector2(-2300, -EXT_Y + 260), sc, off), "СОЮЗНИКИ", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, COL_ALLY)
 	# маршруты конвоев текущего вылета (state.convoys — план последнего build_specs)

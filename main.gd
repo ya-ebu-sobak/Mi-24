@@ -54,6 +54,7 @@ func _ready() -> void:
 	menu.host_requested.connect(_on_menu_host)
 	menu.save_requested.connect(_on_campaign_save)
 	menu.plan_launch.connect(_on_plan_launch)
+	menu.campaign_created.connect(_on_campaign_created)
 	# мир до выбора режима — стандартная расстановка; клиент получит мир хоста событием "w"
 	_update_world_info()
 	sim.heli.crashed.connect(func(m: String): view.hud.crash_msg = m)
@@ -79,16 +80,6 @@ func _on_mode_selected(mode: int, hard: bool, save: String) -> void:
 		menu.Mode.BATTLE:
 			_begin(hard)
 			_apply_world(sim.targets.battle_specs(WORLD_SEED), {})
-		menu.Mode.CAMPAIGN_NEW:
-			campaign = Campaign.new()
-			campaign.new_campaign(WORLD_SEED)
-			_war_over_seen = false
-			menu.campaign_active = true
-			campaign.refresh_tasks()
-			# меню планирования (этап 7): мир стартует по кнопке «ВЫЛЕТ»
-			_planning_ui(true)
-			menu.show_plan(campaign.state, "Новая кампания: " + campaign.save_name()
-				+ (" · сохранена" if campaign.save() else " · НЕ сохранена") + " · " + campaign.summary())
 		menu.Mode.CAMPAIGN_LOAD:
 			var c := Campaign.new()
 			if not c.load_save(save):
@@ -112,6 +103,19 @@ func _planning_ui(on: bool) -> void:
 	view.set_audio(not on)
 	view.hud.show_game_ui(not on)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED
+
+# «Создать и в планирование» (этап 8): ползунки усиления задают стартовый мир
+func _on_campaign_created(eco: int, army: int, terr: int) -> void:
+	if started:
+		return
+	campaign = Campaign.new()
+	campaign.new_campaign(WORLD_SEED, eco, army, terr)
+	_war_over_seen = false
+	menu.campaign_active = true
+	campaign.refresh_tasks()
+	_planning_ui(true)
+	menu.show_plan(campaign.state, campaign.start_brief()
+		+ " · " + ("сохранена" if campaign.save() else "НЕ сохранена") + " · " + campaign.summary())
 
 # «ВЫЛЕТ» из меню планирования: мир стартует/пересобирается по состоянию кампании
 func _on_plan_launch(hard: bool) -> void:

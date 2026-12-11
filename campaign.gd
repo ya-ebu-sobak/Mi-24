@@ -50,11 +50,11 @@ const Targets = preload("res://targets.gd")
 
 const SAVE_DIR := "user://campaigns"
 const LOG_DIR := "user://logs"
-# v9 (этап 7 плана global-campaign-plan.md): меню планирования (§10) — оперативные
-# задачи штаба (state.tasks с наградой из казны), ускорение войны пачками тактов
-# (fast_forward), перегон вертолёта на базу без симуляции полёта (transit_home);
-# миграция v8 добавляет tasks и task_n.
-const VERSION := 9
+# v10 (этап 8 плана global-campaign-plan.md): стартовые условия (§11) — ползунки
+# усиления (экономика/армии/территория) в окне создания кампании меняют сам мир:
+# лишние заводы/склады/полки у сторон, сдвиг контроля узлов; в state хранятся
+# eco/army/terr, миграция v9 добавляет их и "cities" в key_nodes.
+const VERSION := 10
 const POOL_BULLET := 1500.0     # полный б/к полка: столько пуль списывают 1.0 пула
 const POOL_ROCKET := 90.0       # ... столько снарядов/РПГ/снарядов арты
 const LEDGER_MAX := 20
@@ -152,12 +152,19 @@ const TASK_REWARD_CONV := 4.0    # награда за перехват конв
 const TRANSIT_SPEED := 60.0      # скорость перегона вертолёта на базу, м/с
 const PLANNING_ENEMY_RADIUS := 2500.0   # враги ближе — по вертолёту ведут огонь, возврата нет
 const PLANNING_FRIEND_RADIUS := 4000.0  # свои ближе — дружественная территория
+# Стартовые условия (этап 8 плана §11): ползунки усиления −5…+5 создают реальные
+# эффекты, а не скрытые баффы: экономика — лишние завод/склад у стороны (плюс —
+# у союзников, минус — у противника), армии — резервные полки в тылу / часть
+# стартовых полков убирается, территория — ближние к фронту узлы дорог переходят
+# под контроль (длиннее снабжение против короче подлёта врага к базам).
+const REAR_SPOT_GAP := 1200.0    # новые структуры в тылу не ближе этого к чужим
+const ARMY_MIN_LINE := 1         # при минусе у союзников остаётся хотя бы 1 линейный полк
 
 var state := {}
 var _tick_acc := 0.0             # накопитель игрового времени до следующего такта
 var _conv_lost := 0              # конвои, потерянные с последнего record_outcome (для ledger)
 
-func new_campaign(world_seed: int) -> void:
+func new_campaign(world_seed: int, eco := 0, army := 0, terr := 0) -> void:
 	var uid := 0
 	var regs: Array = []
 	for entry in Targets.REG_LAYOUT:
@@ -173,9 +180,11 @@ func new_campaign(world_seed: int) -> void:
 		"sorties": 0, "ledger": [], "money": [MONEY_START, MONEY_START], "log": [], "log_n": 0,
 		"war_clock": 0.0, "tick_n": 0, "conv_n": 0, "nodes": _default_nodes(),
 		"key_nodes": _default_key_nodes(), "over": {}, "tasks": [], "task_n": 0,
+		"eco": eco, "army": army, "terr": terr,
 		"regiments": regs, "structures": _default_structures(), "convoys": []}
 	_tick_acc = 0.0
 	_conv_lost = 0
+	_apply_start_sliders(eco, army, terr)
 	log_event("Война началась. Полки заняли позиции на границе.")
 
 # Структуры логистики на начало войны: у каждой стороны депо в тылу и далёкий завод
@@ -226,12 +235,122 @@ func _default_key_nodes() -> Dictionary:
 			opfor = i
 		if Terrain.ROAD_NODES[i].x < Terrain.ROAD_NODES[ally].x:
 			ally = i
-	return {"opfor": opfor, "ally": ally}
+	return {"opfor": opfor, "ally": ally, "cities": [4, 14]}
+
+# ------------------------------------------------- стартовые условия (этап 8, §11)
+# Ползунки меняют сам мир, а не формулы: раскладка видна в брифинге и на карте.
+func _apply_start_sliders(eco: int, army: int, terr: int) -> void:
+	if eco != 0:
+		# экономика: +1 шаг — лишний завод и склад у союзников в тылу,
+		# −1 — лишний завод и склад у противника (разница реальна и видна)
+		var side := Targets.Side.ALLY if eco > 0 else Targets.Side.OPFOR
+		var spots := _rear_spots(side, 2 * absi(eco))
+		var uid := _struct_uid_next()
+		var si := 0
+		for i in absi(eco):
+			if si >= spots.size():
+				break
+			(state["structures"] as Array).append({"uid": uid, "side": side, "kind": "depot",
+				"center": [spots[si].x, spots[si].y], "alive": true, "stock": DEPOT_START})
+			uid += 1
+			si += 1
+			if si >= spots.size():
+				break
+			(state["structures"] as Array).append({"uid": uid, "side": side, "kind": "factory",
+				"center": [spots[si].x, spots[si].y], "alive": true, "stock": FACTORY_START})
+			uid += 1
+			si += 1
+	if army > 0:
+		# стартовые армии: резерв — дополнительные полки в тылу у своего депо
+		for i in army:
+			_add_new_regiment(Targets.Side.ALLY)
+	elif army < 0:
+		# минус: часть стартовых линейных полков союзников убирается (с конца)
+		var remove := mini(-army, _start_line_count(Targets.Side.ALLY) - ARMY_MIN_LINE)
+		var regs: Array = state["regiments"]
+		for ri in range(regs.size() - 1, -1, -1):
+			if remove <= 0:
+				break
+			var reg: Dictionary = regs[ri]
+			if int(reg["side"]) == Targets.Side.ALLY and str(reg["type"]) == "line":
+				regs.remove_at(ri)
+				remove -= 1
+	if terr != 0:
+		# территория: ближние к фронту узлы дорог переходят под контроль —
+		# плюс: свои (снабжение длиннее), минус: чужие (враг у баз)
+		var nodes: Array = state["nodes"]
+		var cand: Array = []
+		for i in Terrain.ROAD_NODES.size():
+			var x: float = Terrain.ROAD_NODES[i].x
+			if (terr > 0 and x > 0.0) or (terr < 0 and x < 0.0):
+				cand.append([absf(x), i])
+		cand.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+		for k in mini(absi(terr), cand.size()):
+			nodes[int(cand[k][1])] = Targets.Side.ALLY if terr > 0 else Targets.Side.OPFOR
+
+# Свободные точки для структур в тылу стороны: свои узлы дорог, самые глубокие
+# сначала; узлы ближе REAR_SPOT_GAP к уже стоящим структурам пропускаются
+func _rear_spots(side: int, count: int) -> Array:
+	var out: Array = []
+	var cand: Array = []
+	for i in Terrain.ROAD_NODES.size():
+		var n: Vector2 = Terrain.ROAD_NODES[i]
+		var rear := n.x < 0.0 if side == Targets.Side.ALLY else n.x > 0.0
+		if rear:
+			cand.append([absf(n.x), n])
+	cand.sort_custom(func(a, b): return float(a[0]) > float(b[0]))
+	for c in cand:
+		var p: Vector2 = c[1]
+		var busy := false
+		for st in state.get("structures", []):
+			if _center2(st["center"]).distance_to(p) < REAR_SPOT_GAP:
+				busy = true
+				break
+		if not busy:
+			out.append(p)
+		if out.size() >= count:
+			break
+	return out
+
+func _struct_uid_next() -> int:
+	var max_uid := 7999
+	for st in state.get("structures", []):
+		max_uid = maxi(max_uid, int(st.get("uid", 0)))
+	return max_uid + 1
+
+func _start_line_count(side: int) -> int:
+	var n := 0
+	for reg in state.get("regiments", []):
+		if int(reg["side"]) == side and str(reg["type"]) == "line":
+			n += 1
+	return n
+
+# Брифинг раскладки (§11): «у тебя на 2 завода больше, но фронт ближе к базе»
+func start_brief() -> String:
+	var eco := int(state.get("eco", 0))
+	var army := int(state.get("army", 0))
+	var terr := int(state.get("terr", 0))
+	if eco == 0 and army == 0 and terr == 0:
+		return "Стороны стартуют равными."
+	var parts: Array = []
+	if eco > 0:
+		parts.append("заводов и складов у тебя на %d больше" % eco)
+	elif eco < 0:
+		parts.append("заводов и складов у противника на %d больше" % -eco)
+	if army > 0:
+		parts.append("в твоём тылу резерв: +%d полк(а)" % army)
+	elif army < 0:
+		parts.append("твоих стартовых полков на %d меньше" % -army)
+	if terr > 0:
+		parts.append("тыл глубже: %d ближних узлов твои, снабжение длиннее" % terr)
+	elif terr < 0:
+		parts.append("тыл короче: %d твоих узлов занял противник" % -terr)
+	return "Раскладка: " + "; ".join(parts) + "."
 
 # Миграция старых сейвов: v1 (без б/к и журнала) и v2 (без логистики) — v3,
 # v3 (без экономики и журнала) — v5, v5 (без тактов войны) — v6,
 # v6 (без узлов дорог) — v7, v7 (без столиц и итога войны) — v8,
-# v8 (без задач штаба) — v9
+# v8 (без задач штаба) — v9, v9 (без раскладки ползунков и городов) — v10
 func _migrate() -> void:
 	if int(state.get("version", 0)) >= VERSION:
 		return
@@ -287,6 +406,12 @@ func _migrate() -> void:
 		state["tasks"] = []
 	if not state.has("task_n"):
 		state["task_n"] = 0
+	# v10: раскладка ползунков и крупные города (этап 8)
+	for key in ["eco", "army", "terr"]:
+		if not state.has(key):
+			state[key] = 0
+	if not (state["key_nodes"] as Dictionary).has("cities"):
+		state["key_nodes"]["cities"] = _default_key_nodes()["cities"]
 	state["version"] = VERSION
 
 # Фактор б/к для opfor.ammo_factor: {uid юнита: 0..1} — темп огня полка от остатка пула
