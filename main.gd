@@ -81,6 +81,7 @@ func _on_mode_selected(mode: int, hard: bool, save: String) -> void:
 		menu.Mode.CAMPAIGN_NEW:
 			campaign = Campaign.new()
 			campaign.new_campaign(WORLD_SEED)
+			_war_over_seen = false
 			menu.campaign_active = true
 			_begin(hard)
 			_apply_world(campaign.build_specs(), campaign.ammo_factors())
@@ -90,7 +91,12 @@ func _on_mode_selected(mode: int, hard: bool, save: String) -> void:
 			if not c.load_save(save):
 				menu.set_status("Не удалось загрузить: " + save)
 				return
+			if not c.war_over().is_empty():
+				# война окончена (этап 6): экран итога — карта/журнал из меню, вылетов больше нет
+				menu.set_status(c.war_over_text(c.state) + " · карта и журнал доступны из меню")
+				return
 			campaign = c
+			_war_over_seen = false
 			menu.campaign_active = true
 			_begin(hard)
 			_apply_world(campaign.build_specs(), campaign.ammo_factors())
@@ -321,6 +327,22 @@ func _war_ticks(dt: float) -> void:
 		sim.targets.spawn_convoy(sp)
 		net.send_convoy(sp)
 		_update_world_info()
+	# война кончилась на такте (этап 6): сейв и статус — один раз, дальше такты стоят
+	if not campaign.war_over().is_empty() and not _war_over_seen:
+		_war_over_seen = true
+		campaign.save()
+		menu.set_status(campaign.war_over_text(campaign.state) + " · итог записан")
+
+var _war_over_seen := false       # конец войны уже отмечен (сейв и статус)
+
+# Капитуляция с карты войны (hud.sur_btn, только хост кампании): добровольное поражение
+func campaign_surrender() -> void:
+	if campaign == null or net.is_client() or not campaign.war_over().is_empty():
+		return
+	campaign.surrender()
+	campaign.save()
+	_war_over_seen = true
+	menu.set_status(campaign.war_over_text(campaign.state) + " · итог записан")
 
 var _menu_t := 0.0                 # накопитель: карта/журнал в меню обновляются 5 раз/с
 

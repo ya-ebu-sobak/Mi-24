@@ -258,6 +258,9 @@ func _open_map(sname: String) -> void:
 		set_status("Не удалось открыть: " + sname)
 		return
 	_map_info.text = "%s · вылетов: %d · %s" % [sname.replace("campaign_", "Кампания "), int(c.state.get("sorties", 0)), c.summary()]
+	var over_txt: String = Campaign.war_over_text(c.state)
+	if over_txt != "":
+		_map_info.text += "\n" + over_txt
 	strat_map.set_state(c.state, "")
 	_show("map")
 
@@ -268,6 +271,9 @@ func _open_log(sname: String) -> void:
 		set_status("Не удалось открыть: " + sname)
 		return
 	_log_info.text = "%s · записей: %d" % [sname.replace("campaign_", "Кампания "), int(c.state.get("log_n", 0))]
+	var over_txt: String = Campaign.war_over_text(c.state)
+	if over_txt != "":
+		_log_info.text += "\n" + over_txt
 	var txt := c.log_text()
 	_log_box.text = txt if txt != "" else "Пока ничего не произошло."
 	_show("log")
