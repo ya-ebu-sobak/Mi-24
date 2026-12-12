@@ -92,31 +92,58 @@ static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector
 	for point in [a, b, c, a, c, d]:
 		st.add_vertex(point)
 
-static func _key(st: SurfaceTool, origin: Vector3, u: Vector3, v: Vector3, red := false) -> void:
+static func _key(st: SurfaceTool, origin: Vector3, u: Vector3, v: Vector3, red := false, round_key := false) -> void:
 	var normal := u.cross(v).normalized()
 	if normal.dot(Vector3(0.02, 0.12, 3.5) - origin) < 0:
 		normal = -normal
-	var base := origin - normal * 0.003
-	var lip := origin + normal * 0.006
-	var top := origin + normal * 0.008
-	var corners := [-u-v, u-v, u+v, v-u]
-	var face := Color("923f30") if red else Color("54565a")
-	for i in 4:
-		var a: Vector3 = corners[i]
-		var b: Vector3 = corners[(i + 1) % 4]
-		_quad(st, base+a, base+b, lip+b, lip+a, Color("191a1d"))
-		_quad(st, lip+a, lip+b, top+b*0.79, top+a*0.79, face * [1.48, 0.74, 0.54, 1.1][i])
-	# Гнездо и колпачок строятся от одного центра и в одних осях.
-	var seat := origin + normal * 0.0014
-	_quad(st, seat + corners[0]*1.25, seat + corners[1]*1.25,
-		seat + corners[2]*1.25, seat + corners[3]*1.25, Color("101113"))
-	u *= 0.79
-	v *= 0.79
-	_quad(st, top-u-v, top+u-v, top+u+v, top-u+v, face)
-	var stripe := top + normal * 0.0003 - v * 0.47
-	u *= 0.78
-	v *= 0.15
-	_quad(st, stripe-u-v, stripe+u-v, stripe+u+v, stripe-u+v, Color("d3cdb8"))
+	var face := Color("8e3928") if red else Color("414447")
+	var bezel: Array[Vector3] = []
+	const SEGMENTS := 12
+	for i in SEGMENTS:
+		var a := TAU * i / SEGMENTS
+		var x := cos(a)
+		var y := sin(a)
+		if not round_key:
+			x = signf(x) * pow(absf(x), 0.32) if absf(x) > 0.001 else 0
+			y = signf(y) * pow(absf(y), 0.32) if absf(y) > 0.001 else 0
+		bezel.append(u * x + v * y)
+	# Радиус и высота поясов от основания до края клавиши.
+	var profile := [Vector2(1.27, -0.003), Vector2(1.27, 0.0023), Vector2(1.14, 0.0027),
+		Vector2(0.97, 0.0027), Vector2(0.89, 0.002), Vector2(0.88, 0.0059),
+		Vector2(0.8, 0.0067), Vector2(0.63, 0.00655)]
+	var colors := [Color("101113"), Color("424141"), Color("242426"), Color("111114"), Color("1d1f21"), face * 1.23, face]
+	var axis := v.normalized() * (0.0 if round_key else 0.24)
+	for j in profile.size() - 1:
+		for i in SEGMENTS:
+			var a := bezel[i]
+			var b := bezel[(i + 1) % SEGMENTS]
+			var lo: Vector2 = profile[j]
+			var hi: Vector2 = profile[j + 1]
+			var ca := a.dot(axis)
+			var cb := b.dot(axis)
+			var p := origin + a * lo.x + normal * (lo.y + (ca if j >= 5 else 0.0))
+			var q := origin + b * lo.x + normal * (lo.y + (cb if j >= 5 else 0.0))
+			var r := origin + b * hi.x + normal * (hi.y + (cb if j >= 4 else 0.0))
+			var t := origin + a * hi.x + normal * (hi.y + (ca if j >= 4 else 0.0))
+			var shade := 0.87 + 0.55 * a.normalized().y
+			_quad(st, p, q, r, t, colors[j] * shade)
+			if j == 6:
+				st.set_color(face)
+				for pt in [origin + normal * 0.0064, r, t]:
+					st.add_vertex(pt)
+	var mark := origin + normal * 0.00695
+	if round_key:
+		var light := Color("c1a068") if red else Color("adada1")
+		for i in SEGMENTS:
+			st.set_color(light)
+			for pt in [mark, mark + bezel[i] * 0.24, mark + bezel[(i + 1) % SEGMENTS] * 0.24]:
+				st.add_vertex(pt)
+	else:
+		var up := v + normal * v.length() * 0.38
+		mark -= up * 0.36
+		u *= 0.54
+		up *= 0.092
+		_quad(st, mark - u - up, mark + u - up, mark + u + up, mark - u + up, Color("c8c4ae"))
 
 static func _controls(st: SurfaceTool) -> void:
 	# Оси кнопок в плоскостях двух наклонных площадок.
@@ -129,7 +156,7 @@ static func _controls(st: SurfaceTool) -> void:
 			var px := 31 + 21*i if upper else 33 + 24*i
 			var x := 0.4902 - px / 1160.0
 			var y: float = -0.28261 - (row + 0.15*px) / 1200.0
-			_key(st, _bridge_point(x, y), u, v, row == 210 and i == 2)
+			_key(st, _bridge_point(x, y), u, v, row == 210 and i == 2, upper)
 	# Правый наклонный блок.
 	var across := Vector3(-0.9345, 0, -0.356)
 	var down := Vector3(0.129, -0.932, -0.332)
@@ -140,7 +167,7 @@ static func _controls(st: SurfaceTool) -> void:
 			_key(st, p, across * 0.007, down * 0.007)
 	for i in range(6, 10):
 		_key(st, Vector3(0.472, -0.409, 3.402 + (i - 4.5) * 0.024),
-			Vector3.BACK * 0.009, Vector3.DOWN * 0.011, i == 9)
+			Vector3.BACK * 0.009, Vector3.DOWN * 0.011, i == 9, i == 9)
 	for row in [-0.456, -0.335]:
 		for i in 10:
 			var z := 3.402 + (i - 4.5) * 0.024

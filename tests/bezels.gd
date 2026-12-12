@@ -13,9 +13,12 @@ func _initialize() -> void:
 		var faces := rims.mesh.get_faces()
 		# Десять ободков и 25 головок с крестообразным шлицем.
 		var front := 10 * 48 * 5 * 6 + 25 * (12 * 5 + 4) * 3
-		# По четыре стенки и фаски, лицевая грань и риска, гнездо.
-		var wall := front + (14 + 9) * 66
-		var end_keys := wall + 24 * 66
+		# Семь поясов, лицевая часть и метка (круг или полоска).
+		var starts := [front]
+		for key in 47:
+			var mark := 36 if key < 4 or key == 26 else 6
+			starts.append(starts.back() + 12 * (7 * 6 + 3) + mark)
+		var end_keys: int = starts.back()
 		var arch := PackedVector3Array()
 		var block := PackedVector3Array()
 		for i in range(end_keys, faces.size(), 3):
@@ -35,21 +38,23 @@ func _initialize() -> void:
 		assert(bridge[5].is_equal_approx(bridge[6]) and bridge[2].is_equal_approx(bridge[7]))
 		assert(surface.create_from_faces(bridge))
 		_check_grille(surface, faces, end_keys)
-		for start in range(front, end_keys, 66):
-			if start == front + 14 * 66:
+		for key in 47:
+			var start: int = starts[key]
+			if key == 14:
 				assert(surface.create_from_faces(body.mesh.get_faces()))
-			if start == wall:
+			if key == 23:
 				assert(surface.create_from_faces(block))
-			var socket := (faces[start + 48] + faces[start + 50]) * 0.5
-			var cap := (faces[start + 54] + faces[start + 56]) * 0.5
+			var socket := (faces[start] + faces[start + 36]) * 0.5
+			var cap := faces[start + 6 * 72 + 6]
 			var axis := (faces[start + 5] - faces[start]).normalized()
 			assert((cap - socket).cross(axis).length() < 0.00015)
-			for edge in 4:
-				var base := faces[start + 12 * edge]
-				var lip := faces[start + 12 * edge + 5]
+			for edge in 12:
+				var base := faces[start + 6 * edge]
+				var lip := faces[start + 6 * edge + 5]
 				var hit := surface.intersect_segment(lip, base)
-				assert(not hit.is_empty(), "Кнопка %d, угол %d" % [(start - front) / 66, edge])
-				assert(lip.distance_to(hit.position) > 0.002)
+				assert(not hit.is_empty(), "Кнопка %d, край %d" % [key, edge])
+				assert(lip.distance_to(hit.position) > 0.0008)
+				assert((cap - hit.position).dot(axis) > 0.002)
 		# Кромка не должна закрывать деления двух нижних шкал.
 		for x in [0.103, 0.015]:
 			for point: Vector3 in faces:
