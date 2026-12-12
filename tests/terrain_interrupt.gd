@@ -16,6 +16,7 @@ func _run() -> void:
 	var far := Vector2(edge, edge)
 	world.stream(origin)
 	_drain(world)
+	_check_border(world)
 	var expected := _digest(world, Vector2i.ZERO)
 	# Истёкший бюджет останавливает построение после первой строки.
 	world.stream(far)
@@ -44,3 +45,17 @@ func _drain(world: World) -> void:
 
 func _digest(world: World, key: Vector2i) -> int:
 	return hash(world._chunks[key].mesh.surface_get_arrays(0))
+
+# На общей границе не должно быть разрыва высоты, освещения или цвета.
+func _check_border(world: World) -> void:
+	var a = world._chunks[Vector2i.ZERO].mesh.surface_get_arrays(0)
+	var b = world._chunks[Vector2i.RIGHT].mesh.surface_get_arrays(0)
+	var cells := Terrain.GRID_N / World.CHUNKS
+	var width := cells + 1
+	assert(a[Mesh.ARRAY_VERTEX].size() == width * width)
+	assert(a[Mesh.ARRAY_INDEX].size() == 6 * cells * cells)
+	for j in width:
+		var k := cells * width + j
+		assert(a[Mesh.ARRAY_VERTEX][k].is_equal_approx(b[Mesh.ARRAY_VERTEX][j]))
+		assert(a[Mesh.ARRAY_NORMAL][k] == b[Mesh.ARRAY_NORMAL][j])
+		assert(a[Mesh.ARRAY_COLOR][k] == b[Mesh.ARRAY_COLOR][j])
