@@ -94,9 +94,11 @@ func _build_chart() -> void:
 	var n := Terrain.GRID_N
 	var side := n / 2 + 1
 	var img := Image.create_empty(side, side, false, Image.FORMAT_RGB8)
+	var heights := Terrain._hgrid
 	for x in side:
+		var row := x * 2 * (n + 1)
 		for z in side:
-			img.set_pixel(x, z, Chart._land_col(Terrain._hgrid[2 * (x * (n + 1) + z)]))
+			img.set_pixel(x, z, Chart._land_col(heights[row + 2 * z]))
 	_chart = ImageTexture.create_from_image(img)
 
 func _draw_chart(ru: bool) -> void:
