@@ -202,7 +202,7 @@ func new_campaign(world_seed: int, eco := 0, army := 0, terr := 0) -> void:
 		var c: Vector2 = entry[2]
 		regs.append({"uid": regs.size(), "side": entry[0], "type": entry[1], "center": [c.x, c.y],
 			"ammo": 1.0, "fuel": 1.0, "morale": 1.0, "fatigue": 0.0, "losses": 0, "units": units})
-	state = {"version": VERSION, "seed": world_seed, "created": Time.get_unix_time_from_system(),
+	state = {"version": VERSION, "seed": world_seed, "created": _free_timestamp(world_seed, int(Time.get_unix_time_from_system())),
 		"sorties": 0, "ledger": [], "money": [MONEY_START, MONEY_START], "log": [], "log_n": 0,
 		"war_clock": 0.0, "tick_n": 0, "conv_n": 0, "nodes": _default_nodes(),
 		"key_nodes": _default_key_nodes(), "over": {}, "tasks": [], "task_n": 0,
@@ -1867,6 +1867,18 @@ func _alive_count() -> int:
 			if bool(u["alive"]):
 				n += 1
 	return n
+
+# Имя файла хранит время с точностью до секунды. Не занимаем чужое
+# имя даже при наличии только резервной копии или журнала.
+static func _free_timestamp(world_seed: int, stamp: int) -> int:
+	while true:
+		var slot := "campaign_%d_%d" % [world_seed, stamp]
+		var path := SAVE_DIR + "/" + slot + ".json"
+		if not (FileAccess.file_exists(path) or FileAccess.file_exists(path + ".bak") \
+				or FileAccess.file_exists(path + ".tmp") or FileAccess.file_exists(LOG_DIR + "/" + slot + ".log")):
+			break
+		stamp += 1
+	return stamp
 
 func save_name() -> String:
 	return "campaign_%d_%d" % [int(state.get("seed", 0)), int(state.get("created", 0))]
