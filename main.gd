@@ -555,7 +555,8 @@ func _process(d: float) -> void:
 	view.update(d)
 	# стриминг рельефа (этап 11): чанки строятся/выгружаются вокруг игрока
 	if world != null and sim != null and sim.heli != null:
-		world.stream(Vector2(sim.heli.pos.x, sim.heli.pos.z))
+		var center: Vector3 = view.obs_pos if view.seat == Roles.Seat.OBSERVER else sim.heli.pos
+		world.stream(Vector2(center.x, center.z))
 	# потеря вертолёта в кампании: через пару секунд после крушения — возврат
 	# на карту планирования (итог вылета записывается, машина перегоняется на базу)
 	if started and campaign != null and not net.is_client() and sim != null and sim.heli != null:
