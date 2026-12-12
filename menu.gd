@@ -447,6 +447,14 @@ func _build_plan() -> VBoxContainer:
 	# ускорение войны на карте планирования: «+» шагает 2→4→8→16→32→64, «Сброс» → ×1
 	hb.add_child(btn("＋ ускорить", func(): _ff_step()))
 	hb.add_child(btn("Сброс", func(): _ff_reset()))
+	var save := btn("Сохранить и поставить на паузу", func():
+		_ff_reset()
+		save_requested.emit())
+	save.name = "SavePlan"
+	for button in [hb.get_child(0), hb.get_child(1), save]:
+		button.custom_minimum_size.x = 200
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hb.add_child(save)
 	v.add_child(btn("ВЫЛЕТ", func(): plan_launch.emit(_hard.button_pressed)))
 	v.add_child(btn("Назад", func(): _show("camp")))
 	return v
@@ -521,7 +529,7 @@ func show_plan(st: Dictionary, info := "") -> void:
 	_show("plan")
 	set_plan_data(st, info)
 
-# Обновление карты и сводки в открытом планировании (пушит main.gd, 5 раз/с)
+# Обновление карты и сводки в открытом планировании (при изменении кампании)
 func set_plan_data(st: Dictionary, info: String) -> void:
 	if plan_open:
 		plan_map.set_state(st, "")

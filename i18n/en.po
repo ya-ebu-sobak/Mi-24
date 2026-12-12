@@ -180,6 +180,9 @@ msgstr "Campaign paused"
 msgid "＋ ускорить"
 msgstr "+ Speed up"
 
+msgid "Сохранить и поставить на паузу"
+msgstr "Save and pause"
+
 msgid "Сброс"
 msgstr "Reset"
 

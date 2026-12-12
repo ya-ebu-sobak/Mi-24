@@ -346,6 +346,9 @@ func _on_campaign_save() -> void:
 	var dead: int = campaign.last_losses
 	var ok: bool = campaign.save()
 	_push_campaign()
+	if menu.plan_open:
+		menu.plan_info.text = (tr("сохранено") if ok else tr("НЕ сохранено")) + " · " + campaign.summary(true)
+		return
 	menu.set_status(tr("Итог записан: потерь %d · %s · %s · %s") % [dead, campaign.summary(true), campaign.title(), tr("сохранено") if ok else tr("НЕ сохранено")])
 
 # ---------------------------------------------------------------- ввод
@@ -456,6 +459,9 @@ func _war_ticks(dt: float) -> void:
 func _push_campaign() -> void:
 	if campaign == null or net.is_client():
 		return
+	# Обновляем сводку по изменению кампании, не затираем брифинг на паузе.
+	if menu != null and menu.plan_open:
+		menu.set_plan_data(campaign.state, campaign.summary(true))
 	net.push_campaign(campaign.map_view)
 
 # Клиент: применена дельта карты войны — обновить открытое планирование
@@ -500,6 +506,8 @@ func _on_save_finished(ok: bool) -> void:
 
 func _retry_save() -> void:
 	if campaign != null and not net.is_client() and campaign.save():
+		if menu.plan_open:
+			menu.plan_info.text = tr("сохранено") + " · " + campaign.summary(true)
 		menu.set_status(tr("сохранено"))
 		menu._refresh_saves()
 
@@ -602,7 +610,6 @@ func _plan_tick(d: float) -> void:
 				_spawn_convoy_spec(sp)
 			_war_over_note()
 			_push_campaign()
-	menu.set_plan_data(campaign.state, campaign.summary(true))
 
 # Живая карта войны в меню F1 (шаг 5): хост читает campaign.state,
 # клиент-наблюдатель — вид карты от хоста (этап 12)

@@ -24,6 +24,9 @@ func _check() -> void:
 		menu._create_campaign()
 		assert(menu.plan_open and menu.ff_label.text == paused and game._ff_acc == 0.0)
 		var slot: String = game.campaign.save_name()
+		var brief: String = menu.plan_info.text
+		game._plan_tick(0.1)
+		assert(menu.plan_info.text == brief)
 		game._plan_tick(1.0)
 		assert(game.campaign.state.war_clock == 0)
 		for speed in [2, 4, 8, 16, 32, 64]:
@@ -47,6 +50,23 @@ func _check() -> void:
 		assert(menu.ff_mult == 1 and menu.ff_label.text == paused and game._ff_acc == 0.0)
 		game._plan_tick(1.0)
 		assert(game.campaign.state.war_clock == 0)
+		menu._ff_step()
+		game._plan_tick(1.0)
+		var save := menu.find_child("SavePlan", true, false) as Button
+		save.pressed.emit()
+		assert(menu.ff_mult == 1 and menu.plan_info.text.begins_with(menu.tr("сохранено")))
+		game._plan_tick(1.0)
+		menu._show("camp")
+		menu._load_save(slot)
+		assert(game.campaign.state.war_clock == 120 and game.campaign.state.sorties == 0)
+		var tmp: String = game.Campaign.SAVE_DIR + "/" + slot + ".json.tmp"
+		assert(DirAccess.make_dir_absolute(tmp) == OK)
+		save.pressed.emit()
+		assert(menu.retry_save.visible and menu.plan_info.text.begins_with(menu.tr("НЕ сохранено")))
+		assert(DirAccess.remove_absolute(tmp) == OK)
+		menu.retry_save.pressed.emit()
+		assert(not menu.retry_save.visible and menu.plan_info.text.begins_with(menu.tr("сохранено")))
+		assert(game.campaign.state.sorties == 0)
 		for step in 6:
 			menu._ff_step()
 		game._plan_tick(0.5 / 64)
