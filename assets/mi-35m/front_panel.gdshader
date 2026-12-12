@@ -162,7 +162,7 @@ void fragment() {
 	}
 	// Тёмная ниша между центральным щитком и наклонной консолью.
 	if (left_panel) {
-		float seam = p.x - max(0.321, 0.676 + 0.75 * p.y);
+		float seam = p.x - 0.31948 - (p.y + 0.47269) * (p.y > -0.47269 ? 0.681 : 0.153);
 		paint *= mix(1.0, 0.085, smoothstep(-0.563, -0.54, p.y) * (1.0 - smoothstep(0.0, 0.005, seam)));
 	}
 	ALBEDO = paint * (0.97 + 0.06 * grain);

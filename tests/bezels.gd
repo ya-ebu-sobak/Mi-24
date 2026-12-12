@@ -75,6 +75,11 @@ func _check_grille(surface: TriangleMesh, faces: PackedVector3Array, start: int)
 	var normal := plane.normal
 	if normal.z > 0:
 		normal = -normal
+	for corner in [0, 1, 2, 5]:
+		var p := faces[panel + corner]
+		var hit := surface.intersect_segment(p, p-normal*0.005)
+		assert(not hit.is_empty(), "Край решётки вышел за основание")
+		assert(p.distance_to(hit.position) > 0.001)
 	for i in 13:
 		var rib := panel + (i+1)*6
 		for point in [faces[rib], faces[rib+2], (faces[rib]+faces[rib+2])*0.5]:

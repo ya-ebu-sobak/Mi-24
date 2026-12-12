@@ -149,14 +149,16 @@ static func _controls(st: SurfaceTool) -> void:
 	_grille(st)
 	_wall_block(st)
 	# Выступающий бортик над утопленным стыком.
-	var a := Vector3(0.451, -0.30, 3.864)
-	var b := Vector3(0.321, -0.4733, 3.8396)
-	var c := Vector3(0.321, -0.543, 3.7894)
-	var h := Vector3(-0.004, 0.004, -0.007)
-	var w := Vector3(0.005, 0, -0.0034)
+	var a := Vector3(0.4500, -0.2810, 3.8769)
+	var b := Vector3(0.31948, -0.47269, 3.84093)
+	var c := Vector3(0.30542, -0.56443, 3.78238)
+	var h := Vector3(-0.004, 0.004, -0.011)
+	var w := Vector3(0.005, -0.001, -0.004)
+	var inner := Vector3(-0.004, 0.001, -0.001)
 	for span in [[a, b], [b, c]]:
 		var start: Vector3 = span[0]
 		var end: Vector3 = span[1]
+		_quad(st, start+h+inner, end+h+inner, end+h, start+h, Color("0e0f11"))
 		_quad(st, start-h, end-h, end+h, start+h, Color("0e0f11"))
 		_quad(st, start+h, end+h, end+h+w, start+h+w, Color("424348"))
 		_quad(st, start+w-h, end+w-h, end+w+h, start+w+h, Color("1f2022"))
@@ -355,20 +357,20 @@ static func _rivet(st: SurfaceTool, center: Vector3, u: Vector3, v: Vector3, nor
 
 # Единый корпус перекрывает выступ снизу консоли. Все рёбра в одной плоскости.
 static func _grille(st: SurfaceTool) -> void:
-	var center := Vector3(0.414, -0.565, 3.702)
-	var u := Vector3(-0.055, -0.007, 0.0321)
-	var v := Vector3(0, -0.027, -0.0113)
-	var depth := u.cross(v).normalized() * 0.016
+	var center := Vector3(0.4006, -0.5647, 3.7160)
+	var u := Vector3(-0.039, -0.0015, 0.0223)
+	var v := Vector3(-0.00326, -0.0218, -0.0072)
+	var depth := u.cross(v).normalized() * 0.005
 	var corners := [-u-v, u-v, u+v, v-u]
 	for i in 4:
 		var a: Vector3 = center + corners[i]
 		var b: Vector3 = center + corners[(i+1)%4]
 		_quad(st, a, b, b+depth, a+depth, Color("18191b"))
-		_quad(st, a, b, center+corners[(i+1)%4]*0.91-depth*0.08,
-			center+corners[i]*0.91-depth*0.08, Color("393b3f"))
+		_quad(st, a, b, center+corners[(i+1)%4]*0.91-depth*0.22,
+			center+corners[i]*0.91-depth*0.22, Color("393b3f"))
 	_quad(st, center-u-v, center+u-v, center+u+v, center-u+v, Color("111214"))
 	for i in 13:
-		var p := center + u * ((i - 6) * 0.136) - depth * 0.06
+		var p := center + u * ((i - 6) * 0.136) - depth * 0.192
 		var w := u * 0.034
 		var h := v * 0.79
 		_quad(st, p-w-h, p+w-h, p+w+h, p-w+h, Color("393b3e"))
