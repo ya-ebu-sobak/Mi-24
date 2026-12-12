@@ -96,7 +96,7 @@ func is_client() -> bool:
 	return mode == Mode.CLIENT
 
 func status_text() -> String:
-	return status
+	return tr(status)
 
 func _ready() -> void:
 	multiplayer.peer_connected.connect(_on_peer_connected)
@@ -111,14 +111,14 @@ func host_game(port: int, seat: int = Roles.Seat.PILOT) -> bool:
 	_close_peer()
 	var peer := ENetMultiplayerPeer.new()
 	if peer.create_server(port, MAX_CLIENTS) != OK:
-		status = "Кооп: не удалось открыть порт %d" % port
+		status = tr("Кооп: не удалось открыть порт %d") % port
 		state_changed.emit()
 		return false
 	multiplayer.multiplayer_peer = peer
 	mode = Mode.HOST
 	role = seat
 	state = State.HOSTING
-	status = "Кооп: хост (%s), порт %d — ждём напарника" % [_seat_name(seat), port]
+	status = tr("Кооп: хост (%s), порт %d — ждём напарника") % [_seat_name(seat), port]
 	_apply_role_flags()
 	state_changed.emit()
 	return true
@@ -127,18 +127,18 @@ func join_game(ip: String, port: int) -> void:
 	_close_peer()
 	var peer := ENetMultiplayerPeer.new()
 	if peer.create_client(ip, port) != OK:
-		status = "Кооп: неверный адрес %s:%d" % [ip, port]
+		status = tr("Кооп: неверный адрес %s:%d") % [ip, port]
 		state_changed.emit()
 		return
 	multiplayer.multiplayer_peer = peer
 	mode = Mode.CLIENT
 	role = Roles.Seat.GUNNER   # место назначит хост (событие "w") — хостит пилот или стрелок
 	state = State.CONNECTING
-	status = "Кооп: подключение к %s:%d…" % [ip, port]
+	status = tr("Кооп: подключение к %s:%d…") % [ip, port]
 	state_changed.emit()
 
 func _seat_name(seat: int) -> String:
-	return "пилот" if seat == Roles.Seat.PILOT else "стрелок"
+	return tr("пилот") if seat == Roles.Seat.PILOT else tr("стрелок")
 
 # Место напарника: в кабине двое — если хост не пилот, клиент пилот (и наоборот)
 func _remote_seat() -> int:
@@ -176,7 +176,7 @@ func _on_peer_connected(id: int) -> void:
 	if mode != Mode.HOST:
 		return
 	state = State.IN_GAME
-	status = "Кооп: %s на борту" % _seat_name(_remote_seat())
+	status = tr("Кооп: %s на борту") % _seat_name(_remote_seat())
 	# мир (расстановка полков/кампания), место клиента и карта войны должны
 	# прийти до снапшотов: пары [hp, aux] по индексам, клиент должен знать свою роль
 	if world_info != "":
@@ -195,7 +195,7 @@ func _on_peer_disconnected(_id: int) -> void:
 		return
 	remote_actions = {}
 	state = State.HOSTING
-	status = "Кооп: хост (%s) — напарник отключился, ждём" % _seat_name(role)
+	status = tr("Кооп: хост (%s) — напарник отключился, ждём") % _seat_name(role)
 	state_changed.emit()
 
 func _on_connected() -> void:
@@ -354,10 +354,10 @@ func _rpc_event(kind: String, pos: Vector3, vel: Vector3, dir: Vector3 = Vector3
 				if s != role:
 					role = s
 					_apply_role_flags()
-					status = "Кооп: %s на борту" % _seat_name(role)
+					status = tr("Кооп: %s на борту") % _seat_name(role)
 					state_changed.emit()
-				elif status != "Кооп: %s на борту" % _seat_name(role):
-					status = "Кооп: %s на борту" % _seat_name(role)
+				elif status != tr("Кооп: %s на борту") % _seat_name(role):
+					status = tr("Кооп: %s на борту") % _seat_name(role)
 					state_changed.emit()
 		"k":
 			# киллфид хоста: только убийства игроками (kind в data, кто убил в shell)

@@ -311,6 +311,7 @@ func build_menu() -> void:
 	# панель не влезает в окно целиком — делаем её прокручиваемой, высоту ограничивает _process
 	menu_scroll = ScrollContainer.new()
 	menu_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	menu_scroll.follow_focus = true
 	menu.add_child(menu_scroll)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
@@ -750,17 +751,17 @@ func _process(_d: float) -> void:
 	adi.roll = roll
 	if menu_open:
 		# панель не выше окна, иначе нижние настройки обрезаются
-		var max_h: float = maxf(center.size.y - 32.0, 200.0)
+		var max_h: float = maxf(get_viewport_rect().size.y - 32.0, 200.0)
 		var need: float = menu_v.get_combined_minimum_size().y
 		menu_scroll.custom_minimum_size.y = minf(need, max_h)
 		ctl.update_bind()
-		dev_btn.text = "Устройство: " + ctl.device_name() + "  (нажми, чтобы сменить)"
+		dev_btn.text = tr("Устройство: ") + ctl.device_name() + tr("  (нажми, чтобы сменить)")
 		for a in Ctl.ORDER:
-			bind_btns[a].text = "Двигайте ось…" if ctl.binding == a else "Назначить (ось %d)" % ctl.map[a].axis
+			bind_btns[a].text = tr("Двигайте ось…") if ctl.binding == a else tr("Назначить (ось %d)") % ctl.map[a].axis
 		if net_status != null and game != null and game.net != null:
 			net_status.text = game.net.status_text()
 			if game.net.ping_ms >= 0:
-				net_status.text += "  ·  пинг %d мс" % game.net.ping_ms
+				net_status.text += tr("  ·  пинг %d мс") % game.net.ping_ms
 	_update_glass_cache()
 	queue_redraw()
 	

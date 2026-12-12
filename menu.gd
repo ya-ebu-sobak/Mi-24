@@ -367,7 +367,7 @@ func _build_plan() -> VBoxContainer:
 	plan_info.custom_minimum_size = Vector2(700, 0)
 	v.add_child(plan_info)
 	plan_map = Map.new()
-	plan_map.custom_minimum_size = Vector2(860, 460)
+	plan_map.custom_minimum_size = Vector2(860, 390)
 	plan_map.set_editable(true)   # командирская карта (этап 10): клики — приказы
 	plan_map.commander_order.connect(func(uid, order, goal): commander_order.emit(uid, order, goal))
 	plan_map.supply_prio.connect(func(uid): supply_prio.emit(uid))
