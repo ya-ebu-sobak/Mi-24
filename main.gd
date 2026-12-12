@@ -1,4 +1,4 @@
-successfully downloaded text file (SHA: c9cfb6b51a5bfc78c6f26d7b470188c512c7d80f)extends Node3D
+extends Node3D
 # Ми-24 от первого лица. Точка сборки: создаёт модули и роутит события ввода.
 # Симуляция — sim.gd (шагается словарями действий), локальная картина — view.gd,
 # ввод -> действия роли — roles.gd, транспорт коопа — net.gd, декорации — world.gd.

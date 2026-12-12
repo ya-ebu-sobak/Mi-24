@@ -1,4 +1,4 @@
-successfully downloaded text file (SHA: c0648fac18950db9fcf5d5a123f864deb37bfd2c)extends Node3D
+extends Node3D
 # Вооружение: неуправляемые ракеты С-8 в двух блоках на пилонах, подвижная пушка
 # (фугасные/бронебойные снаряды, переключение на F) и ПТУР у стрелка.
 

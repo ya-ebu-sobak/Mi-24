@@ -1,4 +1,4 @@
-successfully downloaded text file (SHA: c2a61507d13d3c4b1487f2a530cfddb7e8bbd4dd)extends RefCounted
+extends RefCounted
 # Боевая модель повреждений Ми-24. Узлы: два двигателя, несущий ротор, хвост
 # (рулевой винт и его передача), турель. Состояние узла — «живучесть» 0..1
 # (1 — цел, 0 — разрушен). Модель знают только sim/heli/weapons/net;
@@ -63,8 +63,8 @@ func hit_near(local_p: Vector3, radius: float, dmg: float) -> bool:
 # Единственный оставшийся двигатель выдаёт чуть меньше номинала, аварийная
 # форсировка почти компенсирует; оба разрушены — тяги нет.
 func thrust_factor() -> float:
-	var l := cond[Part.ENGINE_L]
-	var r := cond[Part.ENGINE_R]
+	var l: float = cond[Part.ENGINE_L]
+	var r: float = cond[Part.ENGINE_R]
 	if l <= 0.0 and r <= 0.0:
 		return 0.0
 	var c: float = 0.5 + (l + r) * 0.25

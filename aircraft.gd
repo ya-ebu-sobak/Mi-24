@@ -1,4 +1,4 @@
-successfully downloaded text file (SHA: 059f50f4c2f78352b2b5c61a5ac86dc1d7bb74bf)extends RefCounted
+extends RefCounted
 # Реестр играемых машин (подготовка к Су-25СМ3 и Су-30): id, название, число мест,
 # пути к моделям в assets и режимы. Симуляция и view читают отсюда — добавление
 # новой машины не должно трогать код меню/сети.
