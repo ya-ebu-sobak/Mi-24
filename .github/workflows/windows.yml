@@ -31,7 +31,7 @@ jobs:
           test -f ~/.local/share/godot/export_templates/4.7.stable/windows_release_x86_64.exe
 
       - name: Import assets
-        run: godot --headless --import
+        run: tools/import.sh
 
       - name: Проверить запуск и кампанию
         run: tools/check.sh
