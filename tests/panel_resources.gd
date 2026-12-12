@@ -8,6 +8,15 @@ func _initialize() -> void:
 	assert(cockpit.build())
 	assert(ResourceLoader.has_cached(cockpit.PANEL_FINISH) == enabled)
 	assert(ResourceLoader.has_cached(cockpit.PANEL_SHADER) == enabled)
+	if enabled:
+		var texture := load(cockpit.PANEL_FINISH) as Texture2D
+		var image := texture.get_image()
+		assert(image.get_size() == Vector2i(2560, 1200))
+		# У каждой шкалы справа видна светлая риска над тёмной ступицей.
+		for hub: Vector2i in [Vector2i(1042, 109), Vector2i(998, 212), Vector2i(1087, 213),
+				Vector2i(999, 300), Vector2i(1087, 300)]:
+			var mark := image.get_pixelv((hub + Vector2i(0, -30)) * 2)
+			assert(mark.get_luminance() > image.get_pixelv(hub * 2).get_luminance() + 0.3)
 	cockpit.free()
 	print("RESOURCES_OK")
 	quit()
