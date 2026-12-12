@@ -501,5 +501,14 @@ msgstr "Water ripples"
 msgid "Новая отделка кабины"
 msgstr "New cockpit finish"
 
+msgid "Экран полёта и карты"
+msgstr "Flight display and map"
+
+msgid "Сначала включите новую отделку кабины"
+msgstr "Enable the new cockpit finish first"
+
+msgid "Включено при запуске игры"
+msgstr "Enabled at launch"
+
 msgid "Отключено при запуске игры"
 msgstr "Disabled at launch"

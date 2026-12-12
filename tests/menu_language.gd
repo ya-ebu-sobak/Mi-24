@@ -37,6 +37,8 @@ func _check() -> void:
 		assert(TranslationServer.get_locale() == ("en" if english else "ru"))
 		assert(menu.tr("Кампания…") == ("Campaign…" if english else "Кампания…"))
 		assert(menu.tr("Назад") == ("Back" if english else "Назад"))
+		var display: CheckBox = menu._pages.graphics.details.flight_display
+		assert(display.tr(display.text) == ("Flight display and map" if english else "Экран полёта и карты"))
 		for page in menu._pages:
 			menu._show(page)
 			for frame in 3:

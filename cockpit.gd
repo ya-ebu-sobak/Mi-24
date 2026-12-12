@@ -330,8 +330,7 @@ func _panel_surface(mesh: Mesh) -> int:
 func _fix(n: Node) -> void:
 	if n is MeshInstance3D and n.mesh != null:
 		var panel := _panel_surface(n.mesh)
-		var use_finish := panel >= 0 and not OS.get_cmdline_user_args().has("--original-panel") \
-				and Scenery.preference("panel")
+		var use_finish := panel >= 0 and Scenery.enabled("panel")
 		for i in n.mesh.get_surface_count():
 			var src: Material = n.mesh.surface_get_material(i)
 			var m: StandardMaterial3D
@@ -355,7 +354,10 @@ func _fix(n: Node) -> void:
 				var finish := ShaderMaterial.new()
 				finish.shader = load(PANEL_SHADER)
 				finish.set_shader_parameter("finish", load(PANEL_FINISH))
-				if OS.get_cmdline_user_args().has("--flight-display"):
+				var cfg := ConfigFile.new()
+				cfg.load(Scenery.PATH)
+				var saved_display = cfg.get_value("scenery", "flight_display", false)
+				if OS.get_cmdline_user_args().has("--flight-display") or (saved_display is bool and saved_display):
 					flight_display = _make_display()
 					finish.set_shader_parameter("flight", flight_display.get_parent().get_texture())
 					finish.set_shader_parameter("show_flight", true)
