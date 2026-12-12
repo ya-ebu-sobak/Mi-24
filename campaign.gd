@@ -1909,6 +1909,15 @@ static func _read_save(path: String) -> Dictionary:
 		for item in data.get(key, []):
 			if not item is Dictionary:
 				return {}
+	# Состав нужен и в старых сейвах. Иначе файл пройдёт загрузку, а при
+	# следующей записи вытеснит исправную резервную копию.
+	for reg in data["regiments"]:
+		if not reg.get("units") is Array:
+			return {}
+		for unit in reg["units"]:
+			if not unit is Dictionary or typeof(unit.get("uid")) not in [TYPE_INT, TYPE_FLOAT] \
+					or not unit.get("kind") is String or not unit.get("alive") is bool:
+				return {}
 	return data
 
 signal save_finished(ok: bool)
