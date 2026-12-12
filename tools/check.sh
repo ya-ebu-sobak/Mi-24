@@ -32,3 +32,4 @@ run_check bezels BEZELS_OK
 run_check bezels BEZELS_OK --original-panel
 run_check scenery SCENERY_OK
 run_check scenery SCENERY_OK --no-clouds --simple-water --original-panel
+run_check session SESSION_OK 2
