@@ -1,11 +1,21 @@
 #!/usr/bin/env bash
-# Проверка после импорта ресурсов в Godot 4.7 (Linux).
+# Проверки после импорта ресурсов в Godot 4.7 (Linux).
 set -eu
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-export HOME="$tmp" XDG_DATA_HOME="$tmp/data" XDG_CACHE_HOME="$tmp/cache" XDG_CONFIG_HOME="$tmp/config" MI24_TEST=1
-timeout 90 godot --headless --quit-after 300 -s res://tests/campaign.gd >"$tmp/log" 2>&1 || { cat "$tmp/log"; exit 1; }
-cat "$tmp/log"
-if grep -q 'ERROR:' "$tmp/log"; then exit 1; fi
-grep -qx CAMPAIGN_OK "$tmp/log"
+export HOME="$tmp" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache"
+
+# Каждый тест получает пустой каталог сохранений, даже если предыдущий оставил файлы.
+run_check() {
+    local test_name=$1 marker=$2
+    export XDG_DATA_HOME="$tmp/$test_name"
+    export MI24_TEST_DIR="$XDG_DATA_HOME"
+    timeout 90 godot --headless --quit-after 300 -s "res://tests/$test_name.gd" >"$tmp/log" 2>&1 || { cat "$tmp/log"; exit 1; }
+    cat "$tmp/log"
+    if grep -q 'ERROR:' "$tmp/log"; then exit 1; fi
+    grep -qx "$marker" "$tmp/log"
+}
+
+MI24_TEST=1 run_check campaign CAMPAIGN_OK
+run_check save_integrity SAVE_OK
