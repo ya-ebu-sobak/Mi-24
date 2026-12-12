@@ -7,7 +7,7 @@ func _initialize() -> void:
 	var body := cockpit.get_child(0)
 	var rims := body.get_node_or_null("Bezels") as MeshInstance3D
 	if OS.get_cmdline_user_args().has("--original-panel"):
-		assert(rims == null)
+		assert(rims == null and not body.has_node("Bridge"))
 	else:
 		assert(rims != null and rims.mesh.get_surface_count() == 1)
 		var faces := rims.mesh.get_faces()
@@ -27,9 +27,17 @@ func _initialize() -> void:
 		_check_arch(body.mesh, arch)
 		# Каждая кнопка должна выходить из панели, а не висеть или тонуть в ней.
 		var surface := TriangleMesh.new()
-		assert(surface.create_from_faces(body.mesh.get_faces()))
+		var bridge: PackedVector3Array = body.get_node("Bridge").mesh.get_faces()
+		assert(bridge.size() == 12)
+		for i in [0, 6]:
+			var span := bridge[i + 1] - bridge[i]
+			assert(absf(span.y) < 0.00011 and absf(span.x + span.z) < 0.00011 and span.x < -0.02)
+		assert(bridge[5].is_equal_approx(bridge[6]) and bridge[2].is_equal_approx(bridge[7]))
+		assert(surface.create_from_faces(bridge))
 		_check_grille(surface, faces, end_keys)
 		for start in range(front, end_keys, 66):
+			if start == front + 14 * 66:
+				assert(surface.create_from_faces(body.mesh.get_faces()))
 			if start == wall:
 				assert(surface.create_from_faces(block))
 			var socket := (faces[start + 48] + faces[start + 50]) * 0.5
