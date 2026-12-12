@@ -500,7 +500,18 @@ func load_world(world_seed: int, specs: Array = []) -> void:
 	_clear_world()
 	spawn(world_seed, specs)
 
+# Разрываем циклы ссылок между полками и их юнитами при замене мира и удалении узла.
+func _release_units() -> void:
+	for reg in regiments:
+		reg.units.clear()
+		reg.enemy = null
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		_release_units()
+
 func _clear_world() -> void:
+	_release_units()
 	for tg in targets:
 		tg.node.queue_free()
 	targets.clear()
