@@ -12,6 +12,7 @@ var point := START
 var running := false
 var ready_to_move := false
 var loaded := false
+var curtain := ColorRect.new()
 var status := Label.new()
 var english := false
 
@@ -24,6 +25,9 @@ func _ready() -> void:
 	camera.far = 12500
 	camera.fov = 39
 	camera.current = true
+	curtain.color = Color("0d1927")
+	add_child(curtain)
+	curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var panel := PanelContainer.new()
 	panel.position = Vector2(18, 18)
 	var style := StyleBoxFlat.new()
@@ -32,6 +36,12 @@ func _ready() -> void:
 	panel.add_theme_stylebox_override("panel", style)
 	add_child(panel)
 	panel.add_child(status)
+	_loading()
+
+func _loading() -> void:
+	running = false
+	ready_to_move = false
+	curtain.show()
 	status.text = "Split   /   48 × 48 km     ·     Loading…" if english else "Сплит   /   48 × 48 км     ·     Загрузка…"
 
 func start(path: String) -> void:
@@ -55,6 +65,7 @@ func _process(delta: float) -> void:
 	if not ready_to_move:
 		if not world._chunk_queue.is_empty():
 			return
+		curtain.hide()
 		ready_to_move = true
 		running = true
 		_caption()
@@ -83,11 +94,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		finished.emit()
 	elif ready_to_move and event.keycode == KEY_SPACE:
 		if not running and point.x >= LIMIT:
-			ready_to_move = false
+			_loading()
 			_move(START - point)
 			return
 		running = not running
 		_caption()
 	elif ready_to_move and event.keycode == KEY_HOME:
-		ready_to_move = false
+		_loading()
 		_move(START - point)

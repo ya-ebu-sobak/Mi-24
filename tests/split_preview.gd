@@ -14,6 +14,14 @@ func _run() -> void:
 	root.add_child(game)
 	var preview = game.get_child(0)
 	assert(game.sim == null and game.campaign == null)
+	# Одна точка острова и одна точка воды в окружении суши.
+	for island in [true, false]:
+		var grid := PackedFloat32Array()
+		grid.resize(25)
+		grid.fill(-7.0 if island else 9.0)
+		grid[12] = 2.0 if island else -7.0
+		preview.world._smooth_coast(grid, 4)
+		assert((grid[12] > preview.Terrain.WATER_LEVEL) == island)
 	if OS.get_cmdline_user_args().has("--expect-split"):
 		assert(preview.loaded)
 		for i in 500:
@@ -31,8 +39,19 @@ func _run() -> void:
 		assert(preview.running and preview.point.x > point.x)
 		preview._move(Vector2(100000, -100000))
 		assert(preview.point == Vector2(preview.LIMIT, -preview.LIMIT))
+		for i in 500:
+			await process_frame
+			if preview.world._chunk_queue.is_empty():
+				break
+		assert(preview.world._chunk_queue.is_empty() and not preview.curtain.visible)
 		_key(KEY_HOME)
-		assert(preview.point == preview.START)
+		assert(preview.point == preview.START and preview.curtain.visible and not preview.running)
+		for i in 500:
+			await process_frame
+			if preview.ready_to_move:
+				break
+		assert(preview.running and not preview.curtain.visible)
+		assert(preview.world._chunks.has(preview.world._stream_cell))
 	else:
 		assert(not preview.loaded and preview.world._chunks.is_empty())
 	_key(KEY_ESCAPE)
