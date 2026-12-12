@@ -9,7 +9,7 @@ const ROAD_HALF := 5.0
 const DECK_HALF := 6.5
 # Чанковый рельеф (этап 11 плана §14): карта делится на CHUNKS×CHUNKS чанков,
 # вокруг игрока держатся готовые чанки (STREAM_RADIUS по/manhattan), дальние
-# выгружаются. Чанк строится не быстрее одного за кадр — без фризов.
+# выгружаются. Построение одного чанка может занять несколько кадров.
 const CHUNKS := 6
 const STREAM_RADIUS := 2
 
@@ -54,35 +54,40 @@ func stream(p: Vector2) -> void:
 		return Vector2(a).distance_to(Vector2(ci)) < Vector2(b).distance_to(Vector2(ci)))
 	_chunk_queue = want
 
-# Строим чанки в рамках кадра: бюджет ~7 мс — при быстрой сборке успевают 2-3
-# чанка за кадр, тяжёлый первый чанк не фризит (раньше был жёсткий 1/кадр,
-# и стартовая прогрузка 25 чанков подвисала на секунды).
-const CHUNK_BUDGET_MS := 7.0
+# Проверяем бюджет между рядами, а не только между целыми чанками.
+const CHUNK_BUDGET_US := 5500
+const CHUNK_COMMIT_US := 4000
+var _pending := Vector2i(-1, -1)
+var _row := 0
+var _surface: SurfaceTool
+var _paint := RandomNumberGenerator.new()
 
 func _process(_d: float) -> void:
-	if _chunk_queue.is_empty():
-		return
-	var t0 := Time.get_ticks_usec()
-	while not _chunk_queue.is_empty() and (Time.get_ticks_usec() - t0) < CHUNK_BUDGET_MS * 1000.0:
-		var key: Vector2i = _chunk_queue.pop_front()
-		if _chunks.has(key):
-			continue
-		_build_chunk(key.x, key.y)
+	var deadline := Time.get_ticks_usec() + CHUNK_BUDGET_US
+	while not _chunk_queue.is_empty() and Time.get_ticks_usec() < deadline:
+		var key: Vector2i = _chunk_queue.front()
+		if not _chunks.has(key) and not _build_chunk(key.x, key.y, deadline):
+			return
+		_chunk_queue.pop_front()
 
-func _build_chunk(cx: int, cz: int) -> void:
+func _build_chunk(cx: int, cz: int, deadline: int) -> bool:
 	var cells := Terrain.GRID_N / CHUNKS      # ячеек чанка (GRID_N кратен CHUNKS)
 	var step := Terrain.SIZE / float(Terrain.GRID_N)
 	var x0 := -Terrain.SIZE / 2.0 + cx * cells * step
 	var z0 := -Terrain.SIZE / 2.0 + cz * cells * step
 	# детерминированная покраска: seed от координат чанка, не от порядка стриминга
-	rng.seed = _world_seed * 7919 + cx * 131 + cz * 613
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	if _surface == null or _pending != Vector2i(cx, cz):
+		_pending = Vector2i(cx, cz)
+		_row = 0
+		_paint.seed = _world_seed * 7919 + cx * 131 + cz * 613
+		_surface = SurfaceTool.new()
+		_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st := _surface
 	# высоты берём из кэша сетки (build() уже посчитал Terrain.height для всех
 	# узлов): 4 дорогих вызова высоты на ячейку заменяются чтением массива
 	var n1 := Terrain.GRID_N + 1
 	var hs := _hs
-	for i in cells:
+	for i in range(_row, cells):
 		var gi := (cx * cells + i) * n1 + cz * cells
 		var xa := x0 + i * step
 		for j in cells:
@@ -93,12 +98,20 @@ func _build_chunk(cx: int, cz: int) -> void:
 			var d := Vector3(xa + step, hs[gi + n1 + j + 1], za + step)
 			tri(st, a, b, c)
 			tri(st, b, d, c)
+		_row = i + 1
+		if Time.get_ticks_usec() >= deadline:
+			return false
+	# Оставляем время на нормали и передачу меша в движок.
+	if Time.get_ticks_usec() + CHUNK_COMMIT_US > deadline:
+		return false
 	st.generate_normals()
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
 	mi.material_override = _tm
 	add_child(mi)
 	_chunks[Vector2i(cx, cz)] = mi
+	_surface = null
+	return true
 
 func tcol(h: float) -> Color:
 	var c: Color
@@ -116,7 +129,7 @@ func tcol(h: float) -> Color:
 		c = Color("7b7466")                  # камень
 	else:
 		c = Color("cfd4d8")                  # снег
-	var k := rng.randf_range(0.93, 1.07)
+	var k := _paint.randf_range(0.93, 1.07)
 	return Color(c.r * k, c.g * k, c.b * k)
 
 func tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
@@ -134,6 +147,7 @@ func _flat_spot(x: float, z: float, d := 40.0, maxd := 16.0) -> bool:
 		and absf(Terrain.height(x, z - d) - h0) < maxd
 
 func build(world_seed: int) -> void:
+	_surface = null
 	_world_seed = world_seed
 	rng.seed = world_seed
 	var env := Environment.new()
