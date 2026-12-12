@@ -34,6 +34,8 @@ var _pages := {}
 var _bind_btns := {}
 var _save_list: VBoxContainer
 var _save_btn: Button
+# На одном уровне с меню, чтобы сообщение было видно и во время игры.
+var retry_save := Button.new()
 var _del_btn: Button
 var _del_arm := false           # подтверждение «удалить все кампании» вторым нажатием
 var _status: Label
@@ -57,6 +59,10 @@ var _new_vals := {}           # подписи значений ползунко
 const LANGUAGE_PATH := "user://language.cfg"
 
 func _ready() -> void:
+	retry_save.text = "Не сохранено. Повторить запись"
+	retry_save.position = Vector2(8, 8)
+	retry_save.hide()
+	add_child(retry_save)
 	var cfg := ConfigFile.new()
 	var english: bool = cfg.load(LANGUAGE_PATH) == OK and cfg.get_value("ui", "locale", "ru") == "en"
 	TranslationServer.set_locale("en" if english else "ru")

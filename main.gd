@@ -20,7 +20,15 @@ var roles
 var net
 var view
 var menu                           # menu.gd — главное меню (стартовый экран)
-var campaign                       # campaign.gd — активная кампания; null вне кампании
+var campaign:
+	set(value):
+		if campaign != null:
+			campaign.save_finished.disconnect(_on_save_finished)
+		campaign = value
+		if campaign != null:
+			campaign.save_finished.connect(_on_save_finished)
+		if menu != null:
+			menu.retry_save.hide()
 var started := false               # игра стоит, пока в главном меню не выбран режим
 var hardcore := false              # хардкор (шаг 6): без меток; карта войны — в режиме разведки
 var time_k := 1.0                  # ускорение времени (R): 1 — обычно, 2 — весь мир вдвое быстрее
@@ -50,6 +58,8 @@ func _ready() -> void:
 	menu.bindings = roles.bindings
 	menu.comfort_changed.connect(view.set_comfort)
 	view.hud.add_child(menu)
+	menu.retry_save.reparent(view.hud, false)
+	menu.retry_save.pressed.connect(_retry_save)
 	menu.mode_selected.connect(_on_mode_selected)
 	menu.join_requested.connect(_on_menu_join)
 	menu.host_requested.connect(_on_menu_host)
@@ -449,6 +459,15 @@ func _spawn_convoy_spec(sp: Dictionary) -> void:
 	net.send_convoy(sp)
 	_update_world_info()
 
+# Повторяем только запись на диск, не подводим итоги ещё раз.
+func _on_save_finished(ok: bool) -> void:
+	menu.retry_save.visible = not ok
+
+func _retry_save() -> void:
+	if campaign != null and not net.is_client() and campaign.save():
+		menu.set_status(tr("сохранено"))
+		menu._refresh_saves()
+
 # Конец войны (этап 6): первый такт/ускорение с итогом — автосейв и статус
 func _war_over_note() -> void:
 	if campaign == null or net.is_client() or _war_over_seen:
@@ -456,8 +475,8 @@ func _war_over_note() -> void:
 	if campaign.war_over().is_empty():
 		return
 	_war_over_seen = true
-	campaign.save()
-	menu.set_status(campaign.war_over_text(campaign.state, true) + tr(" · итог записан"))
+	var ok: bool = campaign.save()
+	menu.set_status(campaign.war_over_text(campaign.state, true) + (" · " + tr("сохранено") if ok else " · " + tr("НЕ сохранено")))
 
 var _war_over_seen := false       # конец войны уже отмечен (сейв и статус)
 
@@ -466,10 +485,8 @@ func campaign_surrender() -> void:
 	if campaign == null or net.is_client() or not campaign.war_over().is_empty():
 		return
 	campaign.surrender()
-	campaign.save()
-	_war_over_seen = true
+	_war_over_note()
 	_push_campaign()
-	menu.set_status(campaign.war_over_text(campaign.state, true) + tr(" · итог записан"))
 
 # Возврат в планирование из вылета (этап 7, hud.plan_btn): проверка «не под огнём
 # и на своей территории», перегон вертолёта на ближайшую дружественную базу без
