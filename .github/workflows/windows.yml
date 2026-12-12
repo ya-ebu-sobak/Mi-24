@@ -41,6 +41,20 @@ jobs:
           mkdir -p build
           godot --headless --export-release "Windows Desktop" build/Mi24.exe
 
+      # На Linux читаем ресурсы из готового EXE. Сам код Windows здесь не запускается.
+      - name: Проверить запуск игры из данных внутри Mi24.exe
+        run: |
+          set -eu
+          exe="$PWD/build/Mi24.exe"
+          test -s "$exe"
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          cd "$tmp"
+          export HOME="$tmp" XDG_DATA_HOME="$tmp/data" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache"
+          timeout 90 godot --headless --verbose --main-pack "$exe" --quit-after 10 > game.log 2>&1 || { tail -n 60 game.log; exit 1; }
+          if grep -F 'ERROR:' game.log; then exit 1; fi
+          grep -F "res://main.tscn" game.log
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
