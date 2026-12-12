@@ -523,6 +523,14 @@ func war_tick(dt: float, sim_clock: float, live_regs: Array = [], player_pos = n
 		return launched
 	state["war_clock"] = float(state.get("war_clock", 0.0)) + dt
 	_tick_acc += dt
+	# На границе минуты два счётчика могут разойтись на долю микросекунды.
+	# Лишь у самой границы убираем погрешность, сохраняя настоящий остаток.
+	if absf(_tick_acc - TICK) <= 0.000001:
+		_tick_acc = TICK
+		var clock := float(state["war_clock"])
+		var boundary := snappedf(clock, TICK)
+		if absf(clock - boundary) <= 0.000001:
+			state["war_clock"] = boundary
 	while _tick_acc >= TICK:
 		_tick_acc -= TICK
 		launched.append_array(_run_tick(sim_clock + CONVOY_DELAY, _positions(live_regs), player_pos))

@@ -92,15 +92,25 @@ func _check_clock() -> void:
 	var live := Campaign.new()
 	live.new_campaign(42)
 	var loaded := Campaign.new()
-	for minute in 5:
+	for minute in 15:
 		for frame in range(7200 if minute == 0 else 7199):
 			live.war_tick(1.0 / 120, 0.0)
+		assert(live.state.war_clock == (minute + 1) * 60.0)
+		assert(live.state.tick_n == minute + 1)
 		assert(live.save())
 		assert(loaded.load_save(live.save_name()))
 		loaded.war_tick(1.0 / 120, 0.0)
 		live.war_tick(1.0 / 120, 0.0)
 		assert(loaded.state.tick_n == live.state.tick_n)
 		assert(absf(loaded._tick_acc - live._tick_acc) < 0.000001)
+	# Настоящая доля секунды не должна исчезать при округлении.
+	var partial := Campaign.new()
+	partial.new_campaign(42)
+	partial.war_tick(59.9999, 0.0)
+	assert(partial.state.tick_n == 0)
+	partial.war_tick(0.0002, 0.0)
+	assert(partial.state.tick_n == 1 and absf(partial._tick_acc - 0.0001) < 1e-9)
+	assert(absf(partial.state.war_clock - 60.0001) < 1e-9)
 	# Такт уже выполнен, но общее время чуть меньше минуты.
 	live.state.war_clock = 59.99999999
 	live.state.tick_n = 1
