@@ -26,6 +26,13 @@ func _check() -> void:
 		var menu := Menu.new()
 		root.add_child(menu)
 		var selector := menu.find_child("Language", true, false) as OptionButton
+		var aircraft := menu.find_child("Aircraft", true, false) as OptionButton
+		assert(aircraft.selected == 0 and not aircraft.is_item_disabled(0))
+		for id in [1, 2]:
+			assert(aircraft.is_item_disabled(id))
+			assert(menu.tr(aircraft.get_item_text(id)).contains("in development" if english else "в разработке"))
+			aircraft.item_selected.emit(id)
+			assert(aircraft.selected == 0 and Menu.Aircraft.current == 0)
 		assert(selector.selected == int(english))
 		assert(TranslationServer.get_locale() == ("en" if english else "ru"))
 		assert(menu.tr("Кампания…") == ("Campaign…" if english else "Кампания…"))

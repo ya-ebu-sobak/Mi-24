@@ -228,14 +228,14 @@ msgstr "Mi-24 (Mi-35M)"
 msgid "Су-25СМ3 (одноместный)"
 msgstr "Su-25SM3 (single seat)"
 
-msgid "Модель лежит в assets/su-25/source архивом — распаковать рядом и доработать полётную модель."
-msgstr "Model archived in assets/su-25/source. Flight model incomplete."
+msgid "Су-25СМ3 (в разработке)"
+msgstr "Su-25SM3 (in development)"
 
 msgid "Су-30 (двухместный, кооп)"
 msgstr "Su-30 (two seats, co-op)"
 
-msgid "Модель assets/su-30/source/what.glb на ветке main — подтянется при слиянии; нужна полётная модель."
-msgstr "Flight model incomplete."
+msgid "Су-30 (в разработке)"
+msgstr "Su-30 (in development)"
 
 msgid "Настройка джойстика"
 msgstr "Joystick settings"
