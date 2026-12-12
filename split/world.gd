@@ -11,7 +11,7 @@ const HGT_SHA256 := "ed6f89472bcd1a7ac84ccdab64d4d331030c44bedb5e1f60fbf16c1bb80
 const HGT_SIDE := 3601
 const HGT_BYTES := HGT_SIDE * HGT_SIDE * 2
 
-var _chunks := {}                # Vector2i → MeshInstance3D (чанки рельефа)
+var _chunks := {}                # Vector2i → MeshInstance3D или null для ровного дна
 var _chunk_queue: Array = []     # недостающие чанки, ближайшие первыми
 var _stream_cell := Vector2i(-1, -1)  # последняя ячейка стриминга
 var _tm: StandardMaterial3D      # общий материал чанков рельефа
@@ -33,7 +33,8 @@ func stream(p: Vector2) -> void:
 	for key: Vector2i in _chunks.keys():
 		var delta := (key - ci).abs()
 		if maxi(delta.x, delta.y) > STREAM_RADIUS + 1:
-			_chunks[key].queue_free()
+			if _chunks[key] != null:
+				_chunks[key].queue_free()
 			_chunks.erase(key)
 	var want: Array = []
 	for dx in range(-STREAM_RADIUS, STREAM_RADIUS + 1):
@@ -68,12 +69,25 @@ func _process(_d: float) -> void:
 			return
 		_chunk_queue.pop_front()
 
+# В обоих режимах вода непрозрачна. Проверяем всю сетку, включая общий край,
+# чтобы даже островок в одну точку сохранил свою геометрию.
+func _flat_seabed(cx: int, cz: int, cells: int) -> bool:
+	for x in range(cx * cells, (cx + 1) * cells + 1):
+		var start := x * (Terrain.GRID_N + 1) + cz * cells
+		for i in range(start, start + cells + 1):
+			if _hs[i] != SEA_FLOOR:
+				return false
+	return true
+
 func _build_chunk(cx: int, cz: int, deadline: int) -> bool:
 	var cells := Terrain.GRID_N / CHUNKS      # ячеек чанка (GRID_N кратен CHUNKS)
 	var step := Terrain.SIZE / float(Terrain.GRID_N)
 	var x0 := -Terrain.SIZE / 2.0 + cx * cells * step
 	var z0 := -Terrain.SIZE / 2.0 + cz * cells * step
 	if _pending != Vector2i(cx, cz):
+		if _flat_seabed(cx, cz, cells):
+			_chunks[Vector2i(cx, cz)] = null
+			return true
 		_pending = Vector2i(cx, cz)
 		_row = 0
 		var count := (cells + 1) * (cells + 1)

@@ -10,6 +10,7 @@ func _key(code: Key) -> void:
 	root.push_input(event, true)
 
 func _run() -> void:
+	_check_seabed()
 	var game = load("res://main.tscn").instantiate()
 	root.add_child(game)
 	var preview = game.get_child(0)
@@ -75,3 +76,24 @@ func _run() -> void:
 	assert(game.can_process())
 	print("SPLIT_PREVIEW_OK")
 	quit()
+
+func _check_seabed() -> void:
+	var world := preload("res://split/world.gd").new()
+	var stride := world.Terrain.GRID_N + 1
+	var cells := world.Terrain.GRID_N / world.CHUNKS
+	world._hs.resize(stride * stride)
+	world._hs.fill(world.SEA_FLOOR)
+	world._hs[(cells / 2) * stride + cells / 2] = 1.0
+	# Прерываем построение островка и переходим на полностью морской участок.
+	assert(not world._build_chunk(0, 0, 0))
+	assert(world._build_chunk(2, 0, Time.get_ticks_usec() + 1000000))
+	var sea := Vector2i(2, 0)
+	assert(world._chunks.has(sea) and world._chunks[sea] == null)
+	assert(world._build_chunk(0, 0, Time.get_ticks_usec() + 1000000))
+	assert(world._chunks[Vector2i.ZERO].mesh.get_aabb().end.y == 1.0)
+	world._hs[cells * stride + cells] = 2.0
+	assert(not world._flat_seabed(1, 1, cells))
+	assert(not world._flat_seabed(0, 1, cells))
+	world.stream(Vector2(20000, 20000))
+	assert(not world._chunks.has(sea))
+	world.free()
