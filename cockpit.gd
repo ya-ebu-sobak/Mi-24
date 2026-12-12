@@ -1,4 +1,6 @@
 extends Node3D
+
+const Scenery = preload("res://scenery.gd")
 # Вертолёт Ми-35М целиком, прямо из Mi-35M.obj (материалы и текстуры подтягивает импорт Godot из .mtl).
 # Здесь только: поставить нос в -Z, опустить колёса на землю и сделать остекление прозрачным.
 
@@ -274,7 +276,7 @@ func _fix(n: Node) -> void:
 				m.roughness = 0.05
 			# В OBJ один материал у 14 деталей. Лицевая панель входит в поверхность 29.
 			if i == 29 and src != null and src.resource_name == PANEL_MATERIAL \
-					and not OS.get_cmdline_user_args().has("--original-panel"):
+					and Scenery.enabled("panel"):
 				var finish := ShaderMaterial.new()
 				finish.shader = PANEL_SHADER
 				finish.set_shader_parameter("finish", PANEL_FINISH)

@@ -3,7 +3,9 @@ extends VBoxContainer
 # Отдельный профиль графики. Меняем только 3D, размер текста и меню прежний.
 signal back
 
-const PATH := "user://graphics.cfg"
+const Scenery = preload("res://scenery.gd")
+const PATH := Scenery.PATH
+var details := {}
 const SCALES := [70, 85, 100]
 const PRESETS := [Vector2i(0, 0), Vector2i(2, 0), Vector2i(2, 1)]
 var preset := OptionButton.new()
@@ -17,6 +19,21 @@ func _ready() -> void:
 	_option("Разрешение 3D", scale_choice, ["70%", "85%", "100%"])
 	smoothing.text = "Сглаживание краёв (MSAA ×2)"
 	add_child(smoothing)
+	var cfg := ConfigFile.new()
+	var loaded := cfg.load(PATH) == OK
+	var note := Label.new()
+	note.text = "После перезапуска игры"
+	add_child(note)
+	for key in Scenery.OPTIONS:
+		var box := CheckBox.new()
+		box.text = Scenery.OPTIONS[key][0]
+		box.button_pressed = Scenery.saved(cfg, key)
+		box.disabled = OS.get_cmdline_user_args().has(Scenery.OPTIONS[key][1])
+		if box.disabled:
+			box.tooltip_text = "Отключено при запуске игры"
+		box.toggled.connect(func(_on): _custom())
+		details[key] = box
+		add_child(box)
 	var hint := Label.new()
 	hint.text = "Если игра тормозит, выбери «Низкое».\nРазмер текста и меню останется прежним."
 	add_child(hint)
@@ -28,9 +45,8 @@ func _ready() -> void:
 	close.custom_minimum_size = Vector2(360, 40)
 	close.pressed.connect(func(): back.emit())
 	add_child(close)
-	var cfg := ConfigFile.new()
 	var choice := PRESETS[1]
-	if cfg.load(PATH) == OK:
+	if loaded:
 		var saved = cfg.get_value("graphics", "choice", choice)
 		if saved is Vector2i and saved.x >= 0 and saved.x < SCALES.size() and saved.y in [0, 1]:
 			choice = saved
@@ -66,4 +82,6 @@ func _apply(choice: Vector2i, persist: bool) -> void:
 	if persist:
 		var cfg := ConfigFile.new()
 		cfg.set_value("graphics", "choice", choice)
+		for key in details:
+			cfg.set_value("scenery", key, details[key].button_pressed)
 		warning.visible = cfg.save(PATH) != OK

@@ -1,4 +1,6 @@
 extends Node3D
+
+const Scenery = preload("res://scenery.gd")
 # Декорации: небо, солнце, рельеф, вода, дороги, площадка, деревья, здания.
 # Только построение сцены, никакой логики; детерминировано по seed,
 # чтобы в мультиплеере у всех клиентов мир был одинаковый.
@@ -161,7 +163,7 @@ func build(world_seed: int) -> void:
 	daylight.ground_bottom_color = Color("807e68")
 	daylight.sky_curve = 0.24
 	# Облака на встроенной панораме неба, без дополнительных мешей.
-	if not OS.get_cmdline_user_args().has("--no-clouds"):
+	if Scenery.enabled("clouds"):
 		var noise := FastNoiseLite.new()
 		noise.frequency = 0.024
 		var clouds := NoiseTexture2D.new()
@@ -299,7 +301,7 @@ func _build_water() -> void:
 	mat.albedo_color = Color(0.1, 0.25, 0.35, 0.82)
 	mat.roughness = 0.15
 	# Мелкая рябь меняет только освещение. Уровень воды и берега прежние.
-	if not OS.get_cmdline_user_args().has("--simple-water"):
+	if Scenery.enabled("water"):
 		var noise := FastNoiseLite.new()
 		noise.frequency = 0.09
 		noise.fractal_octaves = 3
