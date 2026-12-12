@@ -77,6 +77,10 @@ func _ready() -> void:
 	root.add_child(_build_newcamp())
 	root.add_child(_build_log())
 	root.add_child(_build_controls())
+	var graphics := preload("res://graphics_menu.gd").new()
+	_pages["graphics"] = graphics
+	graphics.back.connect(func(): _show("main"))
+	root.add_child(graphics)
 	_show("main")
 
 func _build_main() -> VBoxContainer:
@@ -98,6 +102,7 @@ func _build_main() -> VBoxContainer:
 	v.add_child(btn("Кампания…", func(): _show("camp")))
 	v.add_child(btn("Присоединиться к кооп игре…", func(): _show("coop")))
 	v.add_child(btn("Настройки управления…", func(): _show("ctr")))
+	v.add_child(btn("Графика…", func(): _show("graphics")))
 	v.add_child(btn("Выход", func(): get_tree().quit()))
 	var hint := lbl("Случайная битва — полигон с несколькими своими и вражескими полками.\nВ коопе мир задаёт хост: клиент выбирает любой режим, подключается через F1\nи получает полки/кампанию от хоста.", 13)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
