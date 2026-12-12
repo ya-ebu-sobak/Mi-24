@@ -1,4 +1,4 @@
-successfully downloaded text file (SHA: ee6fcb8dfb5dbceda3f3b522d7b2a5b2b7dca679)extends RefCounted
+extends RefCounted
 # Шаг 0 кампании (по мотивам кампании BMS Falcon): сохраняющееся состояние войны.
 # Пока это каркас: составы полков и уцелевшие юниты; логистика/мораль/усталость/экономика
 # лягут сюда же позже (счётчики ресурсов рядом с regiments в state).
@@ -778,7 +778,7 @@ static func compute_front(st: Dictionary) -> Array:
 		var ax := -INF
 		var ox := INF
 		for reg in st.get("regiments", []):
-			var c := reg["center"]
+			var c: Array = reg["center"]
 			if absf(float(c[1]) - y) > FRONT_HALF:
 				continue
 			var any_alive := false
@@ -827,7 +827,7 @@ func _staff_phase(tick: int, positions: Dictionary) -> void:
 		return
 	var intel: Dictionary = _intel_hist[0]   # штаб видит мир с задержкой
 	for side in [Targets.Side.OPFOR, Targets.Side.ALLY]:
-		var foe := 1 - side
+		var foe: int = 1 - side
 		var own: Array = []
 		var enemy: Array = []
 		for reg in state.get("regiments", []):
@@ -873,7 +873,7 @@ func _staff_phase(tick: int, positions: Dictionary) -> void:
 			for reg in own:
 				if bool(reg.get("player_order", false)):
 					continue   # приказ командира (этап 10) старше штаба
-				var c := intel[int(reg["uid"])]
+				var c: Vector2 = intel[int(reg["uid"])]
 				if _nearest_enemy_dist(c, enemy, intel) > RESERVE_DEPTH:
 					var gx := float(threat["x"]) + (600.0 if side == Targets.Side.OPFOR else -600.0)
 					reg["order"] = "defend"
@@ -887,7 +887,7 @@ func _staff_phase(tick: int, positions: Dictionary) -> void:
 				continue   # приказ командира (этап 10) старше штаба
 			if str(reg["type"]) != "line":
 				continue
-			var c := intel[int(reg["uid"])]
+			var c: Vector2 = intel[int(reg["uid"])]
 			var weak := _reg_alive_count(reg) <= WITHDRAW_UNITS * float((reg["units"] as Array).size()) \
 				or float(reg.get("morale", 1.0)) < WITHDRAW_MORALE
 			if weak:
@@ -912,7 +912,7 @@ func _staff_phase(tick: int, positions: Dictionary) -> void:
 			var own_s := _strength_near(positions, side, c)
 			var foe_s := _strength_near(positions, foe, gt)
 			if foe_s > 0 and float(own_s) < CONCENTRATE_RATIO * float(foe_s):
-				var back := c + (Vector2(-1.0, 0.0) if side == Targets.Side.OPFOR else Vector2(1.0, 0.0)) * CONCENTRATE_BACK
+				var back: Vector2 = c + (Vector2(-1.0, 0.0) if side == Targets.Side.OPFOR else Vector2(1.0, 0.0)) * CONCENTRATE_BACK
 				reg["order"] = "concentrate"
 				reg["goal"] = [back.x, back.y]
 			else:
@@ -926,7 +926,7 @@ func _staff_objective(side: int, foe: int, intel: Dictionary) -> Dictionary:
 	var best: Dictionary = {}
 	var best_p := 99
 	var c := Vector2.ZERO
-	var regs := state.get("regiments", [])
+	var regs: Array = state.get("regiments", [])
 	for reg in regs:
 		if int(reg["side"]) == side and _reg_has_alive(reg) and intel.has(int(reg["uid"])):
 			c = intel[int(reg["uid"])]
@@ -940,7 +940,7 @@ func _staff_objective(side: int, foe: int, intel: Dictionary) -> Dictionary:
 			var sc := _center2(st["center"])
 			if c.distance_to(sc) > 9000.0:
 				continue   # слишком далеко — не в этом наступлении
-			var kind_name := {"airbase": "аэродром", "depot": "склад", "factory": "завод"}.get(str(st["kind"]), "объект")
+			var kind_name: String = {"airbase": "аэродром", "depot": "склад", "factory": "завод"}.get(str(st["kind"]), "объект")
 			var key := "%s:%d" % [side, int(st["uid"])]
 			if not _tasks.has(key):
 				_tasks[key] = true
@@ -1074,7 +1074,7 @@ func _struct_name(st: Dictionary) -> String:
 # карта и журнал показывают экран окончания войны.
 func _victory_phase() -> bool:
 	for side in [Targets.Side.OPFOR, Targets.Side.ALLY]:
-		var foe := 1 - side
+		var foe: int = 1 - side
 		var kn: Dictionary = state.get("key_nodes", {})
 		var cap_i := int(kn.get("opfor" if side == Targets.Side.OPFOR else "ally", -1))
 		var nodes: Array = state.get("nodes", [])
@@ -1370,7 +1370,7 @@ func _air_launch() -> void:
 	# вся армия сдавалась в плен, война не успевала начаться
 	var prio := {"airbase": 0, "factory": 1, "depot": 2}
 	for side in [Targets.Side.OPFOR, Targets.Side.ALLY]:
-		var foe := 1 - side
+		var foe: int = 1 - side
 		var best: Dictionary = {}
 		var best_p := 99
 		for st in state.get("structures", []):
