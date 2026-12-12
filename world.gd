@@ -3,6 +3,7 @@ extends Node3D
 const Terrain = preload("res://terrain.gd")
 const CHUNKS := 12
 const STREAM_RADIUS := 2
+const SEA_FLOOR := -7.0
 const HGT_SIDE := 3601
 const HGT_BYTES := HGT_SIDE * HGT_SIDE * 2
 
@@ -164,20 +165,28 @@ func _sample_grid(raw: PackedByteArray) -> PackedFloat32Array:
 			var h := raw[index] * 256 + raw[index + 1]
 			if h >= 32768:
 				h -= 65536
-			hs[i * stride + j] = h if h > 1 else -7
-	# Сохраняем два прохода сглаживания исходного примера.
-	var offsets := [-stride, 0, stride]
+			hs[i * stride + j] = h if h > 1 else SEA_FLOOR
+	# Два прохода по общей сетке. Отдельный снимок сохраняет порядок выборки.
 	for pass_id in 2:
 		var src := hs.duplicate()
 		for i in range(1, n):
-			for j in range(1, n):
-				var k := i * stride + j
-				if src[k] > 16:
+			for k in range(i * stride + 1, (i + 1) * stride - 1):
+				var center := src[k]
+				if center > 16:
 					continue
-				var h := 0.0
-				for r in offsets:
-					h += (minf(src[k+r-1], 12) + 2 * minf(src[k+r], 12) + minf(src[k+r+1], 12)) * (2 if r == 0 else 1)
-				hs[k] = lerpf(src[k], h / 16, 1.0 - smoothstep(5, 16, src[k]))
+				var a := k - stride
+				var b := k + stride
+				# На ровном дне все девять отсчётов равны, фильтр ничего не меняет.
+				if center == SEA_FLOOR and src[k - 1] == SEA_FLOOR and src[k + 1] == SEA_FLOOR \
+						and src[a - 1] == SEA_FLOOR and src[a] == SEA_FLOOR and src[a + 1] == SEA_FLOOR \
+						and src[b - 1] == SEA_FLOOR and src[b] == SEA_FLOOR and src[b + 1] == SEA_FLOOR:
+					continue
+				# Веса 1:2:1 по обеим осям, без внутреннего цикла по смещениям.
+				var top := minf(src[a - 1], 12) + 2 * minf(src[a], 12) + minf(src[a + 1], 12)
+				var mid := minf(src[k - 1], 12) + 2 * minf(center, 12) + minf(src[k + 1], 12)
+				var low := minf(src[b - 1], 12) + 2 * minf(src[b], 12) + minf(src[b + 1], 12)
+				var mean := (top + 2 * mid + low) / 16.0
+				hs[k] = lerpf(center, mean, 1.0 - smoothstep(5, 16, center))
 	return hs
 
 func _environment() -> void:
