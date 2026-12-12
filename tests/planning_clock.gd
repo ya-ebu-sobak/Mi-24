@@ -23,6 +23,17 @@ func _check() -> void:
 			assert(menu.ff_label.text == rate % 64)
 		menu._create_campaign()
 		assert(menu.plan_open and menu.ff_label.text == paused and game._ff_acc == 0.0)
+		var chart = menu.plan_map
+		assert(chart._commander_hint() == ("Click a friendly regiment to select it" if locale == 1 else "Выберите свой полк кликом"))
+		assert(chart.tr("Задача: %s — награда %d") % ["A", 5] == ("Task: A — reward 5" if locale == 1 else "Задача: A — награда 5"))
+		for frame in 3:
+			await process_frame
+		# Область кнопки рассчитывается по переведённой подписи.
+		assert(chart._btns.size() == 6)
+		var caption := "Depot" if locale == 1 else "Склад"
+		var last: Dictionary = chart._btns.back()
+		assert(last.mode == "depot" and last.rect.end.x <= chart.size.x)
+		assert(last.rect.size.x == ThemeDB.fallback_font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 18)
 		var slot: String = game.campaign.save_name()
 		var brief: String = menu.plan_info.text
 		game._plan_tick(0.1)

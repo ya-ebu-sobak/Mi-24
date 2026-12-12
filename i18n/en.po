@@ -171,6 +171,69 @@ msgstr "Campaign log"
 msgid "Карта войны"
 msgstr "Campaign map"
 
+msgid "Карта войны недоступна: кампания не ведётся."
+msgstr "No active campaign. The map is unavailable."
+
+msgid "Задача: %s — награда %d"
+msgstr "Task: %s — reward %d"
+
+msgid "ПРОТИВНИК"
+msgstr "OPPONENT"
+
+msgid "СОЮЗНИКИ"
+msgstr "ALLIES"
+
+msgid "Атака"
+msgstr "Attack"
+
+msgid "В точку"
+msgstr "Move"
+
+msgid "Отход"
+msgstr "Withdraw"
+
+msgid "Авто"
+msgstr "Auto"
+
+msgid "Подвоз"
+msgstr "Supply"
+
+msgid "Склад"
+msgstr "Depot"
+
+msgid "Выберите свой полк кликом"
+msgstr "Click a friendly regiment to select it"
+
+msgid "Полк %d (%s)"
+msgstr "Regiment %d (%s)"
+
+msgid " · приказ командира"
+msgstr " · commander’s order"
+
+msgid " · подвоз первым"
+msgstr " · priority supply"
+
+msgid " · клик по полку противника — атака"
+msgstr " · select an opposing regiment on the map"
+
+msgid " · клик по карте — выдвижение и удержание"
+msgstr " · click a destination on the map to move and hold"
+
+msgid " · клик по своему узлу дорог — склад (%d)"
+msgstr " · click a friendly road junction to build a depot (%d)"
+
+msgid "Выберите свой полк"
+msgstr "Select a friendly regiment"
+
+msgid "Война окончена"
+msgstr "Campaign over"
+
+msgid "Кликните ближе к узлу дорог"
+msgstr "Click closer to a road junction"
+
+msgid "Приказ «атака»: кликните по полку противника"
+msgstr "Select an opposing regiment on the map"
+
 msgid "Меню планирования"
 msgstr "Flight planning"
 
