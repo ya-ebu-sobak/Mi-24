@@ -176,6 +176,9 @@ static func height(x: float, z: float) -> float:
 	# (море и затухание гор): иначе с запада за базой море не начиналось и карта обрывалась
 	var r := sqrt(minf(x * x + z * z, bx * bx + bz * bz))
 	var r_sea := sqrt(x * x + z * z)
+	# За границей берега дно везде одинаковое.
+	if r_sea >= SEA_END:
+		return SEA_DEPTH
 	# плоские зоны: площадка, база, центр, депо и заводы
 	var f := clampf((r - 70.0) / 260.0, 0.0, 1.0)
 	var flat := 1.0 - f * f * (3.0 - 2.0 * f)
