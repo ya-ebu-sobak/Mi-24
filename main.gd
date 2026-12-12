@@ -85,6 +85,7 @@ func _on_mode_selected(mode: int, hard: bool, save: String) -> void:
 		return
 	match mode:
 		menu.Mode.BATTLE:
+			_leave_campaign()
 			_begin(hard)
 			_apply_world(sim.targets.battle_specs(WORLD_SEED), {})
 		menu.Mode.CAMPAIGN_LOAD:
@@ -174,6 +175,18 @@ func _on_plan_launch(hard: bool) -> void:
 	_apply_world(campaign.build_specs(), campaign.ammo_factors())
 	menu.set_status(tr("Вылет · ") + campaign.summary(true))
 
+# При возврате в меню ещё можно записать итог. Отделяем кампанию только
+# при выборе отдельной игры, до загрузки её мира и запуска часов.
+func _leave_campaign() -> void:
+	if campaign == null:
+		return
+	campaign = null
+	menu.campaign_active = false
+	menu.set_status("")
+	menu._ff_reset()
+	_ff_acc = 0.0
+	world.spawn_structures([])
+
 func _begin(hard: bool) -> void:
 	started = true
 	hardcore = hard
@@ -189,8 +202,12 @@ func _begin(hard: bool) -> void:
 func join_coop(ip: String, port: int) -> void:
 	if started:
 		return
-	_begin(false)
 	net.join_game(ip, port)
+	if not net.is_client():
+		menu.set_coop_status(net.status_text())
+		return
+	_leave_campaign()
+	_begin(false)
 
 # Кнопка «Присоединиться к кооп игре» в главном меню (menu.gd)
 func _on_menu_join(ip: String, port: int) -> void:
@@ -201,11 +218,12 @@ func _on_menu_join(ip: String, port: int) -> void:
 func _on_menu_host(port: int, seat: int, hard: bool) -> void:
 	if started:
 		return
-	# мир применяем до создания сервера: world_info для события "w" готов до чьего-либо подключения
-	_apply_world(sim.targets.battle_specs(WORLD_SEED), {})
 	if not net.host_game(port, seat):
 		menu.set_coop_status(net.status_text())
 		return
+	# Порт уже открыт. Готовим мир до обработки сетевых событий следующего кадра.
+	_leave_campaign()
+	_apply_world(sim.targets.battle_specs(WORLD_SEED), {})
 	_begin(hard)
 	menu.set_coop_status(net.status_text())
 

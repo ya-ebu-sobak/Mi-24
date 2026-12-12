@@ -289,6 +289,7 @@ func build(world_seed: int) -> void:
 	bm.vertex_color_use_as_albedo = true
 	bmi.material_override = bm
 	add_child(bmi)
+	_struct_box_from = building_boxes.size()
 
 func _build_water() -> void:
 	var wm := PlaneMesh.new()
