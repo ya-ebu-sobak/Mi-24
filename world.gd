@@ -192,13 +192,10 @@ func build(world_seed: int) -> void:
 	add_child(sun)
 	# рельеф
 	var n := Terrain.GRID_N
-	var size := Terrain.SIZE
-	var grid_step := size / n
 	var hs := PackedFloat32Array()
 	hs.resize((n + 1) * (n + 1))
 	for i in n + 1:
-		for j in n + 1:
-			hs[i * (n + 1) + j] = Terrain.height(-size / 2 + i * grid_step, -size / 2 + j * grid_step)
+		Terrain.fill_grid_column(hs, i)
 	# Сетка высот — источник истины для Terrain.surface() (юниты, дороги, мосты)
 	Terrain.set_grid(hs)
 	# кэш для чанков: Terrain.height дорог, чанки читают готовые высоты отсюда

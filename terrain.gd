@@ -167,7 +167,26 @@ static func _ridge_field(x: float, z: float) -> float:
 	var region_scale := lerpf(0.24, 1.12, biome)
 	return maxf(0.0, base_mtn * region_scale + crags * region_scale)
 
+# Для всей колонки сетки один раз отбираем площадки и озёра, которые
+# могут повлиять на высоту. Включаем полосу долины за берегом.
+static func fill_grid_column(hs: PackedFloat32Array, i: int) -> void:
+	var step := SIZE / GRID_N
+	var x := -SIZE / 2 + i * step
+	var pads := []
+	var lakes := []
+	for c: Vector2 in FLAT_PADS:
+		if absf(x - c.x) <= PAD_HALF:
+			pads.append(c)
+	for lk in LAKES:
+		if absf(x - float(lk["c"].x)) <= float(lk["r"]) * 1.6 + LAKE_VALLEY_HALF:
+			lakes.append(lk)
+	for j in GRID_N + 1:
+		hs[i * (GRID_N + 1) + j] = _height(x, -SIZE / 2 + j * step, pads, lakes)
+
 static func height(x: float, z: float) -> float:
+	return _height(x, z, FLAT_PADS, LAKES)
+
+static func _height(x: float, z: float, pads: Array, lakes: Array) -> float:
 	if not _noise_ready:
 		_init_noise()
 	var bx := x - BASE_X
@@ -182,7 +201,7 @@ static func height(x: float, z: float) -> float:
 	# плоские зоны: площадка, база, центр, депо и заводы
 	var f := clampf((r - 70.0) / 260.0, 0.0, 1.0)
 	var flat := 1.0 - f * f * (3.0 - 2.0 * f)
-	for c: Vector2 in FLAT_PADS:
+	for c: Vector2 in pads:
 		var dx := x - c.x
 		var dz := z - c.y
 		var pd := sqrt(dx * dx + dz * dz)
@@ -203,7 +222,7 @@ static func height(x: float, z: float) -> float:
 	var d1 := absf(x - _river1_x(z))
 	var d2 := absf(z - _river2_z(x))
 	valley = minf(minf(valley, _sstep(0.0, RIVER_VALLEY_HALF, d1)), _sstep(0.0, RIVER_VALLEY_HALF, d2))
-	for lk in LAKES:
+	for lk in lakes:
 		var dx := x - float(lk["c"].x)
 		var dz := z - float(lk["c"].y)
 		var dl := sqrt(dx * dx + dz * dz)
@@ -230,7 +249,7 @@ static func height(x: float, z: float) -> float:
 	m2 = m2 * m2 * (3.0 - 2.0 * m2) * rf
 	h = lerpf(h, RIVER_DEPTH, maxf(m1, m2))
 	# озёра: круглое дно, берег — извилистая окружность
-	for lk in LAKES:
+	for lk in lakes:
 		var dx := x - float(lk["c"].x)
 		var dz := z - float(lk["c"].y)
 		var dl := sqrt(dx * dx + dz * dz)
