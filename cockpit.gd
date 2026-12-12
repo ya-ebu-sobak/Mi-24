@@ -59,7 +59,58 @@ var rotor_tail_blades: MeshInstance3D
 var rotor_speed := 0.0         # текущая угловая скорость (с инерцией раскрутки)
 var rotor_angle := 0.0         # накопленная фаза, рад
 
-var flight_display: Control
+const Display = preload("res://assets/mi-35m/flight_display.gd")
+var flight_display: Display
+var knee: MeshInstance3D
+var knee_map: Display
+
+func _make_display() -> Display:
+	var screen := SubViewport.new()
+	screen.size = Vector2i(448, 336)
+	screen.disable_3d = true
+	screen.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(screen)
+	var display := Display.new()
+	display.size = screen.size
+	screen.add_child(display)
+	return display
+
+func toggle_knee() -> void:
+	if knee == null:
+		knee_map = _make_display()
+		knee_map.toggle_page()
+		knee = MeshInstance3D.new()
+		var page := QuadMesh.new()
+		page.size = Vector2(0.20, 0.15)
+		var paper := StandardMaterial3D.new()
+		paper.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		paper.albedo_texture = knee_map.get_parent().get_texture()
+		page.material = paper
+		knee.mesh = page
+		knee.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		knee.position = Vector3(-0.233, 0.045, -3.546)
+		knee.rotation = Vector3(-1.23, 0.68, 0)
+		var frame := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(0.216, 0.166, 0.012)
+		var trim := StandardMaterial3D.new()
+		trim.albedo_color = Color("34383c")
+		box.material = trim
+		frame.mesh = box
+		frame.position.z = -0.007
+		frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		knee.add_child(frame)
+		add_child(knee)
+	else:
+		knee.visible = not knee.visible
+	if knee.visible:
+		knee_map.zoom_index = flight_display.zoom_index
+		knee_map._chart = flight_display._chart
+		if flight_display.map_open:
+			flight_display.toggle_page()
+	else:
+		flight_display.zoom_index = knee_map.zoom_index
+		flight_display._chart = knee_map._chart
 
 func build() -> bool:
 	var res = null
@@ -304,15 +355,8 @@ func _fix(n: Node) -> void:
 				finish.shader = load(PANEL_SHADER)
 				finish.set_shader_parameter("finish", load(PANEL_FINISH))
 				if OS.get_cmdline_user_args().has("--flight-display"):
-					var screen := SubViewport.new()
-					screen.size = Vector2i(448, 336)
-					screen.disable_3d = true
-					screen.render_target_update_mode = SubViewport.UPDATE_DISABLED
-					add_child(screen)
-					flight_display = preload("res://assets/mi-35m/flight_display.gd").new()
-					flight_display.size = screen.size
-					screen.add_child(flight_display)
-					finish.set_shader_parameter("flight", screen.get_texture())
+					flight_display = _make_display()
+					finish.set_shader_parameter("flight", flight_display.get_parent().get_texture())
 					finish.set_shader_parameter("show_flight", true)
 				m.next_pass = finish
 	for c in n.get_children():

@@ -26,6 +26,12 @@ To restart after a crash in solo play or as host, use **F1 → Респавн (�
 
 Open **Настройки управления…** (Controls) in the main menu to rebind the listed keys. Press **Esc** to cancel a pending assignment. For a joystick, open **F1**, select the device, click **Назначить** (Assign) and move the desired axis. Adjust inversion and dead zone there. Godot stores keyboard and joystick preferences separately in `user://controls.cfg` and `user://joystick.cfg`.
 
+## Experimental cockpit map
+
+Enable the panel finish and launch with `-- --flight-display` (for example, `Mi24.exe -- --flight-display`). In the pilot seat, **F6** switches the left display between flight data and the map. **F7** cycles the map zoom. **F8** shows or hides a map by your left knee while keeping flight data on the panel. Press left Alt and look down and left. Press C to recenter.
+
+North is up. The arrow shows your position and heading over terrain and roads. Other units are omitted. Custom key assignments take priority. The standard M map remains available.
+
 ## Repeated “Index p_gutter = -1” errors
 
 Godot 4.7 can print this [editor error](https://github.com/godotengine/godot/issues/124489)

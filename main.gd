@@ -200,6 +200,12 @@ func _leave_campaign() -> void:
 	world.spawn_structures([])
 
 func _begin(hard: bool) -> void:
+	if view.cockpit and view.cockpit.flight_display:
+		view.cockpit.flight_display.reset_page()
+		if view.cockpit.knee:
+			view.cockpit.knee.hide()
+			view.cockpit.knee_map.reset_page()
+			view.cockpit.knee_map.toggle_page()
 	started = true
 	hardcore = hard
 	sim.heli.set_hardcore(hard)
@@ -385,6 +391,21 @@ func _unhandled_input(e: InputEvent) -> void:
 	if view.hud.start_open:
 		return
 	if e is InputEventKey and e.pressed and not e.echo:
+		if started and not view.hud.menu_open and view.seat == Roles.Seat.PILOT \
+				and view.cockpit and view.cockpit.flight_display and not roles.bindings.keys.values().has(e.keycode):
+			var display = view.cockpit.flight_display
+			match e.keycode:
+				KEY_F6:
+					if view.cockpit.knee and view.cockpit.knee.visible:
+						view.cockpit.toggle_knee()
+					display.toggle_page()
+				KEY_F7:
+					if view.cockpit.knee and view.cockpit.knee.visible:
+						view.cockpit.knee_map.zoom_map()
+					elif display.map_open:
+						display.zoom_map()
+				KEY_F8:
+					view.cockpit.toggle_knee()
 		if e.keycode == KEY_R and not net.is_client():
 			# ускорение времени ×2 (весь мир: вертолёт, техника, снаряды, эффекты).
 			# Респавн переехал в меню F1; клиенту ускорение приходит со снапшотами.

@@ -1,0 +1,62 @@
+extends SceneTree
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _press(game, code: Key) -> void:
+	var key := InputEventKey.new()
+	key.pressed = true
+	key.keycode = code
+	game._unhandled_input(key)
+
+func _run() -> void:
+	var game = load("res://main.tscn").instantiate()
+	root.add_child(game)
+	var cockpit = game.view.cockpit
+	var display = cockpit.flight_display
+	assert(display and not display.map_open and cockpit.knee == null)
+	_press(game, KEY_F8)
+	assert(cockpit.knee == null)
+	game._on_mode_selected(game.menu.Mode.BATTLE, false, "")
+	var binding = game.roles.bindings.keys.keys()[0]
+	var old = game.roles.bindings.keys[binding]
+	game.roles.bindings.keys[binding] = KEY_F6
+	_press(game, KEY_F6)
+	assert(not display.map_open)
+	game.roles.bindings.keys[binding] = old
+	game.view.hud.menu_open = true
+	_press(game, KEY_F6)
+	assert(not display.map_open)
+	game.view.hud.menu_open = false
+	_press(game, KEY_F6)
+	assert(display.map_open)
+	display.refresh(game.view.hud, Vector2(200, -300))
+	assert(display._chart and display._position == Vector2(200, -300))
+	var chart = display._chart
+	for expected in [1, 2, 0]:
+		_press(game, KEY_F7)
+		display.refresh(game.view.hud, Vector2.ZERO)
+		assert(display.zoom_index == expected and display._chart == chart)
+	_press(game, KEY_F8)
+	assert(not display.map_open and cockpit.knee.visible and cockpit.knee_map.map_open)
+	assert(cockpit.knee_map._chart == chart)
+	_press(game, KEY_F7)
+	assert(cockpit.knee_map.zoom_index == 1)
+	_press(game, KEY_F6)
+	assert(not cockpit.knee.visible and display.map_open and display.zoom_index == 1)
+	_press(game, KEY_F8)
+	game.view.apply_look(Vector2(0, 900))
+	assert(game.view.head.y < -1.0)
+	game.view.cycle_seat()
+	assert(not cockpit.knee.visible)
+	_press(game, KEY_F8)
+	assert(not cockpit.knee.visible)
+	game.view.cycle_seat()
+	_press(game, KEY_F8)
+	game.to_menu()
+	game._on_mode_selected(game.menu.Mode.BATTLE, false, "")
+	assert(not cockpit.knee.visible and not display.map_open and display.zoom_index == 0)
+	game.to_menu()
+	await create_timer(0.5).timeout
+	print("COCKPIT_MAP_OK")
+	quit()
