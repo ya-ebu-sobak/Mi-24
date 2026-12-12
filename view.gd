@@ -242,9 +242,9 @@ func toggle_observer() -> void:
 
 # Смена места без сброса накопленного обзора (кооп: seat = net.role)
 func set_seat(s: int) -> void:
-	seat = s
-	if cockpit and cockpit.knee and cockpit.knee.visible:
+	if seat != s and cockpit and cockpit.knee and cockpit.knee.visible:
 		cockpit.toggle_knee()
+	seat = s
 	rmb_zoom = false
 	gun_cam_on = false
 	_reticle_smooth = PackedVector2Array()

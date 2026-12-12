@@ -171,6 +171,8 @@ func _ready() -> void:
 func close_start() -> void:
 	start_open = false
 func open_start() -> void:
+	if menu_open:
+		toggle_menu()
 	start_open = true
 
 # Внутриигровой интерфейс (приборы, панели): виден только в игре —
