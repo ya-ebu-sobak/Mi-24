@@ -239,7 +239,8 @@ func build(world_seed: int) -> void:
 	cone.rings = 1
 	var tmm := MultiMesh.new()
 	tmm.transform_format = MultiMesh.TRANSFORM_3D
-	tmm.mesh = cone
+	var simple := OS.get_cmdline_user_args().has("--simple-trees")
+	tmm.mesh = cone if simple else Scenery.conifer(cone.height, cone.bottom_radius)
 	tmm.instance_count = 1100
 	for i in 1100:
 		var p := Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(90.0, 4800.0)
@@ -252,7 +253,10 @@ func build(world_seed: int) -> void:
 	var tmi := MultiMeshInstance3D.new()
 	tmi.multimesh = tmm
 	var trm := StandardMaterial3D.new()
-	trm.albedo_color = Color("2f4a2a")
+	if simple:
+		trm.albedo_color = Color("2f4a2a")
+	else:
+		trm.vertex_color_use_as_albedo = true
 	tmi.material_override = trm
 	add_child(tmi)
 	# здания
