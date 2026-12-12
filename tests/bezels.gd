@@ -13,9 +13,9 @@ func _initialize() -> void:
 		var faces := rims.mesh.get_faces()
 		# Десять ободков и 25 головок с крестообразным шлицем.
 		var front := 10 * 48 * 5 * 6 + 25 * (12 * 5 + 4) * 3
-		# По четыре стенки и фаски, лицевая грань и риска на каждой кнопке.
-		var wall := front + (14 + 9) * 60
-		var end_keys := wall + 4 * 60
+		# По четыре стенки и фаски, лицевая грань и риска, гнездо.
+		var wall := front + (14 + 9) * 66
+		var end_keys := wall + 24 * 66
 		var arch := PackedVector3Array()
 		var block := PackedVector3Array()
 		for i in range(end_keys, faces.size(), 3):
@@ -28,14 +28,18 @@ func _initialize() -> void:
 		# Каждая кнопка должна выходить из панели, а не висеть или тонуть в ней.
 		var surface := TriangleMesh.new()
 		assert(surface.create_from_faces(body.mesh.get_faces()))
-		for start in range(front, end_keys, 60):
+		for start in range(front, end_keys, 66):
 			if start == wall:
 				assert(surface.create_from_faces(block))
+			var socket := (faces[start + 48] + faces[start + 50]) * 0.5
+			var cap := (faces[start + 54] + faces[start + 56]) * 0.5
+			var axis := (faces[start + 5] - faces[start]).normalized()
+			assert((cap - socket).cross(axis).length() < 0.00015)
 			for edge in 4:
 				var base := faces[start + 12 * edge]
 				var lip := faces[start + 12 * edge + 5]
 				var hit := surface.intersect_segment(lip, base)
-				assert(not hit.is_empty(), "Кнопка %d, угол %d" % [(start - front) / 60, edge])
+				assert(not hit.is_empty(), "Кнопка %d, угол %d" % [(start - front) / 66, edge])
 				assert(lip.distance_to(hit.position) > 0.002)
 		# Кромка не должна закрывать деления двух нижних шкал.
 		for x in [0.103, 0.015]:

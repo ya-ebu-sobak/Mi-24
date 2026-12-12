@@ -164,15 +164,9 @@
  <!-- Левая консоль. Масштаб меньше, чем у шкал на основной панели. -->
  <g transform="translate(1286 15) scale(.75)">
   <rect x="-8" y="-20" width="256" height="390" fill="url(#paint)"/>
-  <path d="M6 15L50 12L203 239V326L10 288Z" fill="#38393b" stroke="#151618" stroke-width="3"/>
   <g transform="matrix(1 .15 0 1 0 0)">
    <rect x="14" y="40" width="55" height="54" rx="6" fill="#191a1e" stroke="#636467"/>
-   <path d="M23 57H63M23 76H63" stroke="#424449" stroke-width="14" stroke-dasharray="16 5"/>
-   <rect x="14" y="103" width="114" height="77" rx="7" fill="#242527" stroke="#66676a"/>
-   <path d="M39 117h94M32 171h106" stroke="#bcb6a5" stroke-width="2" stroke-dasharray="10 2 6 2 3 24"/>
-   <use xlink:href="#bolt" x="24" y="113"/><use xlink:href="#bolt" x="116" y="170"/>
    <rect x="18" y="191" width="130" height="84" rx="6" fill="#424448" stroke="#141517" stroke-width="2"/>
-   <path d="M25 210H142M25 243H142" stroke="#121316" stroke-width="21" stroke-dasharray="17 7"/>
    <path d="M32 264h100" stroke="#151617" stroke-width="7" stroke-dasharray="3 3"/>
    <use xlink:href="#bolt" x="13" y="284"/><use xlink:href="#bolt" x="145" y="285"/>
    <rect x="27" y="304" width="118" height="42" rx="9" fill="#17181a" stroke="#66676a"/>

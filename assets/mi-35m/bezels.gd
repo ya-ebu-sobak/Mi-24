@@ -105,6 +105,10 @@ static func _key(st: SurfaceTool, origin: Vector3, u: Vector3, v: Vector3, red :
 		var b: Vector3 = corners[(i + 1) % 4]
 		_quad(st, base+a, base+b, lip+b, lip+a, Color("191a1d"))
 		_quad(st, lip+a, lip+b, top+b*0.79, top+a*0.79, face * [1.48, 0.74, 0.54, 1.1][i])
+	# Гнездо и колпачок строятся от одного центра и в одних осях.
+	var seat := origin + normal * 0.0014
+	_quad(st, seat + corners[0]*1.25, seat + corners[1]*1.25,
+		seat + corners[2]*1.25, seat + corners[3]*1.25, Color("101113"))
 	u *= 0.79
 	v *= 0.79
 	_quad(st, top-u-v, top+u-v, top+u+v, top-u+v, face)
@@ -114,13 +118,13 @@ static func _key(st: SurfaceTool, origin: Vector3, u: Vector3, v: Vector3, red :
 	_quad(st, stripe-u-v, stripe+u-v, stripe+u+v, stripe-u+v, Color("d3cdb8"))
 
 static func _controls(st: SurfaceTool) -> void:
-	# Две разные плоскости под верхним и нижним рядами (координаты front_panel.svg).
+	# Оси кнопок в плоскостях двух наклонных площадок.
 	for row in [57, 76, 210, 243]:
 		var upper: bool = row < 100
 		var slope := 0.635 if upper else 0.68
 		var rise := 0.663 if upper else 0.651
-		var u := Vector3(-1, 0, slope) * 0.0058
-		var v := Vector3(0, -1, -rise) * (0.0048 if upper else 0.0068)
+		var u := Vector3(-1, -0.145, slope - rise * 0.145).normalized() * 0.0065
+		var v := Vector3(-slope, rise, -1).normalized().cross(u.normalized()) * (-0.005 if upper else -0.007)
 		for i in (2 if upper else 5):
 			var px := 31 + 21*i if upper else 33 + 24*i
 			var x := 0.4902 - px / 1160.0
@@ -138,6 +142,10 @@ static func _controls(st: SurfaceTool) -> void:
 	for i in range(6, 10):
 		_key(st, Vector3(0.472, -0.409, 3.402 + (i - 4.5) * 0.024),
 			Vector3.BACK * 0.009, Vector3.DOWN * 0.011, i == 9)
+	for row in [-0.456, -0.335]:
+		for i in 10:
+			var z := 3.402 + (i - 4.5) * 0.024
+			_key(st, Vector3(0.472, row, z), Vector3.BACK * 0.008, Vector3.DOWN * 0.010)
 	_wall_block(st)
 	# Выступающий бортик над утопленным стыком.
 	var a := Vector3(0.451, -0.30, 3.864)
@@ -156,7 +164,7 @@ static func _controls(st: SurfaceTool) -> void:
 static func _wall_block(st: SurfaceTool) -> void:
 	var center := Vector3(0.472, -0.397, 3.402)
 	var u := Vector3.BACK * 0.145
-	var v := Vector3.DOWN * 0.051
+	var v := Vector3.DOWN * 0.087
 	var corners := [-u-v, u-v, u+v, v-u]
 	for i in 4:
 		var a: Vector3 = center + corners[i]

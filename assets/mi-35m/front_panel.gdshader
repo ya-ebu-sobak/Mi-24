@@ -66,7 +66,7 @@ void fragment() {
 	float grain = fract(52.982 * fract(dot(floor(p.xy * 2400.0), vec2(0.06711, 0.00584))));
 	// Однотонные накладки следуют геометрии модели. Кнопки добавляет bezels.gd.
 	if (wall) {
-		paint = graphite * (n.x < 0.95 ? 0.29 : (p.x < 0.488 ? 0.69 : 0.55));
+		paint = graphite * 0.60;
 		grain = fract(dot(floor(p.yz * 2100.0), vec2(0.7549, 0.5698)));
 	}
 	if (left_panel && p.y < -0.594) {
