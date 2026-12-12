@@ -132,6 +132,7 @@ func _build_main() -> VBoxContainer:
 func _change_language(index: int) -> void:
 	var locale := "en" if index == 1 else "ru"
 	TranslationServer.set_locale(locale)
+	_ff_label_refresh()
 	var cfg := ConfigFile.new()
 	cfg.set_value("ui", "locale", locale)
 	if cfg.save(LANGUAGE_PATH) != OK:
@@ -429,7 +430,8 @@ func _build_plan() -> VBoxContainer:
 	plan_map.supply_prio.connect(func(uid): supply_prio.emit(uid))
 	plan_map.depot_requested.connect(func(idx): depot_requested.emit(idx))
 	v.add_child(plan_map)
-	ff_label = lbl("Война идёт в реальном времени (×1)", 14)
+	ff_label = lbl("", 14)
+	_ff_label_refresh()
 	ff_label.custom_minimum_size = Vector2(320, 0)
 	if OS.get_cmdline_user_args().has("--training-flights"):
 		var row := HBoxContainer.new()
@@ -475,8 +477,8 @@ func _ff_reset() -> void:
 	_ff_label_refresh()
 
 func _ff_label_refresh() -> void:
-	ff_label.text = "Война идёт в реальном времени (×1)" if ff_mult <= 1 \
-		else tr("Ускорение войны: ×%d") % ff_mult
+	ff_label.text = tr("Время кампании на паузе") if ff_mult <= 1 \
+		else tr("%d мин кампании за секунду") % ff_mult
 
 # Выбор машины (подготовка к Су-25СМ3/Су-30): список из aircraft.gd
 func _aircraft_option() -> OptionButton:

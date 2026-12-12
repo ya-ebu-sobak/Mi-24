@@ -25,10 +25,12 @@ var campaign:
 		if campaign != null:
 			campaign.save_finished.disconnect(_on_save_finished)
 		campaign = value
+		_ff_acc = 0.0
 		if campaign != null:
 			campaign.save_finished.connect(_on_save_finished)
 		if menu != null:
 			menu.retry_save.hide()
+			menu._ff_reset()
 var started := false               # игра стоит, пока в главном меню не выбран режим
 var hardcore := false              # хардкор (шаг 6): без меток; карта войны — в режиме разведки
 var time_k := 1.0                  # ускорение времени (R): 1 — обычно, 2 — весь мир вдвое быстрее
@@ -195,8 +197,6 @@ func _leave_campaign() -> void:
 	campaign = null
 	menu.campaign_active = false
 	menu.set_status("")
-	menu._ff_reset()
-	_ff_acc = 0.0
 	world.spawn_structures([])
 
 func _begin(hard: bool) -> void:
@@ -333,8 +333,6 @@ func _on_saves_deleted() -> void:
 		menu._show("camp")
 	campaign = null
 	menu.campaign_active = false
-	menu._ff_reset()
-	_ff_acc = 0.0
 	if world._structs_root != null:
 		world.spawn_structures([])
 
@@ -595,7 +593,6 @@ func _plan_tick(d: float) -> void:
 	if menu == null or not menu.plan_open or campaign == null or net.is_client():
 		return
 	var mult: int = menu.ff_mult if menu.ff_mult > 1 else 0
-	menu.set_plan_data(campaign.state, campaign.summary(true) + ((tr(" · ускорение ×%d") % menu.ff_mult) if mult > 0 else ""))
 	if mult > 0:
 		_ff_acc += d * float(mult)   # ×N → N тактов войны в реальную секунду
 		var ticks := int(_ff_acc)
@@ -605,6 +602,7 @@ func _plan_tick(d: float) -> void:
 				_spawn_convoy_spec(sp)
 			_war_over_note()
 			_push_campaign()
+	menu.set_plan_data(campaign.state, campaign.summary(true))
 
 # Живая карта войны в меню F1 (шаг 5): хост читает campaign.state,
 # клиент-наблюдатель — вид карты от хоста (этап 12)

@@ -174,8 +174,8 @@ msgstr "Campaign map"
 msgid "Меню планирования"
 msgstr "Flight planning"
 
-msgid "Война идёт в реальном времени (×1)"
-msgstr "Real time (×1)"
+msgid "Время кампании на паузе"
+msgstr "Campaign paused"
 
 msgid "＋ ускорить"
 msgstr "+ Speed up"
@@ -201,8 +201,8 @@ msgstr "Territory (control near the front)"
 msgid "Создать и в планирование"
 msgstr "Create and start planning"
 
-msgid "Ускорение войны: ×%d"
-msgstr "Time scale: ×%d"
+msgid "%d мин кампании за секунду"
+msgstr "%d campaign min per second"
 
 msgid " · подготовка: "
 msgstr " · in development: "
@@ -374,9 +374,6 @@ msgstr "Helicopter at base. "
 
 msgid "Вертолёт потерян. "
 msgstr "Helicopter lost. "
-
-msgid " · ускорение ×%d"
-msgstr " · Speed ×%d"
 
 msgid "Карта войны от хоста (только чтение)"
 msgstr "Map from host (read only)"
