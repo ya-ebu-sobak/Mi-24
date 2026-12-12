@@ -542,11 +542,17 @@ static func _flat_build() -> void:
 					groups[key] = []
 				groups[key].append(p)
 	# Один раз собираем ссылки на непустые соседние ячейки. В каждой точке
-	# сетки остаётся проверить только их, без поиска по 81 ячейке.
-	var rings := int(ceil(ROAD_VALLEY_HALF / _FLAT_CELL)) + 1
+	# сетки остаётся проверить только их. Между соседними ячейками
+	# зазора нет, через одну — уже целая ячейка.
+	var radius := maxf(ROAD_VALLEY_HALF, ROAD_FLAT_FADE)
+	var rings := int(ceil(radius / _FLAT_CELL))
 	for source: int in groups:
 		for dx in range(-rings, rings + 1):
 			for dz in range(-rings, rings + 1):
+				var gap_x := maxi(0, absi(dx) - 1) * _FLAT_CELL
+				var gap_z := maxi(0, absi(dz) - 1) * _FLAT_CELL
+				if gap_x * gap_x + gap_z * gap_z > radius * radius:
+					continue
 				var key := source + dx * 100000 + dz
 				if not _flat_hash.has(key):
 					_flat_hash[key] = []
