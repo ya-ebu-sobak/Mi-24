@@ -297,6 +297,23 @@ func _build_water() -> void:
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.albedo_color = Color(0.1, 0.25, 0.35, 0.82)
 	mat.roughness = 0.15
+	# Мелкая рябь меняет только освещение. Уровень воды и берега прежние.
+	if not OS.get_cmdline_user_args().has("--simple-water"):
+		var noise := FastNoiseLite.new()
+		noise.frequency = 0.09
+		noise.fractal_octaves = 3
+		var ripples := NoiseTexture2D.new()
+		ripples.width = 256
+		ripples.height = 256
+		ripples.noise = noise
+		ripples.seamless = true
+		ripples.as_normal_map = true
+		ripples.bump_strength = 2.0
+		mat.normal_enabled = true
+		mat.normal_texture = ripples
+		mat.normal_scale = 0.45
+		mat.uv1_scale = Vector3(wm.size.x / 270.0, wm.size.y / 95.0, 1.0)
+		mat.albedo_color = Color(0.10, 0.33, 0.38, 0.82)
 	wm.material = mat
 	var water := MeshInstance3D.new()
 	water.mesh = wm
