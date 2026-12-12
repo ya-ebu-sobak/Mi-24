@@ -330,6 +330,8 @@ func _panel_surface(mesh: Mesh) -> int:
 func _fix(n: Node) -> void:
 	if n is MeshInstance3D and n.mesh != null:
 		var panel := _panel_surface(n.mesh)
+		var use_finish := panel >= 0 and not OS.get_cmdline_user_args().has("--original-panel") \
+				and Scenery.preference("panel")
 		for i in n.mesh.get_surface_count():
 			var src: Material = n.mesh.surface_get_material(i)
 			var m: StandardMaterial3D
@@ -345,10 +347,11 @@ func _fix(n: Node) -> void:
 				m.albedo_texture = null
 				m.albedo_color = Color(0.72, 0.86, 0.95, 0.13)
 				m.roughness = 0.05
-			if i == panel \
-					and not OS.get_cmdline_user_args().has("--original-panel"):
-				if not Scenery.preference("panel"):
-					continue
+			if use_finish and src != null and src.resource_name == "vibe_black":
+				# Вставка слева над лобовым стеклом в исходной модели почти чёрная.
+				m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				m.albedo_color = Color("1b1a19")
+			if use_finish and i == panel:
 				var finish := ShaderMaterial.new()
 				finish.shader = load(PANEL_SHADER)
 				finish.set_shader_parameter("finish", load(PANEL_FINISH))

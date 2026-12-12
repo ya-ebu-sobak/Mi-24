@@ -14,11 +14,13 @@ func _initialize() -> void:
 		# Десять ободков и 25 головок с крестообразным шлицем.
 		var front := 10 * 48 * 5 * 6 + 25 * (12 * 5 + 4) * 3
 		# По четыре стенки и фаски, лицевая грань и риска на каждой кнопке.
-		assert(faces.size() == front + (16 + 20 + 9 + 12) * 10 * 6)
+		var arch := front + (16 + 20 + 9 + 12) * 10 * 6
+		assert(faces.size() > arch)
+		_check_arch(body.mesh, faces.slice(arch))
 		# Каждая кнопка должна выходить из панели, а не висеть или тонуть в ней.
 		var surface := TriangleMesh.new()
 		assert(surface.create_from_faces(body.mesh.get_faces()))
-		for start in range(front, faces.size(), 60):
+		for start in range(front, arch, 60):
 			for edge in 4:
 				var base := faces[start + 12 * edge]
 				var lip := faces[start + 12 * edge + 5]
@@ -33,3 +35,20 @@ func _initialize() -> void:
 	cockpit.free()
 	print("BEZELS_OK")
 	quit()
+
+# Из кресла пилота за каждой вершиной планки должна быть рама, а не стекло.
+func _check_arch(mesh: Mesh, arch: PackedVector3Array) -> void:
+	var frame := PackedVector3Array()
+	for i in mesh.get_surface_count():
+		var mat := mesh.surface_get_material(i)
+		if not mat or mat.resource_name not in [preload("res://cockpit.gd").PANEL_MATERIAL, "vibe_black"]:
+			continue
+		var arrays := mesh.surface_get_arrays(i)
+		for index in arrays[Mesh.ARRAY_INDEX]:
+			frame.append(arrays[Mesh.ARRAY_VERTEX][index])
+	var surface := TriangleMesh.new()
+	assert(surface.create_from_faces(frame))
+	var eye := Vector3(0.028, 0.21, 3.45)
+	for point in arch:
+		var end := point + eye.direction_to(point) * 0.015
+		assert(not surface.intersect_segment(eye, end).is_empty())
