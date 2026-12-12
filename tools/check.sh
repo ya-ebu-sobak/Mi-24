@@ -9,9 +9,12 @@ export HOME="$tmp" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache"
 # Каждый тест получает пустой каталог сохранений, даже если предыдущий оставил файлы.
 run_check() {
     local test_name=$1 marker=$2
-    export XDG_DATA_HOME="$tmp/$test_name"
+    shift 2
+    echo "Проверка $test_name $*"
+    XDG_DATA_HOME=$(mktemp -d "$tmp/$test_name.XXXXXX")
+    export XDG_DATA_HOME
     export MI24_TEST_DIR="$XDG_DATA_HOME"
-    timeout 90 godot --headless --quit-after 300 -s "res://tests/$test_name.gd" >"$tmp/log" 2>&1 || { cat "$tmp/log"; exit 1; }
+    timeout 90 godot --headless --quit-after 300 -s "res://tests/$test_name.gd" -- "$@" >"$tmp/log" 2>&1 || { cat "$tmp/log"; exit 1; }
     cat "$tmp/log"
     if grep -q 'ERROR:' "$tmp/log"; then exit 1; fi
     grep -qx "$marker" "$tmp/log"
@@ -21,3 +24,11 @@ MI24_TEST=1 run_check campaign CAMPAIGN_OK
 run_check save_integrity SAVE_OK
 run_check delete_campaign DELETE_OK
 run_check terrain_interrupt INTERRUPT_OK
+run_check observer_stream OBSERVER_OK
+run_check panel_surface SURFACE_OK
+run_check panel_resources RESOURCES_OK
+run_check panel_resources RESOURCES_OK --original-panel
+run_check bezels BEZELS_OK
+run_check bezels BEZELS_OK --original-panel
+run_check scenery SCENERY_OK
+run_check scenery SCENERY_OK --no-clouds --simple-water --original-panel
