@@ -36,6 +36,21 @@ void fragment() {
 	if (hood) {
 		vec3 n = abs(local_normal);
 		paint = graphite * (0.42 + 0.5 * n.z + 0.82 * n.y);
+		// Тёмная вставка с рёбрами и крепежом на передней грани кожуха.
+		if (n.z > 0.85 && p.z < 3.75) {
+			vec2 d = abs(p.xy - vec2(0.0075, 0.036));
+			float border = max(d.x - 0.035, d.y - 0.016);
+			float bevel = 1.0 - smoothstep(0.0, 0.0015, abs(border));
+			paint *= 1.0 + 0.65 * bevel;
+			if (border < 0.0) {
+				paint *= 0.56;
+				if (d.x < 0.021 && d.y < 0.010) {
+					paint *= 0.45 + 0.55 * smoothstep(0.0006, 0.002, abs(mod(d.y + 0.003, 0.006) - 0.003));
+				}
+				float stud = distance(d, vec2(0.029, 0.011));
+				paint = mix(graphite * 1.6, paint, smoothstep(0.002, 0.003, stud));
+			}
+		}
 		// Узкая потёртость на верхней кромке кожуха.
 		float edge = 1.0 - smoothstep(0.0, 0.0012, abs(p.y - 0.0565));
 		paint = mix(paint, worn, edge * smoothstep(0.3, 0.8, grain));
