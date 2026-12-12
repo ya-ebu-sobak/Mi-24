@@ -10,6 +10,19 @@ func _check() -> void:
 		return
 	var game = load("res://main.tscn").instantiate()
 	root.add_child(game)
+	# Папка вместо временного файла имитирует отказ записи.
+	game._on_campaign_created(0, 0, 0)
+	var slot: String = game.campaign.save_name()
+	var tmp: String = game.Campaign.SAVE_DIR + "/" + slot + ".json.tmp"
+	assert(DirAccess.make_dir_absolute(tmp) == OK)
+	game.campaign_surrender()
+	assert(game.menu.retry_save.visible)
+	var check = game.Campaign.new()
+	assert(check.load_save(slot) and check.war_over().is_empty())
+	assert(DirAccess.remove_absolute(tmp) == OK)
+	game.menu.retry_save.pressed.emit()
+	assert(not game.menu.retry_save.visible)
+	assert(check.load_save(slot) and not check.war_over().is_empty())
 	game._on_campaign_created(0, 0, 0)
 	var c = game.Campaign.new()
 	assert(c.load_save(game.campaign.save_name()))

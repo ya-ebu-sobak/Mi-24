@@ -485,3 +485,6 @@ msgstr "If the game runs slowly, choose Low.\nText and menus stay the same size.
 
 msgid "Не удалось сохранить настройки графики"
 msgstr "Could not save graphics settings"
+
+msgid "Не сохранено. Повторить запись"
+msgstr "Save failed. Retry save"

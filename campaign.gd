@@ -1899,7 +1899,14 @@ static func _read_save(path: String) -> Dictionary:
 				return {}
 	return data
 
+signal save_finished(ok: bool)
+
 func save() -> bool:
+	var ok := _write_save()
+	save_finished.emit(ok)
+	return ok
+
+func _write_save() -> bool:
 	if state.is_empty() or DirAccess.make_dir_recursive_absolute(SAVE_DIR) != OK:
 		return false
 	var path := SAVE_DIR + "/" + save_name() + ".json"
