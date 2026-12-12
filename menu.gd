@@ -208,7 +208,12 @@ func _build_campaign() -> VBoxContainer:
 	v.add_child(lbl("Продолжить / посмотреть на карте:", 16))
 	_save_list = VBoxContainer.new()
 	_save_list.add_theme_constant_override("separation", 4)
-	v.add_child(_save_list)
+	var scroll := ScrollContainer.new()
+	scroll.follow_focus = true
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.add_child(_save_list)
+	v.add_child(scroll)
 	_save_btn = btn("Записать итог вылета и сохранить", func(): save_requested.emit())
 	_save_btn.visible = campaign_active
 	v.add_child(_save_btn)
@@ -335,6 +340,10 @@ func _refresh_saves() -> void:
 		h.add_child(lg)
 	if _save_list.get_child_count() == 0:
 		_save_list.add_child(lbl("Пока нет сохранений.", 13))
+	# В длинном списке прокручиваются только строки. Кнопки снизу остаются на месте.
+	var scroll := _save_list.get_parent() as ScrollContainer
+	scroll.custom_minimum_size.y = minf(_save_list.get_combined_minimum_size().y, 304.0)
+	scroll.scroll_vertical = 0
 
 func _load_save(sname: String) -> void:
 	_select(Mode.CAMPAIGN_LOAD, sname)
