@@ -32,7 +32,7 @@ func _initialize() -> void:
 			chunk.free()
 		world._chunks.clear()
 		samples.sort()
-		print("Серия %d: вызовов %d, дольше 7 мс %d, p95 %d мкс, максимум %d мкс, хеш %d" % [
-			run + 1, samples.size(), slow, samples[int(samples.size() * 0.95)], samples.max(), digest])
+		print("Серия %d: вызовов %d, дольше 7 мс %d, всего %d мкс, p95 %d мкс, максимум %d мкс, хеш %d" % [
+			run + 1, samples.size(), slow, samples.reduce(func(acc, t): return acc + t, 0), samples[int(samples.size() * 0.95)], samples.max(), digest])
 	world.free()
 	quit()
