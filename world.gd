@@ -54,7 +54,8 @@ var _colors := PackedColorArray()
 var _indices := PackedInt32Array()
 
 func _process(_d: float) -> void:
-	var deadline := Time.get_ticks_usec() + CHUNK_BUDGET_US
+	# Оставляем запас на последний ряд и задержки планировщика.
+	var deadline := Time.get_ticks_usec() + CHUNK_BUDGET_US - 1000
 	while not _chunk_queue.is_empty() and Time.get_ticks_usec() < deadline:
 		var key: Vector2i = _chunk_queue.front()
 		if not _chunks.has(key) and not _build_chunk(key.x, key.y, deadline):
@@ -77,6 +78,7 @@ func _build_chunk(cx: int, cz: int, deadline: int) -> bool:
 	var n := Terrain.GRID_N
 	var stride := n + 1
 	var hs := _hs
+	var seabed := coast_color(SEA_FLOOR, 1.0)
 	for i in range(_row, cells + 1):
 		var x := cx * cells + i
 		for j in cells + 1:
@@ -84,14 +86,18 @@ func _build_chunk(cx: int, cz: int, deadline: int) -> bool:
 			var h := hs[x * stride + z]
 			var dx := hs[mini(n, x + 1) * stride + z] - hs[maxi(0, x - 1) * stride + z]
 			var dz := hs[x * stride + mini(n, z + 1)] - hs[x * stride + maxi(0, z - 1)]
+			var idx := i * (cells + 1) + j
+			_vertices[idx] = Vector3(x0 + i * step, h, z0 + j * step)
+			if h == SEA_FLOOR and dx == 0.0 and dz == 0.0:
+				_normals[idx] = Vector3.UP
+				_colors[idx] = seabed
+				continue
 			if x == 0 or x == n:
 				dx *= 2
 			if z == 0 or z == n:
 				dz *= 2
-			var idx := i * (cells + 1) + j
 			_normals[idx] = Vector3(-dx, 2 * step, -dz).normalized()
 			_colors[idx] = coast_color(h, _normals[idx].y)
-			_vertices[idx] = Vector3(x0 + i * step, h, z0 + j * step)
 		if i > 0 and _indices.size() < i * cells * 6:
 			# Та же диагональ, что в Terrain.surface(). Добавляем по одному ряду.
 			for j in range(1, cells + 1):
@@ -123,10 +129,15 @@ func _build_chunk(cx: int, cz: int, deadline: int) -> bool:
 	_pending = Vector2i(-1, -1)
 	return true
 
+const GRASS := Color("315637")
+const FOREST := Color("172e20")
+const SAND := Color("978667")
+const ROCK := Color("807d70")
+
 func coast_color(h: float, vertical: float) -> Color:
 	var rock := maxf(smoothstep(0.04, 0.21, 1.0 - vertical), smoothstep(780, 1280, h))
-	var green := Color("315637").lerp(Color("172e20"), smoothstep(20, 350, h))
-	return Color("978667").lerp(green, smoothstep(-1, 6, h)).lerp(Color("807d70"), rock)
+	var green := GRASS.lerp(FOREST, smoothstep(20, 350, h))
+	return SAND.lerp(green, smoothstep(-1, 6, h)).lerp(ROCK, rock)
 
 func build(path := "res://N43E016.hgt") -> bool:
 	var file := FileAccess.open(path, FileAccess.READ)
