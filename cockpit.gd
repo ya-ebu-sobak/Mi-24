@@ -251,6 +251,11 @@ func _hide_flash(f: Node3D) -> void:
 	if is_instance_valid(f):
 		f.visible = false
 
+# Отделка Б поверх исходной панели. Сохраняем исходный материал под ней.
+const PANEL_MATERIAL := "0a05f3ad-f33f-4072-98cb-433330467059"
+const PANEL_SHADER := preload("res://assets/mi-35m/front_panel.gdshader")
+const PANEL_FINISH := preload("res://assets/mi-35m/front_panel.svg")
+
 func _fix(n: Node) -> void:
 	if n is MeshInstance3D and n.mesh != null:
 		for i in n.mesh.get_surface_count():
@@ -267,6 +272,13 @@ func _fix(n: Node) -> void:
 				m.albedo_texture = null
 				m.albedo_color = Color(0.72, 0.86, 0.95, 0.13)
 				m.roughness = 0.05
+			# В OBJ один материал у 14 деталей. Лицевая панель входит в поверхность 29.
+			if i == 29 and src != null and src.resource_name == PANEL_MATERIAL \
+					and not OS.get_cmdline_user_args().has("--original-panel"):
+				var finish := ShaderMaterial.new()
+				finish.shader = PANEL_SHADER
+				finish.set_shader_parameter("finish", PANEL_FINISH)
+				m.next_pass = finish
 			n.set_surface_override_material(i, m)
 	for c in n.get_children():
 		_fix(c)
