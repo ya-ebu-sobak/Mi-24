@@ -357,7 +357,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			view.hud.show_panel = not view.hud.show_panel
 		elif e.keycode == KEY_F5 and net.is_solo():
 			sim.respawn()
-		elif e.keycode >= KEY_1 and e.keycode <= KEY_5 and net.is_solo():
+		elif e.keycode >= KEY_1 and e.keycode <= KEY_5 and OS.is_debug_build() and net.is_solo():
 			# отладка боевой модели: 1—5 — урон узлам (ДВ ЛЕВ, ДВ ПРАВ, РОТОР, ХВОСТ, ТУРЕЛЬ)
 			sim.heli.dmg.hit(e.keycode - KEY_1, 100.0)
 
