@@ -42,9 +42,23 @@ func _run() -> void:
 	assert(cockpit.knee_map._chart == chart)
 	_press(game, KEY_F7)
 	assert(cockpit.knee_map.zoom_index == 1)
+	# На стоянке координаты и курс одинаковы при любом масштабе.
+	var knee = cockpit.knee_map
+	knee.refresh(game.view.hud, Vector2.ZERO)
+	var screen = knee.get_parent()
+	screen.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	knee._next_ms = Time.get_ticks_msec() + 10000
 	_press(game, KEY_F6)
 	assert(not cockpit.knee.visible and display.map_open and display.zoom_index == 1)
+	_press(game, KEY_F7)
 	_press(game, KEY_F8)
+	assert(knee.zoom_index == 2 and knee._chart == chart)
+	knee.refresh(game.view.hud, Vector2.ZERO)
+	assert(screen.render_target_update_mode == SubViewport.UPDATE_ONCE)
+	screen.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	knee._next_ms = 0
+	knee.refresh(game.view.hud, Vector2.ZERO)
+	assert(screen.render_target_update_mode == SubViewport.UPDATE_DISABLED)
 	game.view.apply_look(Vector2(0, 900))
 	assert(game.view.head.y < -1.0)
 	game.view.cycle_seat()

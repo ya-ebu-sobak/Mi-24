@@ -32,13 +32,22 @@ func zoom_map() -> void:
 	_values.clear()
 	_next_ms = 0
 
+# При переносе карты масштаб может измениться даже при том же положении и курсе.
+func set_map_state(zoom: int, chart: ImageTexture) -> void:
+	if map_open:
+		_next_ms = 0
+		if zoom_index != zoom or _chart != chart:
+			_values.clear()
+	zoom_index = zoom
+	_chart = chart
+
 func refresh(hud, location := Vector2.ZERO) -> void:
 	var now := Time.get_ticks_msec()
 	if now < _next_ms:
 		return
 	_next_ms = now + 100
-	var values := PackedInt32Array([roundi(hud.speed), roundi(hud.alt), roundi(hud.hdg) % 360,
-		roundi(hud.vs * 10), roundi(hud.col * 100)])
+	var heading := roundi(hud.hdg) % 360
+	var values: PackedInt32Array
 	var locale := TranslationServer.get_locale()
 	if map_open:
 		if _chart == null:
@@ -46,9 +55,12 @@ func refresh(hud, location := Vector2.ZERO) -> void:
 				return
 			_build_chart()
 		_position = location
-		_heading = values[2]
+		_heading = heading
 		var pixel := location * (size.y / float(SPANS[zoom_index]))
 		values = PackedInt32Array([roundi(pixel.x), roundi(pixel.y), _heading])
+	else:
+		values = PackedInt32Array([roundi(hud.speed), roundi(hud.alt), heading,
+			roundi(hud.vs * 10), roundi(hud.col * 100)])
 	if values == _values and locale == _locale:
 		return
 	_locale = locale

@@ -104,13 +104,11 @@ func toggle_knee() -> void:
 	else:
 		knee.visible = not knee.visible
 	if knee.visible:
-		knee_map.zoom_index = flight_display.zoom_index
-		knee_map._chart = flight_display._chart
+		knee_map.set_map_state(flight_display.zoom_index, flight_display._chart)
 		if flight_display.map_open:
 			flight_display.toggle_page()
 	else:
-		flight_display.zoom_index = knee_map.zoom_index
-		flight_display._chart = knee_map._chart
+		flight_display.set_map_state(knee_map.zoom_index, knee_map._chart)
 
 func build() -> bool:
 	var res = null
