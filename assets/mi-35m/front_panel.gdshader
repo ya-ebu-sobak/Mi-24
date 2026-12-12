@@ -3,6 +3,8 @@ render_mode cull_disabled, unshaded, depth_draw_never, shadows_disabled;
 
 uniform sampler2D flight : filter_linear, repeat_disable;
 uniform bool show_flight = false;
+uniform sampler2D right_flight : filter_linear, repeat_disable;
+uniform bool show_right = false;
 uniform sampler2D finish : source_color, filter_linear, repeat_disable;
 uniform vec3 graphite : source_color = vec3(0.18, 0.185, 0.19);
 uniform vec3 worn : source_color = vec3(0.50, 0.46, 0.41);
@@ -136,6 +138,11 @@ void fragment() {
 		vec2 screen_uv = (vec2(0.136, -0.178) - p.xy) / vec2(0.224, 0.17);
 		if (all(greaterThanEqual(screen_uv, vec2(0.0))) && all(lessThanEqual(screen_uv, vec2(1.0)))) {
 			paint = texture(flight, screen_uv).rgb;
+		} else if (show_right && depth < 3.907) {
+			vec2 uv_right = (vec2(-0.147, -0.179) - p.xy) / vec2(0.220, 0.168);
+			if (all(greaterThanEqual(uv_right, vec2(0.0))) && all(lessThanEqual(uv_right, vec2(1.0)))) {
+				paint = texture(right_flight, uv_right).rgb;
+			}
 		}
 	}
 	if (hood) {

@@ -396,6 +396,8 @@ func update(d: float) -> void:
 	if cockpit and cockpit.visible and cockpit.flight_display and not gun_cam:
 		var location := Vector2(pos.x, pos.z)
 		cockpit.flight_display.refresh(hud, location)
+		if cockpit.flight_display.map_open:
+			cockpit.right_display.refresh(hud)
 		if seat == Roles.Seat.PILOT and cockpit.knee and cockpit.knee.visible:
 			cockpit.knee_map.refresh(hud, location)
 	hud.ammo = weapons.ammo_total()

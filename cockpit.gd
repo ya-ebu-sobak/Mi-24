@@ -61,6 +61,8 @@ var rotor_angle := 0.0         # накопленная фаза, рад
 
 const Display = preload("res://assets/mi-35m/flight_display.gd")
 var flight_display: Display
+var right_display: Display
+var _panel_finish: ShaderMaterial
 var knee: MeshInstance3D
 var knee_map: Display
 
@@ -74,6 +76,16 @@ func _make_display() -> Display:
 	display.size = screen.size
 	screen.add_child(display)
 	return display
+
+# При открытой карте оставляем данные полёта на соседнем экране.
+func toggle_panel_map() -> void:
+	flight_display.toggle_page()
+	if flight_display.map_open:
+		if right_display == null:
+			right_display = _make_display()
+			_panel_finish.set_shader_parameter("right_flight", right_display.get_parent().get_texture())
+		right_display.reset_page()
+	_panel_finish.set_shader_parameter("show_right", flight_display.map_open)
 
 func toggle_knee() -> void:
 	if knee == null:
@@ -106,7 +118,7 @@ func toggle_knee() -> void:
 	if knee.visible:
 		knee_map.set_map_state(flight_display.zoom_index, flight_display._chart)
 		if flight_display.map_open:
-			flight_display.toggle_page()
+			toggle_panel_map()
 	else:
 		flight_display.set_map_state(knee_map.zoom_index, knee_map._chart)
 
@@ -358,6 +370,7 @@ func _fix(n: Node) -> void:
 				cfg.load(Scenery.PATH)
 				var saved_display = cfg.get_value("scenery", "flight_display", false)
 				if OS.get_cmdline_user_args().has("--flight-display") or (saved_display is bool and saved_display):
+					_panel_finish = finish
 					flight_display = _make_display()
 					finish.set_shader_parameter("flight", flight_display.get_parent().get_texture())
 					finish.set_shader_parameter("show_flight", true)

@@ -119,6 +119,11 @@ func _on_mode_selected(mode: int, hard: bool, save: String) -> void:
 # Меню планирования (этап 7): план_экран поверх игры или до её начала —
 # без звука и приборов, курсор виден
 func _planning_ui(on: bool) -> void:
+	# Закрываем F1 вместе с картой. Пока открыто планирование, ввод принадлежит меню.
+	if on:
+		view.hud.open_start()
+	else:
+		view.hud.close_start()
 	menu.visible = on
 	view.set_audio(not on)
 	view.hud.show_game_ui(not on)
@@ -201,6 +206,8 @@ func _leave_campaign() -> void:
 
 func _begin(hard: bool) -> void:
 	if view.cockpit and view.cockpit.flight_display:
+		if view.cockpit.flight_display.map_open:
+			view.cockpit.toggle_panel_map()
 		view.cockpit.flight_display.reset_page()
 		if view.cockpit.knee:
 			view.cockpit.knee.hide()
@@ -398,7 +405,7 @@ func _unhandled_input(e: InputEvent) -> void:
 				KEY_F6:
 					if view.cockpit.knee and view.cockpit.knee.visible:
 						view.cockpit.toggle_knee()
-					display.toggle_page()
+					view.cockpit.toggle_panel_map()
 				KEY_F7:
 					if view.cockpit.knee and view.cockpit.knee.visible:
 						view.cockpit.knee_map.zoom_map()
@@ -436,7 +443,7 @@ func _unhandled_input(e: InputEvent) -> void:
 func _physics_process(dt: float) -> void:
 	# в соло меню ставит игру на паузу; меню хоста в коопе паузит всех (снапшоты стоят,
 	# клиент замирает); своё меню клиента игру не останавливает — гасится только его локальный ввод
-	if not started or (view.hud.menu_open and not net.is_client()):
+	if not started or view.hud.start_open or (view.hud.menu_open and not net.is_client()):
 		return
 	if view.cockpit:
 		view.cockpit.set_gun_pose(sim.weapons.gun_yaw, sim.weapons.gun_pitch)   # до step: пуля летит из дула текущей наводки
