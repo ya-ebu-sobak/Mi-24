@@ -20,7 +20,7 @@ var building_boxes: Array = []
 var _world_seed := 0
 var _chunks := {}                # Vector2i → MeshInstance3D (чанки рельефа)
 var _chunk_queue: Array = []     # недостающие чанки, ближайшие первыми
-var _stream_at := Vector2.INF    # последняя позиция стриминга
+var _stream_cell := Vector2i(-1, -1)  # последняя ячейка стриминга
 var _tm: StandardMaterial3D      # общий материал чанков рельефа
 var _hs := PackedFloat32Array()  # кэш сетки высот (Тем.high дорог — берём отсюда)
 var _structs_root: Node3D        # контейнер построек структур (депо/заводы/аэродромы)
@@ -28,19 +28,17 @@ var _structs_root: Node3D        # контейнер построек стру�
 # Стриминг рельефа (этап 11): вызывается из main каждый кадр с XZ игрока.
 # Держит готовые чанки в радиусе STREAM_RADIUS, дальние выгружает.
 func stream(p: Vector2) -> void:
-	if p == _stream_at:
-		return
-	_stream_at = p
 	var cell := Terrain.SIZE / float(CHUNKS)
 	var ci := Vector2i(
 		clampi(int((p.x + Terrain.SIZE / 2.0) / cell), 0, CHUNKS - 1),
 		clampi(int((p.y + Terrain.SIZE / 2.0) / cell), 0, CHUNKS - 1))
-	var keep := {}
-	for dx in range(-STREAM_RADIUS - 1, STREAM_RADIUS + 2):
-		for dz in range(-STREAM_RADIUS - 1, STREAM_RADIUS + 2):
-			keep[ci + Vector2i(dx, dz)] = true
-	for key in _chunks.keys():
-		if not keep.has(key):
+	# В пределах ячейки состав и порядок очереди не меняются.
+	if ci == _stream_cell:
+		return
+	_stream_cell = ci
+	for key: Vector2i in _chunks.keys():
+		var delta := (key - ci).abs()
+		if maxi(delta.x, delta.y) > STREAM_RADIUS + 1:
 			_chunks[key].queue_free()
 			_chunks.erase(key)
 	var want: Array = []
@@ -172,7 +170,7 @@ func build(world_seed: int) -> void:
 	_tm.vertex_color_use_as_albedo = true
 	_tm.roughness = 1.0
 	_tm.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_stream_at = Vector2.INF
+	_stream_cell = Vector2i(-1, -1)
 	stream(Vector2(Terrain.BASE_X, Terrain.BASE_Z))
 	_build_water()
 	_build_roads()
