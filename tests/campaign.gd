@@ -46,5 +46,16 @@ func _check() -> void:
 		var header := "Campaign over." if locale == "en" else "ВОЙНА ОКОНЧЕНА"
 		assert(game.menu._map_info.text.count(header) == 1)
 		assert(c.summary() == raw)
+	game.to_menu()
+	var previous = game.campaign
+	var clock: float = previous.state.war_clock
+	game.menu._select(game.menu.Mode.BATTLE, "")
+	game._physics_process(1.0 / 60.0)
+	assert(game.started and game.campaign == null and not game.menu.campaign_active)
+	assert(previous.state.war_clock == clock)
+	assert(game.world._structs_root.get_child_count() == 0)
+	assert(game.world.building_boxes.size() > 0)
+	game.to_menu()
+	await create_timer(0.5).timeout
 	print("CAMPAIGN_OK")
 	quit()
