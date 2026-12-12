@@ -1,0 +1,6 @@
+config_version=5
+[application]
+config/name="CivilStudy"
+[rendering]
+renderer/rendering_method="gl_compatibility"
+anti_aliasing/quality/msaa_3d=3
