@@ -503,3 +503,24 @@ msgstr "New cockpit finish"
 
 msgid "Отключено при запуске игры"
 msgstr "Disabled at launch"
+
+msgid "Учебные рейсы"
+msgstr "Training flights"
+
+msgid "Анна"
+msgstr "Anna"
+
+msgid "Борис"
+msgstr "Boris"
+
+msgid "Берег"
+msgstr "Shore"
+
+msgid "Лесной"
+msgstr "Forest"
+
+msgid "Озёрный"
+msgstr "Lakeside"
+
+msgid "%s · посадок %d · налёт %d мин"
+msgstr "%s · landings %d · flight time %d min"

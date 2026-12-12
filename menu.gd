@@ -54,6 +54,7 @@ var ff_mult := 1              # ускорение войны на карте п
 var ff_label: Label           # текущий множитель («＋ ускорить» шагает, «Сброс» возвращает ×1)
 var plan_map                  # map.gd — карта войны в планировании (страница "plan")
 var plan_info: Label
+var training: Label
 var _new_sliders := {}        # ползунки усиления (этап 8): "eco"/"army"/"terr" → HSlider
 var _new_vals := {}           # подписи значений ползунков
 
@@ -430,7 +431,14 @@ func _build_plan() -> VBoxContainer:
 	v.add_child(plan_map)
 	ff_label = lbl("Война идёт в реальном времени (×1)", 14)
 	ff_label.custom_minimum_size = Vector2(320, 0)
-	v.add_child(ff_label)
+	if OS.get_cmdline_user_args().has("--training-flights"):
+		var row := HBoxContainer.new()
+		v.add_child(row)
+		row.add_child(ff_label)
+		training = preload("res://training_flights.gd").new()
+		row.add_child(training)
+	else:
+		v.add_child(ff_label)
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 8)
 	v.add_child(hb)
@@ -508,15 +516,16 @@ func _new_slider(v: VBoxContainer, key: String, title: String) -> void:
 	_new_vals[key] = val
 
 func show_plan(st: Dictionary, info := "") -> void:
-	plan_map.set_state(st, "")
-	plan_info.text = info
 	_show("plan")
+	set_plan_data(st, info)
 
 # Обновление карты и сводки в открытом планировании (пушит main.gd, 5 раз/с)
 func set_plan_data(st: Dictionary, info: String) -> void:
 	if plan_open:
 		plan_map.set_state(st, "")
 		plan_info.text = info
+		if training:
+			training.update_clock(float(st.get("war_clock", 0.0)))
 
 # Закрыть планирование без старта страницы (main.gd — перед вылетом)
 func close_plan() -> void:

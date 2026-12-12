@@ -4,6 +4,10 @@
 
 Download the [Windows build](https://github.com/ya-ebu-sobak/Mi-24/releases/tag/windows) or open `project.godot` in Godot 4.7 and press **F5**.
 
+## Training flights
+
+`godot -- --training-flights` shows two civilian pilots on scheduled routes between fictional airfields in the planning menu. Hover over the row to see flight time and landings. The schedule follows the campaign clock across reloads. It creates no aircraft in the world.
+
 ## First session
 
 On builds with a language selector, choose **English** at the bottom of the main menu. The game remembers your choice. Russian is the default, and some campaign log entries and in-flight messages are still in Russian.
