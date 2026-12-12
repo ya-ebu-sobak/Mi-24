@@ -16,10 +16,12 @@ func _run() -> void:
 	var far := Vector2(edge, edge)
 	world.stream(origin)
 	_drain(world)
-	_check_border(world)
-	var expected := _digest(world, Vector2i.ZERO)
+	_check_border(world, Vector2i.RIGHT)
+	_check_border(world, Vector2i.DOWN)
+	var expected := _digest(world, Vector2i.ONE)
 	# Истёкший бюджет останавливает построение после первой строки.
 	world.stream(far)
+	assert(not world._chunks.has(Vector2i.ONE))
 	var last := World.CHUNKS - 1
 	assert(not world._build_chunk(last, last, 0))
 	assert(world._row == 1)
@@ -28,7 +30,9 @@ func _run() -> void:
 	assert(world._chunk_queue.front() == Vector2i(World.CHUNKS / 2, World.CHUNKS / 2))
 	world.stream(origin)
 	_drain(world)
-	assert(_digest(world, Vector2i.ZERO) == expected)
+	assert(_digest(world, Vector2i.ONE) == expected)
+	_check_border(world, Vector2i.RIGHT)
+	_check_border(world, Vector2i.DOWN)
 	assert(not world._chunks.has(Vector2i(last, last)))
 	assert(world._pending == Vector2i(-1, -1))
 	world.queue_free()
@@ -46,10 +50,10 @@ func _drain(world: World) -> void:
 func _digest(world: World, key: Vector2i) -> int:
 	return hash(world._chunks[key].mesh.surface_get_arrays(0))
 
-# На общей границе не должно быть разрыва высоты, освещения или цвета.
-func _check_border(world: World) -> void:
-	var a = world._chunks[Vector2i.ZERO].mesh.surface_get_arrays(0)
-	var b = world._chunks[Vector2i.RIGHT].mesh.surface_get_arrays(0)
+# Соседи участка (1, 1) по осям X и Z. Обе границы пересекают берег.
+func _check_border(world: World, direction: Vector2i) -> void:
+	var a = world._chunks[Vector2i.ONE - direction].mesh.surface_get_arrays(0)
+	var b = world._chunks[Vector2i.ONE].mesh.surface_get_arrays(0)
 	var cells := Terrain.GRID_N / World.CHUNKS
 	var width := cells + 1
 	assert(a[Mesh.ARRAY_VERTEX].size() == width * width)
@@ -60,8 +64,12 @@ func _check_border(world: World) -> void:
 		var k := row * width
 		assert(a[Mesh.ARRAY_INDEX].slice(start, start + 6) == PackedInt32Array([
 			k, k + width, k + 1, k + width, k + width + 1, k + 1]))
-	for j in width:
-		var k := cells * width + j
+	var along := 1 if direction.x else width
+	var across := width if direction.x else 1
+	assert(b[Mesh.ARRAY_VERTEX][0].y < Terrain.WATER_LEVEL)
+	assert(b[Mesh.ARRAY_VERTEX][cells * along].y > Terrain.WATER_LEVEL)
+	for j in range(0, width * along, along):
+		var k := cells * across + j
 		assert(a[Mesh.ARRAY_VERTEX][k].is_equal_approx(b[Mesh.ARRAY_VERTEX][j]))
 		assert(a[Mesh.ARRAY_NORMAL][k] == b[Mesh.ARRAY_NORMAL][j])
 		assert(a[Mesh.ARRAY_COLOR][k] == b[Mesh.ARRAY_COLOR][j])
