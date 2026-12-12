@@ -1955,8 +1955,17 @@ func load_save(sname: String) -> bool:
 	if parsed.is_empty() or parsed.get("version", 0) > VERSION:
 		return false
 	state = parsed
+	var ticks = parsed.get("tick_n")
 	_migrate()
-	_tick_acc = fposmod(float(state["war_clock"]), TICK)
+	# Вблизи границы минуты округление общего времени может перенести
+	# ещё не выполненный такт на минуту вперёд или повторить уже выполненный.
+	var clock := float(state["war_clock"])
+	_tick_acc = fposmod(clock, TICK)
+	if typeof(ticks) in [TYPE_INT, TYPE_FLOAT] and ticks >= 0 and ticks == floor(ticks):
+		var elapsed := clock - float(ticks) * TICK
+		# Для старых сохранений с несогласованными счётчиками оставляем остаток.
+		if elapsed >= -0.000001 and elapsed <= TICK + 0.000001:
+			_tick_acc = clampf(elapsed, 0.0, TICK)
 	return true
 
 # Удаляем только имена, которые могла создать сама игра (см. save_name).

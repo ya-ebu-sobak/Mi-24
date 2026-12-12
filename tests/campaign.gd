@@ -82,5 +82,35 @@ func _check() -> void:
 	assert(game.world.building_boxes.size() > 0)
 	game.to_menu()
 	await create_timer(0.5).timeout
+	_check_clock()
 	print("CAMPAIGN_OK")
 	quit()
+
+# Два счётчика времени могут округлить одну и ту же границу в разные стороны.
+func _check_clock() -> void:
+	const Campaign = preload("res://campaign.gd")
+	var live := Campaign.new()
+	live.new_campaign(42)
+	var loaded := Campaign.new()
+	for minute in 5:
+		for frame in range(7200 if minute == 0 else 7199):
+			live.war_tick(1.0 / 120, 0.0)
+		assert(live.save())
+		assert(loaded.load_save(live.save_name()))
+		loaded.war_tick(1.0 / 120, 0.0)
+		live.war_tick(1.0 / 120, 0.0)
+		assert(loaded.state.tick_n == live.state.tick_n)
+		assert(absf(loaded._tick_acc - live._tick_acc) < 0.000001)
+	# Такт уже выполнен, но общее время чуть меньше минуты.
+	live.state.war_clock = 59.99999999
+	live.state.tick_n = 1
+	assert(live.save() and loaded.load_save(live.save_name()))
+	assert(loaded._tick_acc == 0.0)
+	# Старый счётчик тактов не совпадает с часами.
+	live.state.war_clock = 247.5
+	assert(live.save() and loaded.load_save(live.save_name()))
+	assert(loaded._tick_acc == 7.5)
+	live.state.war_clock = 60.0
+	live.state.erase("tick_n")
+	assert(live.save() and loaded.load_save(live.save_name()))
+	assert(loaded._tick_acc == 0.0)
