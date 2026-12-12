@@ -13,7 +13,8 @@ static func saved(cfg: ConfigFile, key: String) -> bool:
 	return value if value is bool else true
 
 static func enabled(key: String) -> bool:
-	if OS.get_cmdline_user_args().has(OPTIONS[key][1]):
-		return false
+	return not OS.get_cmdline_user_args().has(OPTIONS[key][1]) and preference(key)
+
+static func preference(key: String) -> bool:
 	var cfg := ConfigFile.new()
 	return cfg.load(PATH) != OK or saved(cfg, key)
