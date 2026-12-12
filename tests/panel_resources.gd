@@ -8,10 +8,25 @@ func _initialize() -> void:
 	assert(cockpit.build())
 	assert(ResourceLoader.has_cached(cockpit.PANEL_FINISH) == enabled)
 	assert(ResourceLoader.has_cached(cockpit.PANEL_SHADER) == enabled)
+	var live := enabled and OS.get_cmdline_user_args().has("--flight-display")
+	assert((cockpit.flight_display != null) == live)
+	if live:
+		var display = cockpit.flight_display
+		var data := {"speed": 123.4, "alt": 405.8, "hdg": 359.9, "vs": -2.1, "col": 0.55}
+		assert(display.get_parent().render_target_update_mode == SubViewport.UPDATE_DISABLED)
+		display.refresh(data)
+		assert(display._values == PackedInt32Array([123, 406, 0, -21, 55]))
+		data.speed = 150
+		display._next_ms = Time.get_ticks_msec() + 10000
+		display.refresh(data)
+		assert(display._values[0] == 123)
+		display._next_ms = 0
+		display.refresh(data)
+		assert(display._values[0] == 150)
 	if enabled:
 		var texture := load(cockpit.PANEL_FINISH) as Texture2D
 		var image := texture.get_image()
-		assert(image.get_size() == Vector2i(2560, 1200))
+		assert(image.get_size() == Vector2i(2944, 1200))
 		# У каждой шкалы справа видна светлая риска над тёмной ступицей.
 		for hub: Vector2i in [Vector2i(1042, 109), Vector2i(998, 212), Vector2i(1087, 213),
 				Vector2i(999, 300), Vector2i(1087, 300)]:

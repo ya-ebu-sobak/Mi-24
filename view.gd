@@ -384,6 +384,8 @@ func update(d: float) -> void:
 	hud.vs = heli.vel.y
 	hud.hdg = heli.heading_deg()
 	hud.col = heli.i_col
+	if cockpit and cockpit.visible and cockpit.flight_display and not gun_cam:
+		cockpit.flight_display.refresh(hud)
 	hud.ammo = weapons.ammo_total()
 	hud.ammo_max = weapons.capacity()
 	hud.seat = seat

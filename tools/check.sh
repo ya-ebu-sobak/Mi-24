@@ -27,7 +27,8 @@ run_check terrain_interrupt INTERRUPT_OK
 run_check observer_stream OBSERVER_OK
 run_check panel_surface SURFACE_OK
 run_check panel_resources RESOURCES_OK
-run_check panel_resources RESOURCES_OK --original-panel
+run_check panel_resources RESOURCES_OK --flight-display
+run_check panel_resources RESOURCES_OK --original-panel --flight-display
 run_check bezels BEZELS_OK
 run_check bezels BEZELS_OK --original-panel
 run_check scenery SCENERY_OK

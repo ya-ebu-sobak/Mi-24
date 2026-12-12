@@ -59,6 +59,8 @@ var rotor_tail_blades: MeshInstance3D
 var rotor_speed := 0.0         # текущая угловая скорость (с инерцией раскрутки)
 var rotor_angle := 0.0         # накопленная фаза, рад
 
+var flight_display: Control
+
 func build() -> bool:
 	var res = null
 	for p in MODELS:
@@ -301,6 +303,17 @@ func _fix(n: Node) -> void:
 				var finish := ShaderMaterial.new()
 				finish.shader = load(PANEL_SHADER)
 				finish.set_shader_parameter("finish", load(PANEL_FINISH))
+				if OS.get_cmdline_user_args().has("--flight-display"):
+					var screen := SubViewport.new()
+					screen.size = Vector2i(448, 336)
+					screen.disable_3d = true
+					screen.render_target_update_mode = SubViewport.UPDATE_DISABLED
+					add_child(screen)
+					flight_display = preload("res://assets/mi-35m/flight_display.gd").new()
+					flight_display.size = screen.size
+					screen.add_child(flight_display)
+					finish.set_shader_parameter("flight", screen.get_texture())
+					finish.set_shader_parameter("show_flight", true)
 				m.next_pass = finish
 	for c in n.get_children():
 		_fix(c)

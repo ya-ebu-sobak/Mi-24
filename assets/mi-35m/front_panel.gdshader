@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode cull_disabled, unshaded, depth_draw_never, shadows_disabled;
 
+uniform sampler2D flight : filter_linear, repeat_disable;
+uniform bool show_flight = false;
 uniform sampler2D finish : source_color, filter_linear, repeat_disable;
 uniform vec3 graphite : source_color = vec3(0.18, 0.185, 0.19);
 uniform vec3 worn : source_color = vec3(0.50, 0.46, 0.41);
@@ -26,7 +28,15 @@ void fragment() {
 	bool side = p.x < -0.23 && p.x > -0.58 && p.y < -0.35 && p.y > -0.83
 		&& offset > -0.001 && offset < 0.011
 		&& abs(dot(local_normal, vec3(0.332, 0.363, -0.871))) > 0.93;
-	if (!(panel || screens || hood || side)) {
+	// Левая панель наклонена сильнее, ниже стыка наклон меняется.
+	float gap = p.z + 0.637 * p.x - 4.349 - 0.659 * p.y;
+	gap += min(0.0, p.y + 0.527) * 0.24;
+	bool wall = abs(p.x - 0.486) < 0.008 && abs(local_normal.x) > 0.92
+		&& p.y < -0.27 && p.y > -0.78 && p.z > 3.25 && p.z < 3.84;
+	bool left_panel = p.x > 0.255 && p.x < 0.491 && p.y < -0.28 && p.y > -0.876
+		&& gap > -0.016 && gap < 0.017
+		&& abs(dot(local_normal, vec3(0.47, -0.486, 0.737))) > 0.90;
+	if (!(panel || screens || hood || side || left_panel || wall)) {
 		discard;
 	}
 	// Рисунок привязан к панели, а не к камере.
@@ -37,13 +47,28 @@ void fragment() {
 		uv = vec2(0.95, 0.18) + vec2(dot(delta, vec3(-0.9345, 0.0, -0.356)),
 			dot(delta, vec3(0.129, -0.932, -0.332)));
 	}
-	uv /= vec2(1.28, 0.6);
+	if (left_panel) {
+		uv = vec2(1.286, 0.015) + (vec2(0.4902, -0.28261) - p.xy) * vec2(1.16, 1.2) * 0.75;
+	}
+	if (wall) {
+		uv = vec2(1.29, 0.336) + mod(vec2(p.z, -p.y), vec2(0.15, 0.11));
+	}
+	uv /= vec2(1.472, 0.6);
 	vec3 paint = texture(finish, uv).rgb;
 	float grain = fract(52.982 * fract(dot(floor(p.xy * 2400.0), vec2(0.06711, 0.00584))));
+	if (wall && abs(p.x - 0.48591) > 0.001) {
+		paint = graphite * 0.72;
+	}
 	// Фаски и задняя стенка за рамками остаются тёмными.
 	bool frame = p.y < -0.14 && p.y > -0.385 && p.x < 0.17;
-	if (!side && frame && (!screens || abs(local_normal.z) < 0.7)) {
+	if (!side && !left_panel && !wall && frame && (!screens || abs(local_normal.z) < 0.7)) {
 		paint = graphite * 0.74;
+	}
+	if (show_flight && screens && abs(local_normal.z) > 0.7) {
+		vec2 screen_uv = (vec2(0.136, -0.178) - p.xy) / vec2(0.224, 0.17);
+		if (all(greaterThanEqual(screen_uv, vec2(0.0))) && all(lessThanEqual(screen_uv, vec2(1.0)))) {
+			paint = texture(flight, screen_uv).rgb;
+		}
 	}
 	if (hood) {
 		vec3 n = abs(local_normal);
