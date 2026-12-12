@@ -422,3 +422,33 @@ msgstr "Co-op: connection failed, check address and port"
 
 msgid "Кооп: хост отключился"
 msgstr "Co-op: host disconnected"
+
+msgid "Графика…"
+msgstr "Graphics…"
+
+msgid "Качество графики"
+msgstr "Graphics quality"
+
+msgid "Низкое"
+msgstr "Low"
+
+msgid "Среднее"
+msgstr "Medium"
+
+msgid "Высокое"
+msgstr "High"
+
+msgid "Своё"
+msgstr "Custom"
+
+msgid "Разрешение 3D"
+msgstr "3D resolution"
+
+msgid "Сглаживание краёв (MSAA ×2)"
+msgstr "Smooth edges (MSAA ×2)"
+
+msgid "Если игра тормозит, выбери «Низкое».\nРазмер текста и меню останется прежним."
+msgstr "If the game runs slowly, choose Low.\nText and menus stay the same size."
+
+msgid "Не удалось сохранить настройки графики"
+msgstr "Could not save graphics settings"
