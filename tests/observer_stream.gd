@@ -20,6 +20,8 @@ func _run() -> void:
 	game.view.set_seat(game.Roles.Seat.PILOT)
 	game._process(0.0)
 	assert(game.world._stream_cell == initial)
+	game.view.snd.stop()
+	await create_timer(0.15).timeout
 	game.free()
 	await process_frame
 	await process_frame
