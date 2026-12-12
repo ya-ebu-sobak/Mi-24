@@ -525,5 +525,3 @@ func _on_cmd_btn(mode: String) -> void:
 		else:
 			_notice_msg("Выберите свой полк")
 	queue_redraw()
-
-

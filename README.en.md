@@ -25,3 +25,11 @@ On builds with a language selector, choose **English** at the bottom of the main
 To restart after a crash in solo play or as host, use **F1 → Респавн (взлететь снова)** (Respawn).
 
 Open **Настройки управления…** (Controls) in the main menu to rebind the listed keys. Press **Esc** to cancel a pending assignment. For a joystick, open **F1**, select the device, click **Назначить** (Assign) and move the desired axis. Adjust inversion and dead zone there. Godot stores keyboard and joystick preferences separately in `user://controls.cfg` and `user://joystick.cfg`.
+
+## Repeated “Index p_gutter = -1” errors
+
+Godot 4.7 can print this [editor error](https://github.com/godotengine/godot/issues/124489)
+when it reformats a script in a background tab. Save your work, close extra script
+tabs and press F5 again. After importing the project, you can also run
+`godot --path .` from the project directory. If the game fails to start,
+check the first distinct error in the output.

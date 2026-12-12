@@ -186,7 +186,7 @@ func is_gun_sight() -> bool:
 
 func gun_sens() -> float:
 	return GUN_SENS * (cam.fov / FOV_PILOT)
-	
+
 
 func apply_look(rel: Vector2) -> void:
 	hat_active = false
@@ -311,7 +311,7 @@ func update(d: float) -> void:
 			hat_active = false
 	head_min = head_min.min(head)
 	head_max = head_max.max(head)
-	
+
 	var gunner := seat == Roles.Seat.GUNNER
 	var gun_cam := gunner and gun_cam_on
 	hud.gun_cam = gun_cam
