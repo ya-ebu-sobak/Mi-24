@@ -43,7 +43,11 @@ func _check_tree() -> void:
 	var mesh := Scenery.conifer(9.0, 2.2)
 	assert(mesh.get_surface_count() == 1)
 	var arrays := mesh.surface_get_arrays(0)
-	assert(arrays[Mesh.ARRAY_VERTEX].size() == 32 * 3)
+	assert(arrays[Mesh.ARRAY_VERTEX].size() <= 40)
+	assert(arrays[Mesh.ARRAY_INDEX].size() == 32 * 3)
+	var faces := mesh.get_faces()
+	for i in range(0, faces.size(), 3):
+		assert((faces[i+1] - faces[i]).cross(faces[i+2] - faces[i]).length_squared() > 0.0001)
 	assert(mesh.get_aabb().position.y == -4.5 and mesh.get_aabb().end.y == 4.5)
 	for i in arrays[Mesh.ARRAY_VERTEX].size():
 		var point: Vector3 = arrays[Mesh.ARRAY_VERTEX][i]

@@ -50,6 +50,8 @@ static func conifer(height: float, radius: float) -> ArrayMesh:
 			st.set_color(Color("405b39"))
 			st.add_vertex(tip)
 	st.generate_normals()
+	# Объединяем только вершины с одинаковыми положением, нормалью и цветом.
+	st.index()
 	return st.commit()
 
 # Стандартная развёртка BoxMesh — три грани в ряд, крыша снизу по центру.
