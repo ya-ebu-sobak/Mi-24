@@ -33,6 +33,9 @@ jobs:
       - name: Import assets
         run: godot --headless --import
 
+      - name: Проверить запуск и кампанию
+        run: tools/check.sh
+
       - name: Export Windows build
         run: |
           mkdir -p build

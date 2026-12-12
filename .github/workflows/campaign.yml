@@ -1,0 +1,30 @@
+name: Проверка кампании
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  campaign:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Установить Godot 4.7
+        run: |
+          curl -fsSL -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.7-stable/Godot_v4.7-stable_linux.x86_64.zip
+          unzip -o /tmp/godot.zip -d /tmp/godot
+          sudo install -m 755 /tmp/godot/Godot_v4.7-stable_linux.x86_64 /usr/local/bin/godot
+
+      - name: Импортировать ресурсы
+        run: godot --headless --import
+
+      - name: Проверить запуск и кампанию
+        run: tools/check.sh
