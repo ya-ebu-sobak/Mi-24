@@ -26,18 +26,38 @@ func _wait_for(net: Net, state: int) -> bool:
 		await process_frame
 	return true
 
+var builds := 0
+
+func _map_view() -> Dictionary:
+	builds += 1
+	return {"war_clock": 60}
+
 func _run() -> void:
 	var host := _participant("Host")
 	var client := _participant("Client")
+	host.push_campaign(_map_view)
+	assert(builds == 0)
 	if not host.host_game(0):
 		quit(1)
 		return
 	var port := (host.multiplayer.multiplayer_peer as ENetMultiplayerPeer).host.get_local_port()
 	for i in 2:
+		host.push_campaign(_map_view)
+		assert(builds == i)
 		client.join_game("127.0.0.1", port)
 		if not await _wait_for(host, Net.State.IN_GAME) or not await _wait_for(client, Net.State.IN_GAME):
 			quit(1)
 			return
+		client.push_campaign(_map_view)
+		host.push_campaign(_map_view)
+		assert(builds == i + 1)
+		var deadline := Time.get_ticks_msec() + 3000
+		while client.campaign_view.get("war_clock") != 60:
+			if Time.get_ticks_msec() >= deadline:
+				push_error("Клиент не получил карту кампании")
+				quit(1)
+				return
+			await process_frame
 		if i == 0:
 			client.leave()
 			if not await _wait_for(host, Net.State.HOSTING):

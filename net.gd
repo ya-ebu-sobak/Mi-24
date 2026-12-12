@@ -467,12 +467,13 @@ func send_convoy(spec: Dictionary) -> void:
 
 # ---------------------------------------------------------------- карта войны (этап 12)
 
-# Хост пушит дельту карты войны клиенту (reliable): view — campaign.map_view().
+# Хост пушит дельту карты войны клиенту (reliable): собираем карту только при наличии получателя.
 # Первый пуш после подключения уезжает целиком, дальше — только ключи,
 # значение которых изменилось (сравнение по JSON — значения разнородные).
-func push_campaign(view: Dictionary) -> void:
+func push_campaign(make_view: Callable) -> void:
 	if mode != Mode.HOST or multiplayer.get_peers().is_empty():
 		return
+	var view: Dictionary = make_view.call()
 	var delta := {}
 	for key in view:
 		if not _camp_sent.has(key) or JSON.stringify(view[key]) != JSON.stringify(_camp_sent[key]):

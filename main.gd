@@ -458,7 +458,7 @@ func _war_ticks(dt: float) -> void:
 func _push_campaign() -> void:
 	if campaign == null or net.is_client():
 		return
-	net.push_campaign(campaign.map_view())
+	net.push_campaign(campaign.map_view)
 
 # Клиент: применена дельта карты войны — обновить открытое планирование
 func _on_campaign_changed() -> void:
