@@ -50,6 +50,25 @@ func _initialize() -> void:
 	legacy.erase("war_clock")
 	_write(path, JSON.stringify(legacy))
 	assert(c.load_save(slot) and c.state.version == Campaign.VERSION and c.state.war_clock == 0.0)
+	# Сторонние файлы и ручную копию не удаляем вместе с игровыми слотами.
+	var keep := ["notes.json", "photo.json.bak", "settings.json.tmp", "campaign_notes.json", "campaign_1_02.json"]
+	for name in keep:
+		_write(Campaign.SAVE_DIR + "/" + name, "{}")
+	_write(Campaign.SAVE_DIR + "/copy.json", first)
+	assert(DirAccess.make_dir_recursive_absolute(Campaign.LOG_DIR) == OK)
+	var other_log := Campaign.LOG_DIR + "/campaign_debug.log"
+	_write(other_log, "test")
+	var tmp := Campaign.SAVE_DIR + "/campaign_-4_123.json.tmp"
+	var log_path := Campaign.LOG_DIR + "/campaign_-4_123.log"
+	_write(tmp, "tmp")
+	_write(log_path, "log")
+	assert(Campaign.list_saves() == [slot, "copy"])
+	assert(Campaign.delete_all_saves() == 1)
+	assert(not FileAccess.file_exists(tmp) and not FileAccess.file_exists(log_path))
+	assert(Campaign.list_saves() == ["copy"] and c.load_save("copy"))
+	assert(FileAccess.get_file_as_string(other_log) == "test")
+	for name in keep:
+		assert(FileAccess.get_file_as_string(Campaign.SAVE_DIR + "/" + name) == "{}")
 	print("SAVE_OK")
 	quit()
 

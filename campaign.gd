@@ -1959,16 +1959,40 @@ func load_save(sname: String) -> bool:
 	_tick_acc = fposmod(float(state["war_clock"]), TICK)
 	return true
 
-static func list_saves() -> Array:
+# Удаляем только имена, которые могла создать сама игра (см. save_name).
+static func _game_slot(slot: String) -> bool:
+	var parts := slot.split("_")
+	if parts.size() != 3 or parts[0] != "campaign":
+		return false
+	for i in [1, 2]:
+		if not parts[i].is_valid_int() or str(parts[i].to_int()) != parts[i]:
+			return false
+	return true
+
+static func list_saves(include_manual := true) -> Array:
 	var out: Array = []
 	var d := DirAccess.open(SAVE_DIR)
 	if d == null:
 		return out
 	for fname in d.get_files():
+		var slot: String
 		if fname.ends_with(".json"):
-			out.append(fname.get_basename())
+			slot = fname.get_basename()
 		elif fname.ends_with(".json.bak") and not d.file_exists(fname.trim_suffix(".bak")):
-			out.append(fname.trim_suffix(".json.bak"))
+			slot = fname.trim_suffix(".json.bak")
+		else:
+			continue
+		# Переименованную вручную кампанию можно открыть, но не удалять автоматически.
+		if not _game_slot(slot):
+			if not include_manual:
+				continue
+			var path := SAVE_DIR + "/" + slot + ".json"
+			var data := _read_save(path)
+			if data.is_empty():
+				data = _read_save(path + ".bak")
+			if not data.has_all(["seed", "created", "regiments"]):
+				continue
+		out.append(slot)
 	out.sort()
 	return out
 
@@ -1977,18 +2001,18 @@ static func delete_all_saves() -> int:
 	var n := 0
 	var d := DirAccess.open(SAVE_DIR)
 	if d != null:
-		for slot in list_saves():
+		for slot in list_saves(false):
 			var name: String = slot + ".json"
 			if d.file_exists(name + ".bak") and d.remove(name + ".bak") != OK:
 				continue
 			if not d.file_exists(name) or d.remove(name) == OK:
 				n += 1
 		for fname in d.get_files():
-			if fname.ends_with(".json.tmp"):
+			if fname.ends_with(".json.tmp") and _game_slot(fname.trim_suffix(".json.tmp")):
 				d.remove(fname)
 	var dl := DirAccess.open(LOG_DIR)
 	if dl != null:
 		for fname in dl.get_files():
-			if fname.begins_with("campaign_") and fname.ends_with(".log"):
+			if fname.ends_with(".log") and _game_slot(fname.trim_suffix(".log")):
 				dl.remove(fname)
 	return n
