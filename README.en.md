@@ -33,3 +33,7 @@ when it reformats a script in a background tab. Save your work, close extra scri
 tabs and press F5 again. After importing the project, you can also run
 `godot --path .` from the project directory. If the game fails to start,
 check the first distinct error in the output.
+
+## Split coast preview
+
+[Setup and elevation data](split/README.md). Explore a 48 × 48 km region separately from the campaign. Normal startup is unchanged.

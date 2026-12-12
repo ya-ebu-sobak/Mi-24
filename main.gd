@@ -34,6 +34,18 @@ var hardcore := false              # хардкор (шаг 6): без мето�
 var time_k := 1.0                  # ускорение времени (R): 1 — обычно, 2 — весь мир вдвое быстрее
 
 func _ready() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--split-preview="):
+			var preview = load("res://split/preview.gd").new()
+			process_mode = PROCESS_MODE_DISABLED
+			preview.process_mode = PROCESS_MODE_ALWAYS
+			add_child(preview)
+			preview.start(arg.trim_prefix("--split-preview="))
+			await preview.finished
+			preview.queue_free()
+			await get_tree().process_frame
+			process_mode = PROCESS_MODE_INHERIT
+			break
 	sim = Sim.new()
 	add_child(sim)
 	world = World.new()

@@ -1,0 +1,93 @@
+extends Node3D
+
+# Пролёт над Сплитом. Основная сцена запускается после выхода из обзора.
+signal finished
+const World = preload("res://split/world.gd")
+const Terrain = preload("res://split/terrain.gd")
+const START := Vector2(-4800, -3200)
+const LIMIT := Terrain.SIZE * 0.5 - 8000.0
+var world := World.new()
+var camera := Camera3D.new()
+var point := START
+var running := false
+var ready_to_move := false
+var loaded := false
+var status := Label.new()
+var english := false
+
+func _ready() -> void:
+	var cfg := ConfigFile.new()
+	english = cfg.load("user://language.cfg") == OK and cfg.get_value("ui", "locale", "ru") == "en"
+	add_child(world)
+	add_child(camera)
+	camera.near = 50
+	camera.far = 12500
+	camera.fov = 39
+	camera.current = true
+	var panel := PanelContainer.new()
+	panel.position = Vector2(18, 18)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("0d1927e8")
+	style.set_content_margin_all(14)
+	panel.add_theme_stylebox_override("panel", style)
+	add_child(panel)
+	panel.add_child(status)
+	status.text = "Split   /   48 × 48 km     ·     Loading…" if english else "Сплит   /   48 × 48 км     ·     Загрузка…"
+
+func start(path: String) -> void:
+	loaded = world.build(path)
+	if not loaded:
+		status.text = ("Split   /   Check N43E016.hgt (uncompressed Mapzen file)     ·     Esc   Menu"
+			if english else "Сплит   /   Проверьте файл N43E016.hgt из архива Mapzen     ·     Esc   Меню")
+		return
+	_move(Vector2.ZERO)
+
+func _move(shift: Vector2) -> void:
+	var edge := Vector2.ONE * LIMIT
+	point = (point + shift).clamp(-edge, edge)
+	world.stream(point)
+	camera.position = Vector3(point.x, 2900, point.y)
+	camera.look_at(Vector3(point.x, 0, point.y - 3400))
+
+func _process(delta: float) -> void:
+	if not loaded:
+		return
+	if not ready_to_move:
+		if not world._chunk_queue.is_empty():
+			return
+		ready_to_move = true
+		running = true
+		_caption()
+	var direction := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
+	if direction != Vector2.ZERO and running:
+		running = false
+		_caption()
+	if running:
+		direction = Vector2.RIGHT
+	if direction != Vector2.ZERO:
+		_move(direction * minf(delta, 0.1) * 800.0)
+		if running and point.x >= LIMIT:
+			running = false
+			_caption()
+
+func _caption() -> void:
+	var action := ("Pause" if running else "Resume") if english else ("Пауза" if running else "Продолжить")
+	status.text = ("Split   /   48 × 48 km     ·     Arrows   Move     ·     Space   %s     ·     Home   Reset     ·     Esc   Menu"
+		if english else "Сплит   /   48 × 48 км     ·     Стрелки   Полёт     ·     Пробел   %s     ·     Home   Сначала     ·     Esc   Меню") % action
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not event.pressed or event.echo:
+		return
+	if event.keycode == KEY_ESCAPE:
+		get_viewport().set_input_as_handled()
+		finished.emit()
+	elif ready_to_move and event.keycode == KEY_SPACE:
+		if not running and point.x >= LIMIT:
+			ready_to_move = false
+			_move(START - point)
+			return
+		running = not running
+		_caption()
+	elif ready_to_move and event.keycode == KEY_HOME:
+		ready_to_move = false
+		_move(START - point)

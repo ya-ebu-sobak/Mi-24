@@ -1,0 +1,45 @@
+extends SceneTree
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _key(code: Key) -> void:
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.pressed = true
+	root.push_input(event, true)
+
+func _run() -> void:
+	var game = load("res://main.tscn").instantiate()
+	root.add_child(game)
+	var preview = game.get_child(0)
+	assert(game.sim == null and game.campaign == null)
+	if OS.get_cmdline_user_args().has("--expect-split"):
+		assert(preview.loaded)
+		for i in 500:
+			await process_frame
+			if preview.ready_to_move:
+				break
+		assert(preview.ready_to_move and preview.running)
+		assert(preview.world._chunks.has(preview.world._stream_cell))
+		_key(KEY_SPACE)
+		var point: Vector2 = preview.point
+		await process_frame
+		assert(not preview.running and preview.point == point)
+		_key(KEY_SPACE)
+		await process_frame
+		assert(preview.running and preview.point.x > point.x)
+		preview._move(Vector2(100000, -100000))
+		assert(preview.point == Vector2(preview.LIMIT, -preview.LIMIT))
+		_key(KEY_HOME)
+		assert(preview.point == preview.START)
+	else:
+		assert(not preview.loaded and preview.world._chunks.is_empty())
+	_key(KEY_ESCAPE)
+	await process_frame
+	await process_frame
+	assert(not is_instance_valid(preview))
+	assert(game.menu.visible and not game.started and game.campaign == null)
+	assert(game.can_process())
+	print("SPLIT_PREVIEW_OK")
+	quit()
