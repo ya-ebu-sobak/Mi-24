@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1800" height="1200" viewBox="0 0 900 600">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="2560" height="1200" viewBox="0 0 1280 600">
  <defs>
   <linearGradient id="paint" x2="0.2" y2="1">
    <stop stop-color="#27292c"/><stop offset=".32" stop-color="#494b4c"/><stop offset=".62" stop-color="#3c4043"/><stop offset="1" stop-color="#202227"/>
@@ -117,4 +117,48 @@
  <use xlink:href="#badge" x="218" y="272"/>
  <use xlink:href="#badge" x="540" y="474"/>
  <use xlink:href="#badge" x="114" y="457"/>
+ <!-- Правая консоль. Начало координат на левом краю наклонной панели. -->
+ <g transform="translate(950 180)">
+  <rect x="-50" y="-180" width="380" height="600" fill="url(#paint)"/>
+  <path d="M10 -8L84 -139H166L297 36V265H60L10 215Z" stroke="#17181b" stroke-width="3" fill="#38393b"/>
+  <path d="M8 169H180V-20H58M187 123H298M15 252H296" fill="none" stroke="#17181b" stroke-width="2"/>
+  <path d="M9 171H182V-20M187 125H298" fill="none" stroke="#636363"/>
+  <use xlink:href="#dial" x="92" y="-71"/>
+  <use xlink:href="#sector" x="92" y="-71"/>
+  <circle cx="92" cy="-71" r="8" fill="#b07b36" stroke="#191a1c" stroke-width="2"/>
+  <use xlink:href="#hand" transform="translate(92 -71) rotate(73)"/>
+  <use xlink:href="#dial" x="48" y="32"/>
+  <use xlink:href="#hand" transform="translate(48 32) rotate(-52)"/>
+  <use xlink:href="#dial" x="137" y="33"/>
+  <use xlink:href="#hand" transform="translate(137 33) rotate(24)"/>
+  <use xlink:href="#dial" x="49" y="120"/>
+  <use xlink:href="#sector" x="49" y="120"/>
+  <use xlink:href="#hand" transform="translate(49 120) rotate(41)"/>
+  <use xlink:href="#dial" x="137" y="120"/>
+  <use xlink:href="#sector" x="137" y="120"/>
+  <use xlink:href="#hand" transform="translate(137 120) rotate(-16)"/>
+  <g fill="#202124" stroke="#555658" stroke-width="1.5">
+   <rect x="183" y="-11" width="54" height="40" rx="3"/>
+   <rect x="185" y="58" width="74" height="53" rx="4"/>
+   <rect x="32" y="183" width="127" height="57" rx="11"/>
+   <rect x="95" y="267" width="179" height="64" rx="12"/>
+  </g>
+  <circle cx="174" cy="-78" r="25" fill="url(#rim)" stroke="#121315" stroke-width="3"/>
+  <circle cx="174" cy="-78" r="17" fill="#242527" stroke="#c4baa3" stroke-width="2" stroke-dasharray="1 4"/>
+  <path d="M174 -91V-72" stroke="#e6dfcc" stroke-width="3"/>
+  <g fill="url(#rim)" stroke="#111214" stroke-width="2">
+   <rect x="190" y="-5" width="17" height="28" rx="3"/>
+   <rect x="213" y="-5" width="17" height="28" rx="3"/>
+   <circle cx="205" cy="84" r="13"/><circle cx="239" cy="84" r="13"/>
+  </g>
+  <path d="M193 1h11m12 0h11M205 84l-4 -9M239 84l5 -9" stroke="#beb8a9" stroke-width="2"/>
+  <path d="M52 211h88M118 299h133" stroke="#0d0e10" stroke-width="29" stroke-dasharray="3 4"/>
+  <path d="M202 147h65m-65 32h65m-65 32h65" stroke="#17181a" stroke-width="18" stroke-dasharray="19 4"/>
+  <path d="M202 135h65m-65 32h65m-65 32h65" stroke="#b5b0a5" stroke-dasharray="7 2 3 11"/>
+  <use xlink:href="#bolt" x="92" y="-17"/><use xlink:href="#bolt" x="92" y="76"/>
+  <use xlink:href="#bolt" x="15" y="77"/><use xlink:href="#bolt" x="171" y="76"/>
+  <use xlink:href="#bolt" x="23" y="183"/><use xlink:href="#bolt" x="170" y="184"/>
+  <use xlink:href="#bolt" x="285" y="134"/><use xlink:href="#bolt" x="284" y="239"/>
+  <use xlink:href="#bolt" x="110" y="314"/><use xlink:href="#bolt" x="260" y="314"/>
+ </g>
 </svg>

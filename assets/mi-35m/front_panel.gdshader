@@ -21,16 +21,28 @@ void fragment() {
 	bool screens = p.y < -0.147 && p.y > -0.378 && p.x > -0.396 && p.x < 0.165
 		&& depth > 3.863 && depth < 3.92;
 	bool hood = p.z > 3.69 && p.z < 3.88 && p.y > -0.1 && p.y < 0.085 && abs(p.x - 0.027) < 0.14;
-	if (!(panel || screens || hood)) {
+	// Наклонная плоскость правой консоли и выступающие над ней приборы.
+	float offset = 4.1444 + dot(p.xy, vec2(0.381, 0.417)) - p.z;
+	bool side = p.x < -0.23 && p.x > -0.58 && p.y < -0.35 && p.y > -0.83
+		&& offset > -0.001 && offset < 0.011
+		&& abs(dot(local_normal, vec3(0.332, 0.363, -0.871))) > 0.93;
+	if (!(panel || screens || hood || side)) {
 		discard;
 	}
 	// Рисунок привязан к панели, а не к камере.
-	vec2 uv = (vec2(0.45, 0.08) - p.xy) / vec2(0.9, 0.6);
+	vec2 uv = vec2(0.45, 0.08) - p.xy;
+	if (side) {
+		// Оси рисунка вдоль верхней и боковой кромок консоли.
+		vec3 delta = p - vec3(-0.29075, -0.49649, 3.82661);
+		uv = vec2(0.95, 0.18) + vec2(dot(delta, vec3(-0.9345, 0.0, -0.356)),
+			dot(delta, vec3(0.129, -0.932, -0.332)));
+	}
+	uv /= vec2(1.28, 0.6);
 	vec3 paint = texture(finish, uv).rgb;
 	float grain = fract(52.982 * fract(dot(floor(p.xy * 2400.0), vec2(0.06711, 0.00584))));
 	// Фаски и задняя стенка за рамками остаются тёмными.
 	bool frame = p.y < -0.14 && p.y > -0.385 && p.x < 0.17;
-	if (frame && (!screens || abs(local_normal.z) < 0.7)) {
+	if (!side && frame && (!screens || abs(local_normal.z) < 0.7)) {
 		paint = graphite * 0.74;
 	}
 	if (hood) {
