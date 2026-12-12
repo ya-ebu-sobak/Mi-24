@@ -4,6 +4,12 @@ extends SceneTree
 const Graphics = preload("res://graphics_menu.gd")
 const Scenery = preload("res://scenery.gd")
 
+func _check_display(expected: bool) -> void:
+	var cockpit := preload("res://cockpit.gd").new()
+	assert(cockpit.build())
+	assert((cockpit.flight_display != null) == expected)
+	cockpit.free()
+
 func _initialize() -> void:
 	call_deferred("_run")
 
@@ -60,9 +66,3 @@ func _run() -> void:
 	menu.free()
 	print("SCENERY_OK")
 	quit()
-
-func _check_display(expected: bool) -> void:
-	var cockpit := preload("res://cockpit.gd").new()
-	assert(cockpit.build())
-	assert((cockpit.flight_display != null) == expected)
-	cockpit.free()

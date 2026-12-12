@@ -32,6 +32,7 @@ run_check cockpit_map COCKPIT_MAP_OK --flight-display
 run_check panel_resources RESOURCES_OK --original-panel --flight-display
 run_check bezels BEZELS_OK
 run_check bezels BEZELS_OK --original-panel
+run_check scenery SCENERY_OK --original-panel --flight-display
 run_check scenery SCENERY_OK
 run_check scenery SCENERY_OK --flight-display
-run_check scenery SCENERY_OK --no-clouds --simple-water --original-panel --flight-display
+run_check scenery SCENERY_OK --no-clouds --simple-water --original-panel
