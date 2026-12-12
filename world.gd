@@ -19,7 +19,6 @@ var rng := RandomNumberGenerator.new()
 var terrain := Terrain.new()
 # AABB построек (центр + половинные размеры) — отдаётся weapons.gd для попаданий
 var building_boxes: Array = []
-var _world_seed := 0
 var _chunks := {}                # Vector2i → MeshInstance3D (чанки рельефа)
 var _chunk_queue: Array = []     # недостающие чанки, ближайшие первыми
 var _stream_cell := Vector2i(-1, -1)  # последняя ячейка стриминга
@@ -62,7 +61,6 @@ const CHUNK_COMMIT_US := 4000
 var _pending := Vector2i(-1, -1)
 var _row := 0
 var _surface: SurfaceTool
-var _paint := RandomNumberGenerator.new()
 
 func _process(_d: float) -> void:
 	var deadline := Time.get_ticks_usec() + CHUNK_BUDGET_US
@@ -77,36 +75,44 @@ func _build_chunk(cx: int, cz: int, deadline: int) -> bool:
 	var step := Terrain.SIZE / float(Terrain.GRID_N)
 	var x0 := -Terrain.SIZE / 2.0 + cx * cells * step
 	var z0 := -Terrain.SIZE / 2.0 + cz * cells * step
-	# детерминированная покраска: seed от координат чанка, не от порядка стриминга
 	if _surface == null or _pending != Vector2i(cx, cz):
 		_pending = Vector2i(cx, cz)
 		_row = 0
-		_paint.seed = _world_seed * 7919 + cx * 131 + cz * 613
 		_surface = SurfaceTool.new()
 		_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var st := _surface
-	# высоты берём из кэша сетки (build() уже посчитал Terrain.height для всех
-	# узлов): 4 дорогих вызова высоты на ячейку заменяются чтением массива
-	var n1 := Terrain.GRID_N + 1
+	# Цвет и нормаль общие для соседних треугольников, в том числе на стыках чанков.
+	var n := Terrain.GRID_N
+	var stride := n + 1
 	var hs := _hs
-	for i in range(_row, cells):
-		var gi := (cx * cells + i) * n1 + cz * cells
-		var xa := x0 + i * step
-		for j in cells:
-			var za := z0 + j * step
-			var a := Vector3(xa, hs[gi + j], za)
-			var b := Vector3(xa + step, hs[gi + n1 + j], za)
-			var c := Vector3(xa, hs[gi + j + 1], za + step)
-			var d := Vector3(xa + step, hs[gi + n1 + j + 1], za + step)
-			tri(st, a, b, c)
-			tri(st, b, d, c)
+	for i in range(_row, cells + 1):
+		var x := cx * cells + i
+		for j in cells + 1:
+			var z := cz * cells + j
+			var h := hs[x * stride + z]
+			var dx := hs[mini(n, x + 1) * stride + z] - hs[maxi(0, x - 1) * stride + z]
+			var dz := hs[x * stride + mini(n, z + 1)] - hs[x * stride + maxi(0, z - 1)]
+			if x == 0 or x == n:
+				dx *= 2
+			if z == 0 or z == n:
+				dz *= 2
+			st.set_normal(Vector3(-dx, 2 * step, -dz).normalized())
+			st.set_color(tcol(h))
+			st.add_vertex(Vector3(x0 + i * step, h, z0 + j * step))
+			if i > 0 and j > 0:
+				# Прежняя диагональ ячейки совпадает с Terrain.surface().
+				var k := i * (cells + 1) + j
+				st.add_index(k - cells - 2)
+				st.add_index(k - 1)
+				st.add_index(k - cells - 1)
+				st.add_index(k - 1)
+				st.add_index(k)
+				st.add_index(k - cells - 1)
 		_row = i + 1
 		if Time.get_ticks_usec() >= deadline:
 			return false
-	# Оставляем время на нормали и передачу меша в движок.
 	if Time.get_ticks_usec() + CHUNK_COMMIT_US > deadline:
 		return false
-	st.generate_normals()
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
 	mi.material_override = _tm
@@ -116,31 +122,17 @@ func _build_chunk(cx: int, cz: int, deadline: int) -> bool:
 	return true
 
 func tcol(h: float) -> Color:
-	var c: Color
-	if h < Terrain.WATER_LEVEL + 0.3:
-		c = Color("61753f").darkened(0.55)   # дно под водой
-	elif h < 1.8:
-		c = Color("8a7a58")                  # песок у воды
-	elif h < 30.0:
-		c = Color("61753f")                  # зелень (низины)
-	elif h < 150.0:
-		c = Color("5f6b3a")                  # кустарник (предгорья)
-	elif h < 320.0:
-		c = Color("6e6a5e")                  # скалы
-	elif h < 500.0:
-		c = Color("7b7466")                  # камень
-	else:
-		c = Color("cfd4d8")                  # снег
-	var k := _paint.randf_range(0.93, 1.07)
-	return Color(c.r * k, c.g * k, c.b * k)
-
-func tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
-	var col := tcol((a.y + b.y + c.y) / 3.0)
-	# SurfaceTool сохраняет цвет для следующих вершин до новой установки.
-	st.set_color(col)
-	st.add_vertex(a)
-	st.add_vertex(b)
-	st.add_vertex(c)
+	if h < 0.0:
+		return Color("2c351c").lerp(Color("8a7a58"), smoothstep(-4.0, 0.0, h))
+	if h < 10.0:
+		return Color("8a7a58").lerp(Color("61753f"), smoothstep(0.5, 10.0, h))
+	if h < 100.0:
+		return Color("61753f").lerp(Color("5f6b3a"), smoothstep(10.0, 100.0, h))
+	if h < 250.0:
+		return Color("5f6b3a").lerp(Color("6e6a5e"), smoothstep(100.0, 250.0, h))
+	if h < 420.0:
+		return Color("6e6a5e").lerp(Color("7b7466"), smoothstep(250.0, 420.0, h))
+	return Color("7b7466").lerp(Color("cfd4d8"), smoothstep(420.0, 580.0, h))
 
 # Достаточно ли пологое место (чтобы деревья и здания не висели на крутых склонах)
 func _flat_spot(x: float, z: float, d := 40.0, maxd := 16.0) -> bool:
@@ -152,7 +144,6 @@ func _flat_spot(x: float, z: float, d := 40.0, maxd := 16.0) -> bool:
 
 func build(world_seed: int) -> void:
 	_surface = null
-	_world_seed = world_seed
 	rng.seed = world_seed
 	var env := Environment.new()
 	var sky := Sky.new()
