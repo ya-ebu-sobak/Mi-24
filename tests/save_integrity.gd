@@ -25,6 +25,21 @@ func _initialize() -> void:
 	assert(not c.save())
 	assert(FileAccess.get_file_as_string(path) == second)
 	assert(DirAccess.remove_absolute(path + ".tmp") == OK)
+	# Корректный JSON с повреждённым составом не должен вытеснить рабочую копию.
+	var damaged: Dictionary = JSON.parse_string(second)
+	for units in [null, {}, [null], [{}], [{"uid": [], "kind": "truck", "alive": true}],
+			[{"uid": 1, "alive": true}], [{"uid": 1, "kind": "truck", "alive": "false"}]]:
+		damaged.regiments[0].units = units
+		_write(path, JSON.stringify(damaged))
+		assert(c.load_save(slot) and c.state.sorties == 0)
+		assert(c.save())
+		assert(FileAccess.get_file_as_string(path + ".bak") == first)
+	_write(path, JSON.stringify(damaged))
+	_write(path + ".bak", JSON.stringify(damaged))
+	assert(not c.load_save(slot) and c.state.sorties == 0)
+	_write(path + ".bak", first)
+	_write(path, second)
+	assert(c.load_save(slot))
 	var future := JSON.stringify({"version": Campaign.VERSION + 1})
 	_write(path, future)
 	assert(not c.load_save(slot))
