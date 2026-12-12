@@ -8,10 +8,18 @@ func _initialize() -> void:
 
 func _check() -> void:
 	var profile := OS.get_environment("MI24_TEST_DIR")
-	if profile.is_empty() or not OS.get_user_data_dir().begins_with(profile + "/") or FileAccess.file_exists(Menu.LANGUAGE_PATH):
+	if DirAccess.dir_exists_absolute("user://campaigns") or profile.is_empty() or not OS.get_user_data_dir().begins_with(profile + "/") or FileAccess.file_exists(Menu.LANGUAGE_PATH):
 		push_error("Для проверки языка нужен новый временный профиль")
 		quit(2)
 		return
+	# Длинный список не должен вытеснить кнопку «Назад» за край экрана.
+	if DirAccess.make_dir_recursive_absolute("user://campaigns") != OK:
+		quit(2)
+		return
+	for i in 20:
+		var f := FileAccess.open("user://campaigns/campaign_12345_%d.json" % (1700000000 + i), FileAccess.WRITE)
+		assert(f != null)
+		f.close()
 	# Каждый новый экземпляр читает настройки с диска.
 	for english in [false, true, false]:
 		TranslationServer.set_locale("ru" if english else "en")
@@ -28,6 +36,15 @@ func _check() -> void:
 				await process_frame
 			var size: Vector2 = menu._pages[page].size
 			assert(size.x > 0 and size.y > 0 and size.x <= 1280 and size.y <= 720, "Страница %s не помещается: %s" % [page, size])
+		menu._show("camp")
+		for frame in 4:
+			await process_frame
+		var last := menu._save_list.get_child(-1).get_child(0) as Button
+		last.grab_focus()
+		for frame in 3:
+			await process_frame
+		var scroll := menu._save_list.get_parent() as ScrollContainer
+		assert(scroll.scroll_vertical > 0 and scroll.get_global_rect().encloses(last.get_global_rect()))
 		menu.show_main()
 		selector.select(1 - selector.selected)
 		selector.item_selected.emit(selector.selected)
