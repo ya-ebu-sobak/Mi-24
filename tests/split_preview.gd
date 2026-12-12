@@ -14,6 +14,19 @@ func _run() -> void:
 	root.add_child(game)
 	var preview = game.get_child(0)
 	assert(game.sim == null and game.campaign == null)
+	# Верхний угол кадра не должен выходить за запас загруженного рельефа.
+	var original := root.size
+	for width in [3840, 5120, 1920]:
+		root.size = Vector2i(width, 1080)
+		await process_frame
+		var frame := root.get_visible_rect().size
+		assert(absf(frame.x - frame.y * width / 1080.0) < 1.0)
+		var ray: Vector3 = preview.camera.project_local_ray_normal(Vector2(frame.x, 0))
+		ray = ray.rotated(Vector3.RIGHT, -atan2(2900.0, 3400.0))
+		assert(absf(ray.x * 2901.0 / ray.y) < 8000.0)
+		if width == 1920:
+			assert(is_equal_approx(preview.camera.fov, 39.0))
+	root.size = original
 	# Одна точка острова и одна точка воды в окружении суши.
 	for island in [true, false]:
 		var grid := PackedFloat32Array()

@@ -23,7 +23,8 @@ func _ready() -> void:
 	add_child(camera)
 	camera.near = 50
 	camera.far = 12500
-	camera.fov = 39
+	get_viewport().size_changed.connect(_fit_camera)
+	_fit_camera()
 	camera.current = true
 	curtain.color = Color("0d1927")
 	add_child(curtain)
@@ -51,6 +52,13 @@ func start(path: String) -> void:
 			if english else "Сплит   /   Проверьте файл N43E016.hgt из архива Mapzen     ·     Esc   Меню")
 		return
 	_move(Vector2.ZERO)
+
+# В верхних углах при 39° видим до 7,1 км вперёд по оси камеры.
+# Ограничиваем полуширину кадра до 7,8 км при запасе чанков 8 км.
+func _fit_camera() -> void:
+	var frame := get_viewport().get_visible_rect().size
+	if frame.x > 0 and frame.y > 0:
+		camera.fov = minf(39.0, rad_to_deg(2.0 * atan(1.1 * frame.y / frame.x)))
 
 func _move(shift: Vector2) -> void:
 	var edge := Vector2.ONE * LIMIT
