@@ -1862,29 +1862,71 @@ func _alive_count() -> int:
 func save_name() -> String:
 	return "campaign_%d_%d" % [int(state.get("seed", 0)), int(state.get("created", 0))]
 
+# Пустой словарь означает повреждённый файл. Новые версии не откатываем к резервной копии.
+static func _read_save(path: String) -> Dictionary:
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return {}
+	var json := JSON.new()
+	if json.parse(f.get_as_text()) != OK or not json.data is Dictionary:
+		return {}
+	var data: Dictionary = json.data
+	if typeof(data.get("version", 0)) not in [TYPE_INT, TYPE_FLOAT]:
+		return {}
+	if data.get("version", 0) > VERSION:
+		return data
+	if not data.has_all(["seed", "created", "regiments"]):
+		return {}
+	if data.get("version", 0) == VERSION and not data.has("war_clock"):
+		return {}
+	for key in ["seed", "created", "war_clock"]:
+		if typeof(data.get(key, 0)) not in [TYPE_INT, TYPE_FLOAT]:
+			return {}
+	for key in ["regiments", "structures", "convoys"]:
+		if not data.get(key, []) is Array:
+			return {}
+		for item in data.get(key, []):
+			if not item is Dictionary:
+				return {}
+	return data
+
 func save() -> bool:
-	var d := DirAccess.open("user://")
-	if d == null:
+	if state.is_empty() or DirAccess.make_dir_recursive_absolute(SAVE_DIR) != OK:
 		return false
-	d.make_dir_recursive("campaigns")
-	var f := FileAccess.open(SAVE_DIR + "/" + save_name() + ".json", FileAccess.WRITE)
+	var path := SAVE_DIR + "/" + save_name() + ".json"
+	var tmp := path + ".tmp"
+	var previous := _read_save(path)
+	if previous.get("version", 0) > VERSION:
+		return false
+	if previous.is_empty() and FileAccess.file_exists(path) and FileAccess.open(path, FileAccess.READ) == null:
+		return false
+	if _read_save(path + ".bak").get("version", 0) > VERSION:
+		return false
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
 		return false
-	f.store_string(JSON.stringify(state))
+	var text := JSON.stringify(state)
+	var written := f.store_string(text)
 	f.close()
+	if not written or FileAccess.get_file_as_string(tmp) != text:
+		return false
+	# Не заменяем исправную копию повреждённым файлом.
+	if not previous.is_empty() and DirAccess.rename_absolute(path, path + ".bak") != OK:
+		return false
+	if DirAccess.rename_absolute(tmp, path) != OK:
+		if not previous.is_empty():
+			DirAccess.rename_absolute(path + ".bak", path)
+		return false
 	return true
 
 func load_save(sname: String) -> bool:
-	var f := FileAccess.open(SAVE_DIR + "/" + sname + ".json", FileAccess.READ)
-	if f == null:
-		return false
-	var parsed = JSON.parse_string(f.get_as_text())
-	f.close()
-	if typeof(parsed) != TYPE_DICTIONARY:
+	var path := SAVE_DIR + "/" + sname + ".json"
+	var parsed := _read_save(path)
+	if parsed.is_empty():
+		parsed = _read_save(path + ".bak")
+	if parsed.is_empty() or parsed.get("version", 0) > VERSION:
 		return false
 	state = parsed
-	if int(state.get("version", 0)) > VERSION:
-		return false
 	_migrate()
 	_tick_acc = fposmod(float(state["war_clock"]), TICK)
 	return true
@@ -1897,6 +1939,8 @@ static func list_saves() -> Array:
 	for fname in d.get_files():
 		if fname.ends_with(".json"):
 			out.append(fname.get_basename())
+		elif fname.ends_with(".json.bak") and not d.file_exists(fname.trim_suffix(".bak")):
+			out.append(fname.trim_suffix(".json.bak"))
 	out.sort()
 	return out
 
@@ -1905,9 +1949,15 @@ static func delete_all_saves() -> int:
 	var n := 0
 	var d := DirAccess.open(SAVE_DIR)
 	if d != null:
-		for fname in d.get_files():
-			if fname.ends_with(".json") and d.remove(fname) == OK:
+		for slot in list_saves():
+			var name: String = slot + ".json"
+			if d.file_exists(name + ".bak") and d.remove(name + ".bak") != OK:
+				continue
+			if not d.file_exists(name) or d.remove(name) == OK:
 				n += 1
+		for fname in d.get_files():
+			if fname.ends_with(".json.tmp"):
+				d.remove(fname)
 	var dl := DirAccess.open(LOG_DIR)
 	if dl != null:
 		for fname in dl.get_files():
