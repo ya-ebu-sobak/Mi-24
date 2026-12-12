@@ -19,3 +19,4 @@ run_check() {
 
 MI24_TEST=1 run_check campaign CAMPAIGN_OK
 run_check save_integrity SAVE_OK
+run_check delete_campaign DELETE_OK

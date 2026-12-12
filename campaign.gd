@@ -1967,6 +1967,6 @@ static func delete_all_saves() -> int:
 	var dl := DirAccess.open(LOG_DIR)
 	if dl != null:
 		for fname in dl.get_files():
-			if fname.ends_with(".log"):
+			if fname.begins_with("campaign_") and fname.ends_with(".log"):
 				dl.remove(fname)
 	return n

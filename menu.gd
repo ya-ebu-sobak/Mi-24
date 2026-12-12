@@ -7,6 +7,7 @@ extends Control
 
 signal mode_selected(mode: int, hard: bool, save: String)
 signal save_requested()
+signal saves_deleted()
 signal comfort_changed(volume: float, vibration: float)
 
 const COMFORT_PATH := "user://comfort.cfg"
@@ -224,6 +225,8 @@ func _delete_all() -> void:
 	_del_arm = false
 	_del_btn.text = "Удалить все кампании"
 	var n: int = Campaign.delete_all_saves()
+	saves_deleted.emit()
+	_save_btn.visible = campaign_active
 	_status.text = tr("Удалено кампаний: %d.") % n if n > 0 else "Сохранений не было."
 	_refresh_saves()
 

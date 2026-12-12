@@ -54,6 +54,7 @@ func _ready() -> void:
 	menu.join_requested.connect(_on_menu_join)
 	menu.host_requested.connect(_on_menu_host)
 	menu.save_requested.connect(_on_campaign_save)
+	menu.saves_deleted.connect(_on_saves_deleted)
 	menu.plan_launch.connect(_on_plan_launch)
 	menu.campaign_created.connect(_on_campaign_created)
 	menu.commander_order.connect(_on_commander_order)
@@ -294,6 +295,20 @@ func _spec_xy(c) -> Array:
 	return [c[0], c[1]]
 
 # Итог вылета кампании (кнопка в меню): считает только хост — клиент авторитетен снапшотами
+func _on_saves_deleted() -> void:
+	if campaign == null or campaign.save_name() in Campaign.list_saves():
+		return
+	# Если удалили кампанию из планирования, завершаем и старый сеанс.
+	if started:
+		to_menu()
+		menu._show("camp")
+	campaign = null
+	menu.campaign_active = false
+	menu._ff_reset()
+	_ff_acc = 0.0
+	if world._structs_root != null:
+		world.spawn_structures([])
+
 func _on_campaign_save() -> void:
 	if campaign == null or net.is_client():
 		menu.set_status(tr("Итог вылета записывает хост кампании."))
