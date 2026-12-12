@@ -1,4 +1,6 @@
 extends Node3D
+
+const Scenery = preload("res://scenery.gd")
 # Вертолёт Ми-35М целиком, прямо из Mi-35M.obj (материалы и текстуры подтягивает импорт Godot из .mtl).
 # Здесь только: поставить нос в -Z, опустить колёса на землю и сделать остекление прозрачным.
 
@@ -285,6 +287,7 @@ func _fix(n: Node) -> void:
 				m = StandardMaterial3D.new()
 				m.albedo_color = Color(0.35, 0.38, 0.3)
 			m.cull_mode = BaseMaterial3D.CULL_DISABLED      # тонкие оболочки: видны с обеих сторон
+			n.set_surface_override_material(i, m)
 			if src != null and src.resource_name == GLASS:
 				m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 				m.albedo_texture = null
@@ -292,10 +295,11 @@ func _fix(n: Node) -> void:
 				m.roughness = 0.05
 			if i == panel \
 					and not OS.get_cmdline_user_args().has("--original-panel"):
+				if not Scenery.preference("panel"):
+					continue
 				var finish := ShaderMaterial.new()
 				finish.shader = load(PANEL_SHADER)
 				finish.set_shader_parameter("finish", load(PANEL_FINISH))
 				m.next_pass = finish
-			n.set_surface_override_material(i, m)
 	for c in n.get_children():
 		_fix(c)

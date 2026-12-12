@@ -6,7 +6,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 export HOME="$tmp" XDG_DATA_HOME="$tmp/data" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache"
 echo 'config_version=5' > "$tmp/project.godot"
-cp world.gd terrain.gd tests/terrain_scale.gd "$tmp/"
+cp world.gd terrain.gd scenery.gd tests/terrain_scale.gd "$tmp/"
 for factor in 1 2; do
     if [ "$factor" = 2 ]; then
         # Удваиваем сторону, сохраняя размер участка и шаг сетки.

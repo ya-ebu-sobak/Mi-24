@@ -488,3 +488,18 @@ msgstr "Could not save graphics settings"
 
 msgid "Не сохранено. Повторить запись"
 msgstr "Save failed. Retry save"
+
+msgid "После перезапуска игры"
+msgstr "After restarting the game"
+
+msgid "Облака"
+msgstr "Clouds"
+
+msgid "Рябь на воде"
+msgstr "Water ripples"
+
+msgid "Новая отделка кабины"
+msgstr "New cockpit finish"
+
+msgid "Отключено при запуске игры"
+msgstr "Disabled at launch"
