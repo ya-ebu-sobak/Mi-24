@@ -14,6 +14,9 @@ func _initialize() -> void:
 	var slot := c.save_name()
 	var path := Campaign.SAVE_DIR + "/" + slot + ".json"
 	assert(c.save())
+	var stamp := int(c.state.created)
+	assert(Campaign._free_timestamp(123, stamp) == stamp + 1)
+	assert(Campaign._free_timestamp(124, stamp) == stamp)
 	var first := FileAccess.get_file_as_string(path)
 	c.state.sorties = 2
 	assert(c.save())
