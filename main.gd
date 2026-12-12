@@ -48,6 +48,7 @@ func _ready() -> void:
 	# главное меню (стартовый экран): выбор режима, кампания, настройки управления
 	menu = Menu.new()
 	menu.bindings = roles.bindings
+	menu.comfort_changed.connect(view.set_comfort)
 	view.hud.add_child(menu)
 	menu.mode_selected.connect(_on_mode_selected)
 	menu.join_requested.connect(_on_menu_join)
