@@ -253,8 +253,8 @@ func _hide_flash(f: Node3D) -> void:
 
 # Отделка Б поверх исходной панели. Сохраняем исходный материал под ней.
 const PANEL_MATERIAL := "0a05f3ad-f33f-4072-98cb-433330467059"
-const PANEL_SHADER := preload("res://assets/mi-35m/front_panel.gdshader")
-const PANEL_FINISH := preload("res://assets/mi-35m/front_panel.svg")
+const PANEL_SHADER := "res://assets/mi-35m/front_panel.gdshader"
+const PANEL_FINISH := "res://assets/mi-35m/front_panel.svg"
 
 # У 14 деталей одинаковый материал. Ищем единственную поверхность
 # с геометрией исходной панели, даже если при импорте изменился порядок.
@@ -293,8 +293,8 @@ func _fix(n: Node) -> void:
 			if i == panel \
 					and not OS.get_cmdline_user_args().has("--original-panel"):
 				var finish := ShaderMaterial.new()
-				finish.shader = PANEL_SHADER
-				finish.set_shader_parameter("finish", PANEL_FINISH)
+				finish.shader = load(PANEL_SHADER)
+				finish.set_shader_parameter("finish", load(PANEL_FINISH))
 				m.next_pass = finish
 			n.set_surface_override_material(i, m)
 	for c in n.get_children():
