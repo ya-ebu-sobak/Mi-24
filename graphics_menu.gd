@@ -30,6 +30,7 @@ func _ready() -> void:
 		box.button_pressed = Scenery.saved(cfg, key)
 		box.disabled = OS.get_cmdline_user_args().has(Scenery.OPTIONS[key][1])
 		if box.disabled:
+			box.button_pressed = false
 			box.tooltip_text = "Отключено при запуске игры"
 		box.toggled.connect(func(_on): _custom())
 		details[key] = box
@@ -81,7 +82,9 @@ func _apply(choice: Vector2i, persist: bool) -> void:
 	get_viewport().msaa_3d = Viewport.MSAA_2X if choice.y else Viewport.MSAA_DISABLED
 	if persist:
 		var cfg := ConfigFile.new()
+		cfg.load(PATH)
 		cfg.set_value("graphics", "choice", choice)
 		for key in details:
-			cfg.set_value("scenery", key, details[key].button_pressed)
+			if not details[key].disabled:
+				cfg.set_value("scenery", key, details[key].button_pressed)
 		warning.visible = cfg.save(PATH) != OK
