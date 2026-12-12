@@ -57,7 +57,7 @@ func device() -> int:
 
 func device_name() -> String:
 	var d := device()
-	return "джойстик не найден" if d < 0 else "%d: %s" % [d, Input.get_joy_name(d)]
+	return tr("джойстик не найден") if d < 0 else "%d: %s" % [d, Input.get_joy_name(d)]
 
 func next_device() -> void:
 	var pads := Input.get_connected_joypads()

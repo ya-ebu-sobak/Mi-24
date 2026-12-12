@@ -49,7 +49,12 @@ var plan_info: Label
 var _new_sliders := {}        # ползунки усиления (этап 8): "eco"/"army"/"terr" → HSlider
 var _new_vals := {}           # подписи значений ползунков
 
+const LANGUAGE_PATH := "user://language.cfg"
+
 func _ready() -> void:
+	var cfg := ConfigFile.new()
+	var english: bool = cfg.load(LANGUAGE_PATH) == OK and cfg.get_value("ui", "locale", "ru") == "en"
+	TranslationServer.set_locale("en" if english else "ru")
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var bg := ColorRect.new()
 	# непрозрачный фон: до начала игры никакого мира и внутриигрового интерфейса не видно
@@ -97,7 +102,22 @@ func _build_main() -> VBoxContainer:
 	var hint := lbl("Случайная битва — полигон с несколькими своими и вражескими полками.\nВ коопе мир задаёт хост: клиент выбирает любой режим, подключается через F1\nи получает полки/кампанию от хоста.", 13)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(hint)
+	var language := OptionButton.new()
+	language.name = "Language"
+	language.add_item("Русский")
+	language.add_item("English")
+	language.select(1 if TranslationServer.get_locale() == "en" else 0)
+	language.item_selected.connect(_change_language)
+	v.add_child(language)
 	return v
+
+func _change_language(index: int) -> void:
+	var locale := "en" if index == 1 else "ru"
+	TranslationServer.set_locale(locale)
+	var cfg := ConfigFile.new()
+	cfg.set_value("ui", "locale", locale)
+	if cfg.save(LANGUAGE_PATH) != OK:
+		push_warning("Не удалось сохранить язык интерфейса")
 
 func _build_coop() -> VBoxContainer:
 	var v := VBoxContainer.new()
@@ -194,7 +214,7 @@ func _delete_all() -> void:
 	_del_arm = false
 	_del_btn.text = "Удалить все кампании"
 	var n: int = Campaign.delete_all_saves()
-	_status.text = "Удалено кампаний: %d." % n if n > 0 else "Сохранений не было."
+	_status.text = tr("Удалено кампаний: %d.") % n if n > 0 else "Сохранений не было."
 	_refresh_saves()
 
 func _build_controls() -> VBoxContainer:
@@ -255,7 +275,7 @@ func _refresh_saves() -> void:
 		var h := HBoxContainer.new()
 		h.add_theme_constant_override("separation", 4)
 		_save_list.add_child(h)
-		var b := btn(sname.replace("campaign_", "Кампания "), _load_save.bind(sname))
+		var b := btn(sname.replace("campaign_", tr("Кампания ")), _load_save.bind(sname))
 		b.custom_minimum_size = Vector2(250, 40)
 		h.add_child(b)
 		var m := btn("Карта", _open_map.bind(sname))
@@ -274,9 +294,9 @@ func _load_save(sname: String) -> void:
 func _open_map(sname: String) -> void:
 	var c = Campaign.new()
 	if not c.load_save(sname):
-		set_status("Не удалось открыть: " + sname)
+		set_status(tr("Не удалось открыть: ") + sname)
 		return
-	_map_info.text = "%s · вылетов: %d · %s" % [sname.replace("campaign_", "Кампания "), int(c.state.get("sorties", 0)), c.summary()]
+	_map_info.text = tr("%s · вылетов: %d · %s") % [sname.replace("campaign_", tr("Кампания ")), int(c.state.get("sorties", 0)), c.summary()]
 	var over_txt: String = Campaign.war_over_text(c.state)
 	if over_txt != "":
 		_map_info.text += "\n" + over_txt
@@ -287,9 +307,9 @@ func _open_map(sname: String) -> void:
 func _open_log(sname: String) -> void:
 	var c = Campaign.new()
 	if not c.load_save(sname):
-		set_status("Не удалось открыть: " + sname)
+		set_status(tr("Не удалось открыть: ") + sname)
 		return
-	_log_info.text = "%s · записей: %d" % [sname.replace("campaign_", "Кампания "), int(c.state.get("log_n", 0))]
+	_log_info.text = tr("%s · записей: %d") % [sname.replace("campaign_", tr("Кампания ")), int(c.state.get("log_n", 0))]
 	var over_txt: String = Campaign.war_over_text(c.state)
 	if over_txt != "":
 		_log_info.text += "\n" + over_txt
@@ -347,7 +367,7 @@ func _build_plan() -> VBoxContainer:
 	plan_info.custom_minimum_size = Vector2(700, 0)
 	v.add_child(plan_info)
 	plan_map = Map.new()
-	plan_map.custom_minimum_size = Vector2(860, 460)
+	plan_map.custom_minimum_size = Vector2(860, 390)
 	plan_map.set_editable(true)   # командирская карта (этап 10): клики — приказы
 	plan_map.commander_order.connect(func(uid, order, goal): commander_order.emit(uid, order, goal))
 	plan_map.supply_prio.connect(func(uid): supply_prio.emit(uid))
@@ -393,7 +413,7 @@ func _ff_reset() -> void:
 
 func _ff_label_refresh() -> void:
 	ff_label.text = "Война идёт в реальном времени (×1)" if ff_mult <= 1 \
-		else "Ускорение войны: ×%d" % ff_mult
+		else tr("Ускорение войны: ×%d") % ff_mult
 
 # Выбор машины (подготовка к Су-25СМ3/Су-30): список из aircraft.gd
 func _aircraft_option() -> OptionButton:
@@ -405,7 +425,7 @@ func _aircraft_option() -> OptionButton:
 	ob.item_selected.connect(func(idx: int):
 		Aircraft.select(idx)
 		var inf: Dictionary = Aircraft.info()
-		set_status(Aircraft.title() + ("" if bool(inf.get("ready", false)) else " · подготовка: " + str(inf.get("hint", "")))))
+		set_status(tr(Aircraft.title()) + ("" if bool(inf.get("ready", false)) else tr(" · подготовка: ") + tr(str(inf.get("hint", ""))))))
 	return ob
 
 func _create_campaign() -> void:
@@ -470,4 +490,4 @@ func _process(_d: float) -> void:
 	if _pages["ctr"].visible and bindings != null:
 		for a in Bindings.ACTIONS:
 			var b: Button = _bind_btns[a]
-			b.text = "Нажмите клавишу…" if bindings.binding == a else "Назначить (%s)" % bindings.label(a)
+			b.text = "Нажмите клавишу…" if bindings.binding == a else tr("Назначить (%s)") % bindings.label(a)

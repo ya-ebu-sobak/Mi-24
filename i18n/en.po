@@ -1,0 +1,424 @@
+msgid ""
+msgstr ""
+"Language: en\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "МИ-35М"
+msgstr "MI-35M"
+
+msgid "Выбери режим полёта"
+msgstr "Choose a flight mode"
+
+msgid "Хардкор (сильная инерция, реалистичный полёт)"
+msgstr "Hardcore (more inertia and realistic handling)"
+
+msgid "Машина:"
+msgstr "Aircraft:"
+
+msgid "Случайная битва"
+msgstr "Random battle"
+
+msgid "Кампания…"
+msgstr "Campaign…"
+
+msgid "Присоединиться к кооп игре…"
+msgstr "Co-op…"
+
+msgid "Настройки управления…"
+msgstr "Controls…"
+
+msgid "Выход"
+msgstr "Quit"
+
+msgid "Случайная битва — полигон с несколькими своими и вражескими полками.\nВ коопе мир задаёт хост: клиент выбирает любой режим, подключается через F1\nи получает полки/кампанию от хоста."
+msgstr "Random battle puts you on a training ground with friendly and opposing units.\nIn co-op, the host sets up the world. Join from the co-op menu\nor press F1 in flight to connect."
+
+msgid "Кооп игра"
+msgstr "Co-op"
+
+msgid "Создать игру (хост)"
+msgstr "Host a game"
+
+msgid "Хост задаёт мир и выбирает место: пилот или стрелок."
+msgstr "The host sets up the world and chooses a seat."
+
+msgid "Моё место:"
+msgstr "My seat:"
+
+msgid "Пилот"
+msgstr "Pilot"
+
+msgid "Стрелок"
+msgstr "Gunner"
+
+msgid "Командир (наблюдатель)"
+msgstr "Commander (observer)"
+
+msgid "Порт:"
+msgstr "Port:"
+
+msgid "Создать игру и ждать напарника"
+msgstr "Host and wait for a partner"
+
+msgid "Подключиться к игре"
+msgstr "Join a game"
+
+msgid "Место (пилот или стрелок) назначает хост."
+msgstr "The host assigns your seat."
+
+msgid "Адрес:"
+msgstr "Address:"
+
+msgid "Подключиться"
+msgstr "Connect"
+
+msgid "Назад"
+msgstr "Back"
+
+msgid "Кампания"
+msgstr "Campaign"
+
+msgid "Новая кампания"
+msgstr "New campaign"
+
+msgid "Продолжить / посмотреть на карте:"
+msgstr "Continue or view the map:"
+
+msgid "Записать итог вылета и сохранить"
+msgstr "Record flight results and save"
+
+msgid "Удалить все кампании"
+msgstr "Delete all campaigns"
+
+msgid "Удалить ВСЕ кампании и журналы? Нажми ещё раз"
+msgstr "Delete ALL campaigns and logs? Click again to confirm"
+
+msgid "Удалено кампаний: %d."
+msgstr "Campaigns deleted: %d."
+
+msgid "Сохранений не было."
+msgstr "No saved campaigns found."
+
+msgid "Настройки управления"
+msgstr "Controls"
+
+msgid "Нажми «Назначить» и нажми новую клавишу. Esc — отмена.\nМышь (ЛКМ) и джойстик настраиваются в меню F1."
+msgstr "Choose Assign and press a key. Esc cancels.\nOpen F1 to configure the mouse and joystick."
+
+msgid "Сбросить по умолчанию"
+msgstr "Restore defaults"
+
+msgid "Кампания "
+msgstr "Campaign "
+
+msgid "Карта"
+msgstr "Map"
+
+msgid "Журнал"
+msgstr "Log"
+
+msgid "Пока нет сохранений."
+msgstr "No saved campaigns yet."
+
+msgid "Не удалось открыть: "
+msgstr "Could not open: "
+
+msgid "%s · вылетов: %d · %s"
+msgstr "%s · flights: %d · %s"
+
+msgid "%s · записей: %d"
+msgstr "%s · entries: %d"
+
+msgid "Пока ничего не произошло."
+msgstr "No events yet."
+
+msgid "Журнал войны"
+msgstr "Campaign log"
+
+msgid "Карта войны"
+msgstr "Campaign map"
+
+msgid "Меню планирования"
+msgstr "Flight planning"
+
+msgid "Война идёт в реальном времени (×1)"
+msgstr "Real time (×1)"
+
+msgid "＋ ускорить"
+msgstr "+ Speed up"
+
+msgid "Сброс"
+msgstr "Reset"
+
+msgid "ВЫЛЕТ"
+msgstr "FLY"
+
+msgid "Ползунки усиления — меняют стартовый мир, а не формулы:"
+msgstr "Adjust the starting conditions without changing the rules:"
+
+msgid "Экономика (заводы и склады)"
+msgstr "Economy (factories and depots)"
+
+msgid "Стартовые армии (резерв в тылу)"
+msgstr "Starting forces (reserves)"
+
+msgid "Территория (контроль узлов у фронта)"
+msgstr "Territory (control near the front)"
+
+msgid "Создать и в планирование"
+msgstr "Create and start planning"
+
+msgid "Ускорение войны: ×%d"
+msgstr "Time scale: ×%d"
+
+msgid " · подготовка: "
+msgstr " · in development: "
+
+msgid "Нажмите клавишу…"
+msgstr "Press a key…"
+
+msgid "Назначить (%s)"
+msgstr "Assign (%s)"
+
+msgid "Смена снаряда"
+msgstr "Switch ammunition"
+
+msgid "Пушка"
+msgstr "Cannon"
+
+msgid "Огонь (дублёр ЛКМ)"
+msgstr "Fire (alternate left click)"
+
+msgid "Ми-24 (Ми-35М)"
+msgstr "Mi-24 (Mi-35M)"
+
+msgid "Су-25СМ3 (одноместный)"
+msgstr "Su-25SM3 (single seat)"
+
+msgid "Модель лежит в assets/su-25/source архивом — распаковать рядом и доработать полётную модель."
+msgstr "Model archived in assets/su-25/source. Flight model incomplete."
+
+msgid "Су-30 (двухместный, кооп)"
+msgstr "Su-30 (two seats, co-op)"
+
+msgid "Модель assets/su-30/source/what.glb на ветке main — подтянется при слиянии; нужна полётная модель."
+msgstr "Flight model incomplete."
+
+msgid "Настройка джойстика"
+msgstr "Joystick settings"
+
+msgid "Нажми «Назначить» и подвигай нужной осью: она определится сама."
+msgstr "Click Assign, then move the axis you want to use."
+
+msgid "инверсия"
+msgstr "Invert"
+
+msgid "Шаг: абсолютный (рычаг или ползунок газа)"
+msgstr "Absolute collective (lever or slider)"
+
+msgid "Шаг: скоростной (ручка вверх/вниз меняет шаг)"
+msgstr "Relative collective (move stick up or down)"
+
+msgid "Мёртвая зона"
+msgstr "Dead zone"
+
+msgid "Кооп (пилот + стрелок)"
+msgstr "Co-op (pilot and gunner)"
+
+msgid "Хост (текущее место)"
+msgstr "Host in current seat"
+
+msgid "Выйти из коопа"
+msgstr "Leave co-op"
+
+msgid "Наблюдатель (свободный обзор)"
+msgstr "Observer (free look)"
+
+msgid "Респавн (взлететь снова)"
+msgstr "Respawn"
+
+msgid "Выйти в меню"
+msgstr "Return to menu"
+
+msgid "Закрыть (F1)"
+msgstr "Close (F1)"
+
+msgid "Объявить капитуляцию"
+msgstr "Surrender"
+
+msgid "Вернуться в планирование (перегон на базу)"
+msgstr "Return to planning (transfer to base)"
+
+msgid "Закрыть карту"
+msgstr "Close map"
+
+msgid "Сдать войну? Нажми ещё раз"
+msgstr "Surrender? Press again to confirm"
+
+msgid "Перегнать вертолёт на базу? Нажми ещё раз"
+msgstr "Transfer to base? Press again to confirm"
+
+msgid "Устройство: "
+msgstr "Device: "
+
+msgid "  (нажми, чтобы сменить)"
+msgstr "  (click to change)"
+
+msgid "Двигайте ось…"
+msgstr "Move an axis…"
+
+msgid "Назначить (ось %d)"
+msgstr "Assign (axis %d)"
+
+msgid "  ·  пинг %d мс"
+msgstr "  ·  Ping %d ms"
+
+msgid "Крен (ручка влево/вправо)"
+msgstr "Roll (left/right)"
+
+msgid "Тангаж (ручка вперёд/назад)"
+msgstr "Pitch (forward/back)"
+
+msgid "Педали (твист / руддер)"
+msgstr "Pedals (twist/rudder)"
+
+msgid "Общий шаг (газ)"
+msgstr "Collective (throttle)"
+
+msgid "джойстик не найден"
+msgstr "No joystick detected"
+
+msgid "Не удалось загрузить: "
+msgstr "Could not load: "
+
+msgid " · карта и журнал доступны из меню"
+msgstr " · Map and log available in the menu"
+
+msgid "Кампания загружена · "
+msgstr "Campaign loaded · "
+
+msgid "сохранена"
+msgstr "saved"
+
+msgid "НЕ сохранена"
+msgstr "SAVE FAILED"
+
+msgid "Приказ отправлен командиру (хосту)."
+msgstr "Order sent to the host."
+
+msgid "Командир: "
+msgstr "Commander: "
+
+msgid "Вылет · "
+msgstr "Sortie · "
+
+msgid "Итог вылета записывает хост кампании."
+msgstr "The campaign host records the result."
+
+msgid "Итог записан: потерь %d · %s · %s · %s"
+msgstr "Result recorded: %d losses · %s · %s · %s"
+
+msgid "сохранено"
+msgstr "saved"
+
+msgid "НЕ сохранено"
+msgstr "SAVE FAILED"
+
+msgid "Карта войны от хоста · "
+msgstr "Map from host · "
+
+msgid " · итог записан"
+msgstr " · Result recorded"
+
+msgid "Возврат недоступен: вертолёт разбит"
+msgstr "Cannot return: helicopter lost"
+
+msgid "Возврат недоступен: вражеская территория или по вертолёту ведут огонь"
+msgstr "Cannot return: over enemy territory or under fire"
+
+msgid "Вертолёт на базе. "
+msgstr "Helicopter at base. "
+
+msgid "Вертолёт потерян. "
+msgstr "Helicopter lost. "
+
+msgid " · ускорение ×%d"
+msgstr " · Speed ×%d"
+
+msgid "Карта войны от хоста (только чтение)"
+msgstr "Map from host (read only)"
+
+msgid "Кампания не ведётся — карта войны доступна хосту кампании."
+msgstr "No active campaign. The map is available to the campaign host."
+
+msgid "Журнал войны доступен хосту кампании."
+msgstr "The log is available to the campaign host."
+
+msgid "Стороны стартуют равными."
+msgstr "Both sides start evenly matched."
+
+msgid "заводов и складов у тебя на %d больше"
+msgstr "you have %d extra factories and warehouses"
+
+msgid "заводов и складов у противника на %d больше"
+msgstr "the other side has %d extra factories and warehouses"
+
+msgid "в твоём тылу резерв: +%d полк(а)"
+msgstr "extra reserve regiments: %d"
+
+msgid "твоих стартовых полков на %d меньше"
+msgstr "you start with %d fewer regiments"
+
+msgid "тыл глубже: %d ближних узлов твои, снабжение длиннее"
+msgstr "you hold %d more nearby sites and have longer supply lines"
+
+msgid "тыл короче: %d твоих узлов занял противник"
+msgstr "the other side holds %d of your sites"
+
+msgid "Раскладка: "
+msgstr "Starting conditions: "
+
+msgid "вылетов: %d · живых юнитов: %d"
+msgstr "Sorties: %d · Units remaining: %d"
+
+msgid "потерь враг/свои: %d/%d · война: %s · худший б/к: %d%% · топливо: %d%% · дух: %d%% · усталость: %d%% · заводы %d/2 · депо %d/2 · казна %d/%d"
+msgstr "Losses (enemy/allied): %d/%d · Time: %s · Lowest ammo: %d%% · Fuel: %d%% · Morale: %d%% · Fatigue: %d%% · Factories %d/2 · Depots %d/2 · Funds %d/%d"
+
+msgid "%d д. %02d:%02d"
+msgstr "%dd %02d:%02d"
+
+msgid "Кооп: одиночная игра"
+msgstr "Co-op: solo"
+
+msgid "Кооп: не удалось открыть порт %d"
+msgstr "Co-op: could not open port %d"
+
+msgid "Кооп: хост (%s), порт %d — ждём напарника"
+msgstr "Co-op: hosting (%s) on port %d, waiting for player"
+
+msgid "Кооп: неверный адрес %s:%d"
+msgstr "Co-op: invalid address %s:%d"
+
+msgid "Кооп: подключение к %s:%d…"
+msgstr "Co-op: connecting to %s:%d…"
+
+msgid "пилот"
+msgstr "pilot"
+
+msgid "стрелок"
+msgstr "gunner"
+
+msgid "Кооп: %s на борту"
+msgstr "Co-op: %s on board"
+
+msgid "Кооп: хост (%s) — напарник отключился, ждём"
+msgstr "Co-op: hosting (%s), player disconnected, waiting"
+
+msgid "Кооп: подключились, ждём мир и роль от хоста…"
+msgstr "Co-op: connected, waiting for world and role…"
+
+msgid "Кооп: не подключилось — проверь адрес и порт"
+msgstr "Co-op: connection failed, check address and port"
+
+msgid "Кооп: хост отключился"
+msgstr "Co-op: host disconnected"

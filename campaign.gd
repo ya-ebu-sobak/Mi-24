@@ -359,21 +359,21 @@ func start_brief() -> String:
 	var army := int(state.get("army", 0))
 	var terr := int(state.get("terr", 0))
 	if eco == 0 and army == 0 and terr == 0:
-		return "Стороны стартуют равными."
+		return tr("Стороны стартуют равными.")
 	var parts: Array = []
 	if eco > 0:
-		parts.append("заводов и складов у тебя на %d больше" % eco)
+		parts.append(tr("заводов и складов у тебя на %d больше") % eco)
 	elif eco < 0:
-		parts.append("заводов и складов у противника на %d больше" % -eco)
+		parts.append(tr("заводов и складов у противника на %d больше") % -eco)
 	if army > 0:
-		parts.append("в твоём тылу резерв: +%d полк(а)" % army)
+		parts.append(tr("в твоём тылу резерв: +%d полк(а)") % army)
 	elif army < 0:
-		parts.append("твоих стартовых полков на %d меньше" % -army)
+		parts.append(tr("твоих стартовых полков на %d меньше") % -army)
 	if terr > 0:
-		parts.append("тыл глубже: %d ближних узлов твои, снабжение длиннее" % terr)
+		parts.append(tr("тыл глубже: %d ближних узлов твои, снабжение длиннее") % terr)
 	elif terr < 0:
-		parts.append("тыл короче: %d твоих узлов занял противник" % -terr)
-	return "Раскладка: " + "; ".join(parts) + "."
+		parts.append(tr("тыл короче: %d твоих узлов занял противник") % -terr)
+	return tr("Раскладка: ") + "; ".join(parts) + "."
 
 # Миграция старых сейвов: v1 (без б/к и журнала) и v2 (без логистики) — v3,
 # v3 (без экономики и журнала) — v5, v5 (без тактов войны) — v6,
@@ -1806,10 +1806,10 @@ func _add_new_regiment(side: int) -> bool:
 	return true
 
 func title() -> String:
-	return "вылетов: %d · живых юнитов: %d" % [int(state.get("sorties", 0)), _alive_count()]
+	return tr("вылетов: %d · живых юнитов: %d") % [int(state.get("sorties", 0)), _alive_count()]
 
 # Сводка для меню: потери по сторонам, худший б/к и топливо живых полков, целость логистики
-func summary() -> String:
+func summary(localized := false) -> String:
 	var lo := 0
 	var la := 0
 	var min_a := 1.0
@@ -1838,18 +1838,20 @@ func summary() -> String:
 			f_ok += 1
 		elif str(st["kind"]) == "depot":
 			d_ok += 1
-	return "потерь враг/свои: %d/%d · война: %s · худший б/к: %d%% · топливо: %d%% · дух: %d%% · усталость: %d%% · заводы %d/2 · депо %d/2 · казна %d/%d" \
-		% [lo, la, _war_time(), roundi(min_a * 100.0), roundi(min_f * 100.0), roundi(min_m * 100.0), roundi(max_t * 100.0), f_ok, d_ok,
+	var pattern := "потерь враг/свои: %d/%d · война: %s · худший б/к: %d%% · топливо: %d%% · дух: %d%% · усталость: %d%% · заводы %d/2 · депо %d/2 · казна %d/%d"
+	return (tr(pattern) if localized else pattern) \
+		% [lo, la, _war_time(localized), roundi(min_a * 100.0), roundi(min_f * 100.0), roundi(min_m * 100.0), roundi(max_t * 100.0), f_ok, d_ok,
 		roundi(_money(Targets.Side.OPFOR)), roundi(_money(Targets.Side.ALLY))] \
 		+ ("" if war_over().is_empty() else " · " + war_over_text(state))
 
 # Игровое время войны (war_clock): «3 д. 07:25»
-func _war_time() -> String:
+func _war_time(localized := false) -> String:
 	var wc := maxf(0.0, float(state.get("war_clock", 0.0)))
 	var days := int(wc / 86400.0)
 	var hh := int(fmod(wc, 86400.0) / 3600.0)
 	var mm := int(fmod(wc, 3600.0) / 60.0)
-	return "%d д. %02d:%02d" % [days, hh, mm]
+	var pattern := "%d д. %02d:%02d"
+	return (tr(pattern) if localized else pattern) % [days, hh, mm]
 
 func _alive_count() -> int:
 	var n := 0
