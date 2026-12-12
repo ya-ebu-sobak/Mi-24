@@ -1,0 +1,40 @@
+extends SceneTree
+
+# Запускать через tools/check.sh в отдельном каталоге пользовательских данных.
+func _initialize() -> void:
+	call_deferred("_check")
+
+func _check() -> void:
+	if OS.get_environment("MI24_TEST") != "1":
+		quit(2)
+		return
+	var game = load("res://main.tscn").instantiate()
+	root.add_child(game)
+	game._on_campaign_created(0, 0, 0)
+	var c = game.Campaign.new()
+	assert(c.load_save(game.campaign.save_name()))
+	c.war_tick(59.5, 59.5)
+	for pos in [Vector2.ZERO, Vector2(-9000, -9000), Vector2.ZERO]:
+		var dt: float = pos.distance_to(c.transit_dest(pos)) / c.TRANSIT_SPEED
+		var end: float = c.state.war_clock + dt
+		c.transit_home(pos)
+		assert(is_equal_approx(c.state.war_clock, end))
+		assert(int(c.state.tick_n) == int(end / c.TICK))
+	assert(c.save())
+	var copy = game.Campaign.new()
+	assert(copy.load_save(c.save_name()))
+	assert(is_equal_approx(copy._tick_acc, c._tick_acc))
+	var ticks := int(copy.state.tick_n)
+	copy.war_tick(copy.TICK - copy._tick_acc + 0.01, 0.0)
+	assert(int(copy.state.tick_n) == ticks + 1)
+	for i in 2:
+		game._on_plan_launch(false)
+		game.sim.heli._crash("Проверка")
+		for frame in 119:
+			game._process(1.0 / 60.0)
+		assert(not game.menu.plan_open)
+		for frame in 3:
+			game._process(1.0 / 60.0)
+		assert(game.menu.plan_open and not game.sim.heli.is_crashed)
+	print("CAMPAIGN_OK")
+	quit()

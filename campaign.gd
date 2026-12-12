@@ -1298,11 +1298,15 @@ func _complete_task(kind: String, target: int) -> void:
 # (t0 = 0, как у недоезжевших). Возвращает спеки новых конвоев: вызывающий
 # спавнит их в живой мир, когда он есть (не больше 64 тактов за вызов).
 func fast_forward(ticks: int) -> Array:
+	return _advance_ticks(mini(ticks, 64), TICK)
+
+# При перегоне первый такт может быть уже частично пройден в полёте.
+func _advance_ticks(ticks: int, first_step: float) -> Array:
 	var launched: Array = []
 	if state.is_empty() or ticks <= 0 or not war_over().is_empty():
 		return launched
-	for i in mini(ticks, 64):
-		state["war_clock"] = float(state.get("war_clock", 0.0)) + TICK
+	for i in ticks:
+		state["war_clock"] = float(state.get("war_clock", 0.0)) + (first_step if i == 0 else TICK)
 		launched.append_array(_run_tick(0.0, {}, null))
 		if not war_over().is_empty():
 			break
@@ -1328,10 +1332,21 @@ func transit_dest(heli_pos: Vector2) -> Vector2:
 # симуляции полёта, но со временем войны: war_clock идёт на время перегона,
 # такты исполняются пачкой. Возвращает спеки конвоев (см. fast_forward).
 func transit_home(heli_pos: Vector2) -> Array:
+	if state.is_empty() or not war_over().is_empty():
+		return []
 	var dest := transit_dest(heli_pos)
 	var secs := heli_pos.distance_to(dest) / TRANSIT_SPEED
-	state["war_clock"] = float(state.get("war_clock", 0.0)) + secs
-	return fast_forward(int(secs / TICK))
+	# Полные такты уже входят во время перегона. Учитываем и остаток вылета.
+	var total := secs + _tick_acc
+	var ticks := int(total / TICK)
+	var launched := _advance_ticks(ticks, TICK - _tick_acc)
+	if not war_over().is_empty():
+		_tick_acc = 0.0
+		return launched
+	_tick_acc = total - ticks * TICK
+	state["war_clock"] = float(state["war_clock"]) + (_tick_acc if ticks > 0 else secs)
+	return launched
+
 
 # Разрешён ли возврат в планирование: вертолёт на дружественной территории
 # (свои полки/структуры в PLANNING_FRIEND_RADIUS) и не под огнём (враги дальше
@@ -1871,6 +1886,7 @@ func load_save(sname: String) -> bool:
 	if int(state.get("version", 0)) > VERSION:
 		return false
 	_migrate()
+	_tick_acc = fposmod(float(state["war_clock"]), TICK)
 	return true
 
 static func list_saves() -> Array:
