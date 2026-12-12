@@ -31,11 +31,15 @@ func _initialize() -> void:
 		# Каждая кнопка должна выходить из панели, а не висеть или тонуть в ней.
 		var surface := TriangleMesh.new()
 		var bridge: PackedVector3Array = body.get_node("Bridge").mesh.get_faces()
-		assert(bridge.size() == 12)
-		for i in [0, 6]:
-			var span := bridge[i + 1] - bridge[i]
-			assert(absf(span.y) < 0.00011 and absf(span.x + span.z) < 0.00011 and span.x < -0.02)
-		assert(bridge[5].is_equal_approx(bridge[6]) and bridge[2].is_equal_approx(bridge[7]))
+		assert(bridge.size() == 6)
+		# В плане обе стороны под 45°, боковые края не уходят вправо.
+		for pair in [[0, 1], [5, 2]]:
+			var span := bridge[pair[1]] - bridge[pair[0]]
+			assert(absf(span.y) < 0.00011 and absf(span.x + span.z) < 0.00011 and span.x < -0.1)
+		for pair in [[0, 5], [1, 2]]:
+			var edge := bridge[pair[1]] - bridge[pair[0]]
+			assert(absf(edge.x) < 0.00011 and edge.y < -0.3)
+			assert(edge.z < -0.05 and edge.z > -0.06)
 		assert(surface.create_from_faces(bridge))
 		_check_grille(surface, faces, end_keys)
 		for key in 47:

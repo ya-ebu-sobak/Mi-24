@@ -164,7 +164,7 @@
  <!-- Левая консоль. Масштаб меньше, чем у шкал на основной панели. -->
  <g transform="translate(1286 15) scale(.75)">
   <rect x="-8" y="-20" width="256" height="390" fill="url(#paint)"/>
-  <g transform="matrix(1 .15 0 1 0 0)">
+  <g>
    <rect x="16" y="43" width="51" height="46" rx="6" fill="#191a1e" stroke="#636467"/>
    <path d="M35 110H112Q116 110 118 112.74L143 146.97Q145 149.71 145.5 153L148.22 170.99Q149.28 178 142 178H35Q28 178 28 171V117Q28 110 35 110Z" fill="#191a1e" stroke="#636467"/>
    <rect x="18" y="191" width="130" height="84" rx="6" fill="#424448" stroke="#141517" stroke-width="2"/>
