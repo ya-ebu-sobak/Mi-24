@@ -415,10 +415,6 @@ func _migrate() -> void:
 		state["convoys"] = []
 	if not state.has("money") or not (state["money"] is Array) or (state["money"] as Array).size() < 2:
 		state["money"] = [MONEY_START, MONEY_START]
-	if not state.has("log"):
-		state["log"] = []
-	if not state.has("log_n"):
-		state["log_n"] = 0
 	if not state.has("war_clock"):
 		state["war_clock"] = 0.0
 	if not state.has("tick_n"):
@@ -1654,6 +1650,33 @@ func record_outcome(tg, shots: Dictionary = {}) -> int:
 	state["ledger"] = ledger
 	return int(losses["opfor"]) + int(losses["ally"])
 
+# В JSON номера читаются как float. Принимаем точно представимые целые числа.
+static func _log_number(value: Variant) -> int:
+	if typeof(value) in [TYPE_INT, TYPE_FLOAT] and value >= 0 and value < 9007199254740991 and value == floor(value):
+		return int(value)
+	return 0
+
+# Журнал необязателен. Сохраняем последние читаемые записи и общий счётчик.
+func _restore_log() -> void:
+	var source = state.get("log")
+	var entries: Array = []
+	var counter := _log_number(state.get("log_n"))
+	if source is Array:
+		for i in range(source.size() - 1, -1, -1):
+			var entry = source[i]
+			if not entry is Dictionary or not entry.get("text") is String:
+				continue
+			var number := _log_number(entry.get("n"))
+			if number == 0:
+				continue
+			entries.append(entry)
+			counter = maxi(counter, number)
+			if entries.size() == LOG_MAX:
+				break
+		entries.reverse()
+	state["log"] = entries
+	state["log_n"] = counter
+
 # Журнал войны (шаг 6): запись в state.log (последние LOG_MAX) и дописывание в файл
 # user://logs/<save>.log — файл живёт отдельно от сейва и читается даже вне игры.
 func log_event(text: String) -> void:
@@ -1974,6 +1997,7 @@ func load_save(sname: String) -> bool:
 	state = parsed
 	var ticks = parsed.get("tick_n")
 	_migrate()
+	_restore_log()
 	# Вблизи границы минуты округление общего времени может перенести
 	# ещё не выполненный такт на минуту вперёд или повторить уже выполненный.
 	var clock := float(state["war_clock"])

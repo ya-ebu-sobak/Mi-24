@@ -40,6 +40,37 @@ func _initialize() -> void:
 	_write(path + ".bak", first)
 	_write(path, second)
 	assert(c.load_save(slot))
+	# Не откатываем прогресс из-за повреждённого журнала.
+	var journal: Dictionary = JSON.parse_string(second)
+	journal.log = [{"n": 8, "text": "A"}, null, {}, {"n": [], "text": "B"},
+		{"n": 10, "text": null}, {"n": 12, "text": "C"},
+		{"n": 12.5, "text": "?"}, {"n": -1, "text": "?"}]
+	journal.log_n = {}
+	_write(path, JSON.stringify(journal))
+	assert(c.load_save(slot) and c.state.sorties == 2)
+	assert(c.log_text() == "#8 [] A\n#12 [] C" and c._log_tail(1) == "#12 [] C")
+	c.log_event("D")
+	assert(c.state.log_n == 13 and c._log_tail(1).begins_with("#13 ["))
+	assert(c.save() and c.load_save(slot) and c.state.log.size() == 3)
+	journal.log = "?"
+	journal.log_n = 17
+	_write(path, JSON.stringify(journal))
+	assert(c.load_save(slot) and c.log_text().is_empty())
+	c.log_event("E")
+	assert(c.state.log_n == 18)
+	journal.log = []
+	for n in range(1, Campaign.LOG_MAX + 4):
+		journal.log.append({"n": n, "text": "OK"})
+	journal.erase("log_n")
+	_write(path, JSON.stringify(journal))
+	assert(c.load_save(slot) and c.state.log.size() == Campaign.LOG_MAX)
+	assert(c.state.log[0].n == 4 and c.state.log_n == Campaign.LOG_MAX + 3)
+	journal.erase("log")
+	_write(path, JSON.stringify(journal))
+	assert(c.load_save(slot) and c.state.log.is_empty() and c.state.log_n == 0)
+	_write(path + ".bak", first)
+	_write(path, second)
+	assert(c.load_save(slot))
 	var future := JSON.stringify({"version": Campaign.VERSION + 1})
 	_write(path, future)
 	assert(not c.load_save(slot))
