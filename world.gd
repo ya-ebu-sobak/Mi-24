@@ -134,9 +134,11 @@ func tcol(h: float) -> Color:
 
 func tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
 	var col := tcol((a.y + b.y + c.y) / 3.0)
-	for v in [a, b, c]:
-		st.set_color(col)
-		st.add_vertex(v)
+	# SurfaceTool сохраняет цвет для следующих вершин до новой установки.
+	st.set_color(col)
+	st.add_vertex(a)
+	st.add_vertex(b)
+	st.add_vertex(c)
 
 # Достаточно ли пологое место (чтобы деревья и здания не висели на крутых склонах)
 func _flat_spot(x: float, z: float, d := 40.0, maxd := 16.0) -> bool:
