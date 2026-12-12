@@ -32,3 +32,8 @@ common/physics_ticks_per_second=120
 [rendering]
 
 environment/defaults/default_clear_color=Color(0.66, 0.75, 0.8, 1)
+
+[internationalization]
+
+locale/fallback="ru"
+locale/translations=PackedStringArray("res://i18n/en.po")

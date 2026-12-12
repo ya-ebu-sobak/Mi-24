@@ -1,0 +1,205 @@
+msgid ""
+msgstr ""
+"Language: en\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "МИ-35М"
+msgstr "MI-35M"
+
+msgid "Выбери режим полёта"
+msgstr "Choose a flight mode"
+
+msgid "Хардкор (сильная инерция, реалистичный полёт)"
+msgstr "Hardcore (more inertia and realistic handling)"
+
+msgid "Машина:"
+msgstr "Aircraft:"
+
+msgid "Случайная битва"
+msgstr "Random battle"
+
+msgid "Кампания…"
+msgstr "Campaign…"
+
+msgid "Присоединиться к кооп игре…"
+msgstr "Co-op…"
+
+msgid "Настройки управления…"
+msgstr "Controls…"
+
+msgid "Выход"
+msgstr "Quit"
+
+msgid "Случайная битва — полигон с несколькими своими и вражескими полками.\nВ коопе мир задаёт хост: клиент выбирает любой режим, подключается через F1\nи получает полки/кампанию от хоста."
+msgstr "Random battle puts you on a training ground with friendly and opposing units.\nIn co-op, the host sets up the world. Join from the co-op menu\nor press F1 in flight to connect."
+
+msgid "Кооп игра"
+msgstr "Co-op"
+
+msgid "Создать игру (хост)"
+msgstr "Host a game"
+
+msgid "Хост задаёт мир и выбирает место: пилот или стрелок."
+msgstr "The host sets up the world and chooses a seat."
+
+msgid "Моё место:"
+msgstr "My seat:"
+
+msgid "Пилот"
+msgstr "Pilot"
+
+msgid "Стрелок"
+msgstr "Gunner"
+
+msgid "Командир (наблюдатель)"
+msgstr "Commander (observer)"
+
+msgid "Порт:"
+msgstr "Port:"
+
+msgid "Создать игру и ждать напарника"
+msgstr "Host and wait for a partner"
+
+msgid "Подключиться к игре"
+msgstr "Join a game"
+
+msgid "Место (пилот или стрелок) назначает хост."
+msgstr "The host assigns your seat."
+
+msgid "Адрес:"
+msgstr "Address:"
+
+msgid "Подключиться"
+msgstr "Connect"
+
+msgid "Назад"
+msgstr "Back"
+
+msgid "Кампания"
+msgstr "Campaign"
+
+msgid "Новая кампания"
+msgstr "New campaign"
+
+msgid "Продолжить / посмотреть на карте:"
+msgstr "Continue or view the map:"
+
+msgid "Записать итог вылета и сохранить"
+msgstr "Record flight results and save"
+
+msgid "Удалить все кампании"
+msgstr "Delete all campaigns"
+
+msgid "Удалить ВСЕ кампании и журналы? Нажми ещё раз"
+msgstr "Delete ALL campaigns and logs? Click again to confirm"
+
+msgid "Удалено кампаний: %d."
+msgstr "Campaigns deleted: %d."
+
+msgid "Сохранений не было."
+msgstr "No saved campaigns found."
+
+msgid "Настройки управления"
+msgstr "Controls"
+
+msgid "Нажми «Назначить» и нажми новую клавишу. Esc — отмена.\nМышь (ЛКМ) и джойстик настраиваются в меню F1."
+msgstr "Choose Assign and press a key. Esc cancels.\nOpen F1 to configure the mouse and joystick."
+
+msgid "Сбросить по умолчанию"
+msgstr "Restore defaults"
+
+msgid "Кампания "
+msgstr "Campaign "
+
+msgid "Карта"
+msgstr "Map"
+
+msgid "Журнал"
+msgstr "Log"
+
+msgid "Пока нет сохранений."
+msgstr "No saved campaigns yet."
+
+msgid "Не удалось открыть: "
+msgstr "Could not open: "
+
+msgid "%s · вылетов: %d · %s"
+msgstr "%s · flights: %d · %s"
+
+msgid "%s · записей: %d"
+msgstr "%s · entries: %d"
+
+msgid "Пока ничего не произошло."
+msgstr "No events yet."
+
+msgid "Журнал войны"
+msgstr "Campaign log"
+
+msgid "Карта войны"
+msgstr "Campaign map"
+
+msgid "Меню планирования"
+msgstr "Flight planning"
+
+msgid "Война идёт в реальном времени (×1)"
+msgstr "Real time (×1)"
+
+msgid "＋ ускорить"
+msgstr "+ Speed up"
+
+msgid "Сброс"
+msgstr "Reset"
+
+msgid "ВЫЛЕТ"
+msgstr "FLY"
+
+msgid "Ползунки усиления — меняют стартовый мир, а не формулы:"
+msgstr "Adjust the starting conditions without changing the rules:"
+
+msgid "Экономика (заводы и склады)"
+msgstr "Economy (factories and depots)"
+
+msgid "Стартовые армии (резерв в тылу)"
+msgstr "Starting forces (reserves)"
+
+msgid "Территория (контроль узлов у фронта)"
+msgstr "Territory (control near the front)"
+
+msgid "Создать и в планирование"
+msgstr "Create and start planning"
+
+msgid "Ускорение войны: ×%d"
+msgstr "Time scale: ×%d"
+
+msgid " · подготовка: "
+msgstr " · in development: "
+
+msgid "Нажмите клавишу…"
+msgstr "Press a key…"
+
+msgid "Назначить (%s)"
+msgstr "Assign (%s)"
+
+msgid "Смена снаряда"
+msgstr "Switch ammunition"
+
+msgid "Пушка"
+msgstr "Cannon"
+
+msgid "Огонь (дублёр ЛКМ)"
+msgstr "Fire (alternate left click)"
+
+msgid "Ми-24 (Ми-35М)"
+msgstr "Mi-24 (Mi-35M)"
+
+msgid "Су-25СМ3 (одноместный)"
+msgstr "Su-25SM3 (single seat)"
+
+msgid "Модель лежит в assets/su-25/source архивом — распаковать рядом и доработать полётную модель."
+msgstr "Model archived in assets/su-25/source. Flight model incomplete."
+
+msgid "Су-30 (двухместный, кооп)"
+msgstr "Su-30 (two seats, co-op)"
+
+msgid "Модель assets/su-30/source/what.glb на ветке main — подтянется при слиянии; нужна полётная модель."
+msgstr "Flight model incomplete."
