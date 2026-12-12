@@ -15,7 +15,8 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_PASS
 
 func update_clock(seconds: float) -> void:
-	var now := maxi(0, floori(seconds))
+	# Как у часов кампании, допускаем погрешность в одну микросекунду.
+	var now := maxi(0, floori(seconds + 0.000001))
 	var locale := TranslationServer.get_locale()
 	if now == _second and locale == _locale:
 		return

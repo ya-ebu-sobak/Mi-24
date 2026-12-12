@@ -27,6 +27,14 @@ func _check() -> void:
 		for locale in ["ru", "en"]:
 			TranslationServer.set_locale(locale)
 			var ru: bool = locale == "ru"
+			# На частоте 120 Гц после шести секунд рейса должно быть ровно 1%.
+			var clock := 300.0
+			for frame in 720:
+				clock += 1.0 / 120.0
+			menu.training.update_clock(305.999)
+			assert(menu.training.text.contains(" 0%"))
+			menu.training.update_clock(clock)
+			assert(menu.training.text.contains(" 1%"))
 			for seconds in [299.99, 600, 899, 900, 31536000]:
 				c.state.war_clock = seconds
 				var before := c.state.duplicate(true)
