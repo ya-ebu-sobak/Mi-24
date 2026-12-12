@@ -9,6 +9,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	_check_tree()
+	_check_buildings()
 	var profile := OS.get_environment("MI24_TEST_DIR")
 	if profile.is_empty() or not OS.get_user_data_dir().begins_with(profile + "/") or FileAccess.file_exists(Scenery.PATH):
 		quit(2)
@@ -49,3 +50,11 @@ func _check_tree() -> void:
 		var normal: Vector3 = arrays[Mesh.ARRAY_NORMAL][i]
 		assert(normal.is_normalized() and normal.y >= -0.001)
 		assert(Vector2(point.x, point.z).length() <= 2.201)
+
+func _check_buildings() -> void:
+	var img := Scenery.building_atlas()
+	assert(img.has_mipmaps() and img.get_size() == Vector2i(576, 256))
+	# Окно, дверь и кровля в разных ячейках стандартной развёртки BoxMesh.
+	assert(img.get_pixel(16, 23).b > img.get_pixel(16, 23).r)
+	assert(img.get_pixel(96, 94).v < img.get_pixel(72, 94).v)
+	assert(img.get_pixel(192, 128).v > img.get_pixel(202, 149).v)

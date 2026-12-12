@@ -37,3 +37,7 @@ check the first distinct error in the output.
 ## Split coast preview
 
 [Setup and elevation data](split/README.md). Explore a 48 × 48 km region separately from the campaign. Normal startup is unchanged.
+
+## Simple scenery
+
+Run `godot -- --simple-buildings --simple-trees` to use plain buildings and simple trees on the regular map. Each option also works separately.

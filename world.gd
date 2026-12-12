@@ -301,6 +301,9 @@ func build(world_seed: int) -> void:
 	bmi.multimesh = bmm
 	var bm := StandardMaterial3D.new()
 	bm.vertex_color_use_as_albedo = true
+	if not OS.get_cmdline_user_args().has("--simple-buildings"):
+		bm.albedo_texture = ImageTexture.create_from_image(Scenery.building_atlas())
+		bm.texture_repeat = false
 	bmi.material_override = bm
 	add_child(bmi)
 	_struct_box_from = building_boxes.size()

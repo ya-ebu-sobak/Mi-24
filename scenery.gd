@@ -51,3 +51,45 @@ static func conifer(height: float, radius: float) -> ArrayMesh:
 			st.add_vertex(tip)
 	st.generate_normals()
 	return st.commit()
+
+# Стандартная развёртка BoxMesh — три грани в ряд, крыша снизу по центру.
+# На все здания приходится одна текстура. Цвет штукатурки задаёт MultiMesh.
+static func building_atlas() -> Image:
+	var img := Image.create_empty(576, 256, false, Image.FORMAT_RGB8)
+	img.fill(Color("85837d"))
+	for side in 4:
+		var x := side % 3 * 192
+		var y := side / 3 * 128
+		img.fill_rect(Rect2i(x, y, 192, 128), Color("ece9de"))
+		img.fill_rect(Rect2i(x, y, 192, 6), Color("73767a"))
+		img.fill_rect(Rect2i(x, y+6, 192, 3), Color("acaba2"))
+		img.fill_rect(Rect2i(x, y+97, 192, 31), Color("aba9a2"))
+		for row in 2:
+			for col in 5:
+				var a := x + 12 + col * 36
+				var b := y + 18 + row * 43
+				var door := side == 0 and row == 1 and col == 2
+				if side % 2 and col in [1, 3]:
+					continue
+				img.fill_rect(Rect2i(a-2, b-2, 28, 32), Color("c6c4bc"))
+				img.fill_rect(Rect2i(a, b, 24, 66 if door else 26), Color("363f46"))
+				var glass := Color("7793a3") if (side + col + row) % 3 else Color("566774")
+				img.fill_rect(Rect2i(a+2, b+3, 20, 20), glass)
+				img.fill_rect(Rect2i(a+10, b+2, 2, 22), Color("45494b"))
+				if not door:
+					img.fill_rect(Rect2i(a-2, b+26, 28, 2), Color("faf8ec"))
+				else:
+					img.fill_rect(Rect2i(a-5, b-5, 34, 5), Color("767876"))
+	# Фальцы кровли, парапет и две вентиляционные решётки.
+	img.fill_rect(Rect2i(192, 128, 192, 128), Color("b3b4b1"))
+	img.fill_rect(Rect2i(195, 131, 186, 122), Color("66686a"))
+	img.fill_rect(Rect2i(199, 135, 178, 114), Color("838889"))
+	for i in 10:
+		img.fill_rect(Rect2i(208 + 18*i, 135, 1, 114), Color("6b7174"))
+	for x in [219, 249]:
+		img.fill_rect(Rect2i(x+3, 152, 24, 20), Color("535656"))
+		img.fill_rect(Rect2i(x, 149, 24, 20), Color("b7bdbd"))
+		for i in 5:
+			img.fill_rect(Rect2i(x+3, 152 + 3*i, 18, 2), Color("4c5254"))
+	img.generate_mipmaps()
+	return img
