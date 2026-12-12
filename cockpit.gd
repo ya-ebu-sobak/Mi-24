@@ -80,6 +80,7 @@ func build() -> bool:
 	root.transform = Transform3D(Basis(Vector3.UP, PI), Vector3(0.0, -GEAR - WHEEL_BOTTOM, 0.0))
 	add_child(root)
 	_fix(root)
+	preload("res://assets/mi-35m/bezels.gd").attach(root)
 	_build_gun(root)
 	_build_optic(root)
 	_build_rotors(root)
