@@ -212,6 +212,7 @@ func _on_menu_host(port: int, seat: int, hard: bool) -> void:
 func to_menu() -> void:
 	net.leave()
 	started = false
+	_crash_t = 0.0
 	time_k = 1.0
 	Engine.time_scale = 1.0
 	view.hud.crash_msg = ""
@@ -504,17 +505,17 @@ func _process(d: float) -> void:
 	# на карту планирования (итог вылета записывается, машина перегоняется на базу)
 	if started and campaign != null and not net.is_client() and sim != null and sim.heli != null:
 		if sim.heli.is_crashed and campaign.war_over().is_empty():
-			_crash_t += d if _crash_t >= 0.0 else 0.0
+			_crash_t += d
 			if _crash_t >= 2.0:
-				_crash_t = -1.0
+				_crash_t = 0.0
 				_lost_return()
-		elif _crash_t >= 0.0:
-			_crash_t = -1.0
+		else:
+			_crash_t = 0.0
 	# планирование: ускорение войны и карта/сводка в меню F1
 	_plan_tick(d)
 	_menu_ui_tick(d)
 
-var _crash_t := -1.0             # секунды с момента крушения (-1 — не считаем)
+var _crash_t := 0.0             # секунды с момента крушения
 
 # Возврат в планирование после потери вертолёта: итог записывается сразу,
 # перегон на ближайшую свою базу — без симуляции (машина разбита)
