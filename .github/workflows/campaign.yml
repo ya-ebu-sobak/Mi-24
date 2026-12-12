@@ -28,3 +28,10 @@ jobs:
 
       - name: Проверить запуск и кампанию
         run: tools/check.sh
+
+      - name: Проверить выход из коопа и повторное подключение
+        run: |
+          set -o pipefail
+          timeout 30 godot --headless -s tests/coop.gd 2>&1 | tee "$RUNNER_TEMP/coop.log"
+          if grep -q 'ERROR:' "$RUNNER_TEMP/coop.log"; then exit 1; fi
+          grep -qx COOP_OK "$RUNNER_TEMP/coop.log"
