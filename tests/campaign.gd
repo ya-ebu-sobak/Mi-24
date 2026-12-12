@@ -27,6 +27,16 @@ func _check() -> void:
 	var ticks := int(copy.state.tick_n)
 	copy.war_tick(copy.TICK - copy._tick_acc + 0.01, 0.0)
 	assert(int(copy.state.tick_n) == ticks + 1)
+	# До первого вылета и при повторном сохранении счётчик не растёт.
+	game._on_campaign_save()
+	assert(game.campaign.state.sorties == 0)
+	game._on_plan_launch(false)
+	game.to_menu()
+	game.menu._show("camp")
+	for press in 2:
+		game.menu._save_btn.pressed.emit()
+		var saved = game.Campaign.new()
+		assert(saved.load_save(game.campaign.save_name()) and saved.state.sorties == 1)
 	for i in 2:
 		game._on_plan_launch(false)
 		game.sim.heli._crash("Проверка")
@@ -36,6 +46,8 @@ func _check() -> void:
 		for frame in 3:
 			game._process(1.0 / 60.0)
 		assert(game.menu.plan_open and not game.sim.heli.is_crashed)
+		game._on_campaign_save()
+		assert(game.campaign.state.sorties == i + 2)
 	# Язык сводки меняется только в меню, данные для сети остаются прежними.
 	c.state.over = {"winner": 0, "reason": "surrender"}
 	var raw: String = c.summary()

@@ -166,6 +166,7 @@ func _on_depot_requested(node_idx: int) -> void:
 func _on_plan_launch(hard: bool) -> void:
 	if campaign == null:
 		return
+	campaign.sortie_pending = true
 	menu.close_plan()
 	if not started:
 		_begin(hard)
@@ -298,7 +299,10 @@ func _on_campaign_save() -> void:
 	if campaign == null or net.is_client():
 		menu.set_status(tr("Итог вылета записывает хост кампании."))
 		return
-	var dead: int = campaign.record_outcome(sim.targets, sim.opfor.take_shots())
+	if campaign.sortie_pending:
+		campaign.last_losses = campaign.record_outcome(sim.targets, sim.opfor.take_shots())
+		campaign.sortie_pending = false
+	var dead: int = campaign.last_losses
 	var ok: bool = campaign.save()
 	_push_campaign()
 	menu.set_status(tr("Итог записан: потерь %d · %s · %s · %s") % [dead, campaign.summary(true), campaign.title(), tr("сохранено") if ok else tr("НЕ сохранено")])
@@ -523,7 +527,8 @@ var _crash_t := 0.0             # секунды с момента крушен�
 func _lost_return() -> void:
 	if campaign == null or net.is_client():
 		return
-	campaign.record_outcome(sim.targets, sim.opfor.take_shots())
+	campaign.last_losses = campaign.record_outcome(sim.targets, sim.opfor.take_shots())
+	campaign.sortie_pending = false
 	campaign.save()
 	_war_over_note()
 	campaign.refresh_tasks()

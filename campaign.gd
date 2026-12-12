@@ -184,6 +184,9 @@ const AIR_INTERCEPT_RADIUS := 2500.0  # игрок ближе — звено п�
 const AIR_INTERCEPT_REWARD := 2.0     # награда за перехват (казна союзников)
 
 var state := {}
+# Только для текущего сеанса. Повторная запись на диск не завершает второй вылет.
+var sortie_pending := false
+var last_losses := 0
 var _tick_acc := 0.0             # накопитель игрового времени до следующего такта
 var _conv_lost := 0              # конвои, потерянные с последнего record_outcome (для ledger)
 
