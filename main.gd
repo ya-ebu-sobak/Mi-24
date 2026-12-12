@@ -502,6 +502,9 @@ func _spawn_convoy_spec(sp: Dictionary) -> void:
 
 # Повторяем только запись на диск, не подводим итоги ещё раз.
 func _on_save_finished(ok: bool) -> void:
+	# Сохраняются только завершённые минуты. Продолжение должно совпадать с загрузкой.
+	if ok and menu.plan_open:
+		_ff_acc = 0.0
 	menu.retry_save.visible = not ok
 
 func _retry_save() -> void:
