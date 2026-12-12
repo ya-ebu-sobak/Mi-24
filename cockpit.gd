@@ -256,8 +256,26 @@ const PANEL_MATERIAL := "0a05f3ad-f33f-4072-98cb-433330467059"
 const PANEL_SHADER := preload("res://assets/mi-35m/front_panel.gdshader")
 const PANEL_FINISH := preload("res://assets/mi-35m/front_panel.svg")
 
+# У 14 деталей одинаковый материал. Ищем единственную поверхность
+# с геометрией исходной панели, даже если при импорте изменился порядок.
+func _panel_surface(mesh: Mesh) -> int:
+	if not mesh is ArrayMesh:
+		return -1
+	var match_index := -1
+	for i in mesh.get_surface_count():
+		var mat := mesh.surface_get_material(i)
+		if mat == null or mat.resource_name != PANEL_MATERIAL:
+			continue
+		if mesh.surface_get_array_len(i) != 38063 or mesh.surface_get_array_index_len(i) != 44229:
+			continue
+		if match_index != -1:
+			return -1
+		match_index = i
+	return match_index
+
 func _fix(n: Node) -> void:
 	if n is MeshInstance3D and n.mesh != null:
+		var panel := _panel_surface(n.mesh)
 		for i in n.mesh.get_surface_count():
 			var src: Material = n.mesh.surface_get_material(i)
 			var m: StandardMaterial3D
@@ -272,8 +290,7 @@ func _fix(n: Node) -> void:
 				m.albedo_texture = null
 				m.albedo_color = Color(0.72, 0.86, 0.95, 0.13)
 				m.roughness = 0.05
-			# В OBJ один материал у 14 деталей. Лицевая панель входит в поверхность 29.
-			if i == 29 and src != null and src.resource_name == PANEL_MATERIAL \
+			if i == panel \
 					and not OS.get_cmdline_user_args().has("--original-panel"):
 				var finish := ShaderMaterial.new()
 				finish.shader = PANEL_SHADER
