@@ -13,6 +13,7 @@ var zoom_index := 0
 var _chart: ImageTexture
 var _position := Vector2.ZERO
 var _heading := 0
+var _zoom_hint := true
 var _locale := ""
 
 func reset_page() -> void:
@@ -57,7 +58,9 @@ func refresh(hud, location := Vector2.ZERO) -> void:
 		_position = location
 		_heading = heading
 		var pixel := location * (size.y / float(SPANS[zoom_index]))
-		values = PackedInt32Array([roundi(pixel.x), roundi(pixel.y), _heading])
+		# При переназначении F7 подсказка меняется даже на стоянке.
+		_zoom_hint = hud.main_ref == null or hud.main_ref.roles.bindings.keys.find_key(KEY_F7) == null
+		values = PackedInt32Array([roundi(pixel.x), roundi(pixel.y), _heading, int(_zoom_hint)])
 	else:
 		values = PackedInt32Array([roundi(hud.speed), roundi(hud.alt), heading,
 			roundi(hud.vs * 10), roundi(hud.col * 100)])
@@ -127,4 +130,5 @@ func _draw_chart(ru: bool) -> void:
 		draw_line(Vector2(x,308), Vector2(x,320), Color.WHITE, 3)
 	var km := float(SPANS[zoom_index]) / 4000.0
 	draw_string(font, Vector2(110, 321), str(km).trim_suffix(".0") + (" км" if ru else " km"), HORIZONTAL_ALIGNMENT_LEFT, -1, 20)
-	draw_string(font, Vector2(265, 321), "F7  МАСШТАБ" if ru else "F7  ZOOM", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color("82d8df"))
+	if _zoom_hint:
+		draw_string(font, Vector2(265, 321), "F7  МАСШТАБ" if ru else "F7  ZOOM", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color("82d8df"))

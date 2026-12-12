@@ -32,6 +32,7 @@ func _run() -> void:
 	assert(display.map_open)
 	display.refresh(game.view.hud, Vector2(200, -300))
 	assert(display._chart and display._position == Vector2(200, -300))
+	_check_zoom_hint(game, display, binding, old)
 	var chart = display._chart
 	for expected in [1, 2, 0]:
 		_press(game, KEY_F7)
@@ -45,6 +46,7 @@ func _run() -> void:
 	# На стоянке координаты и курс одинаковы при любом масштабе.
 	var knee = cockpit.knee_map
 	knee.refresh(game.view.hud, Vector2.ZERO)
+	_check_zoom_hint(game, knee, binding, old)
 	var screen = knee.get_parent()
 	screen.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	knee._next_ms = Time.get_ticks_msec() + 10000
@@ -80,3 +82,14 @@ func _run() -> void:
 	await create_timer(0.5).timeout
 	print("COCKPIT_MAP_OK")
 	quit()
+
+func _check_zoom_hint(game, display, binding, old) -> void:
+	var zoom: int = display.zoom_index
+	for blocked in [true, false]:
+		game.roles.bindings.keys[binding] = KEY_F7 if blocked else old
+		display._next_ms = 0
+		display.refresh(game.view.hud, display._position)
+		assert(display._zoom_hint == (not blocked))
+		if blocked:
+			_press(game, KEY_F7)
+			assert(display.zoom_index == zoom)

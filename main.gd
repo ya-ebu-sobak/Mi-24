@@ -392,7 +392,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		return
 	if e is InputEventKey and e.pressed and not e.echo:
 		if started and not view.hud.menu_open and view.seat == Roles.Seat.PILOT \
-				and view.cockpit and view.cockpit.flight_display and not roles.bindings.keys.values().has(e.keycode):
+				and view.cockpit and view.cockpit.flight_display and roles.bindings.keys.find_key(e.keycode) == null:
 			var display = view.cockpit.flight_display
 			match e.keycode:
 				KEY_F6:
