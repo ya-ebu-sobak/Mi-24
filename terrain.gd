@@ -493,19 +493,19 @@ static func _build_profiles() -> void:
 static func _road_dist(x: float, z: float) -> float:
 	var cx := int(floor(x / _FLAT_CELL))
 	var cz := int(floor(z / _FLAT_CELL))
-	var rings := int(ceil(ROAD_VALLEY_HALF / _FLAT_CELL)) + 1
+	var key := cx * 100000 + cz
+	if not _flat_hash.has(key):
+		return INF
+	var point := Vector2(x, z)
 	var best := INF
-	for dx in range(-rings, rings + 1):
-		for dz in range(-rings, rings + 1):
-			var arr: Array = _flat_hash.get((cx + dx) * 100000 + (cz + dz), [])
-			for p in arr:
-				var d: float = p.distance_to(Vector2(x, z))
-				if d < best:
-					best = d
+	for group: Array in _flat_hash[key]:
+		for p: Vector2 in group:
+			best = minf(best, p.distance_to(point))
 	return best
 
 static func _flat_build() -> void:
 	_flat_hash.clear()
+	var groups := {}
 	for k in ROAD_EDGES.size():
 		var e: Array = ROAD_EDGES[k]
 		var pts := _edge_poly(k, ROAD_NODES[e[0]], ROAD_NODES[e[1]])
@@ -516,9 +516,19 @@ static func _flat_build() -> void:
 			for j in n:
 				var p := a.lerp(b, float(j) / n)
 				var key := int(floor(p.x / _FLAT_CELL)) * 100000 + int(floor(p.y / _FLAT_CELL))
+				if not groups.has(key):
+					groups[key] = []
+				groups[key].append(p)
+	# Один раз собираем ссылки на непустые соседние ячейки. В каждой точке
+	# сетки остаётся проверить только их, без поиска по 81 ячейке.
+	var rings := int(ceil(ROAD_VALLEY_HALF / _FLAT_CELL)) + 1
+	for source: int in groups:
+		for dx in range(-rings, rings + 1):
+			for dz in range(-rings, rings + 1):
+				var key := source + dx * 100000 + dz
 				if not _flat_hash.has(key):
 					_flat_hash[key] = []
-				_flat_hash[key].append(p)
+				_flat_hash[key].append(groups[source])
 	_flat_ready = true
 
 # Высота дорожного полотна в точке (или -1e9 если дороги нет). Надмножество bridge_y:
