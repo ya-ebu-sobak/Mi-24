@@ -122,6 +122,9 @@ func _v2(c) -> Vector2:
 func _px(w: Vector2, sc: float, off: Vector2) -> Vector2:
 	return off + Vector2(w.x * sc, -w.y * sc)
 
+func _legend_height() -> float:
+	return 72.0 if hardcore else 55.0
+
 func _draw() -> void:
 	var f := ThemeDB.fallback_font
 	if state.is_empty() or not state.has("regiments"):
@@ -130,7 +133,7 @@ func _draw() -> void:
 			draw_string(f, Vector2(24, 68), info, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
 		return
 	var m := 26.0
-	var legend_h := 36.0
+	var legend_h := _legend_height()
 	var avail := size - Vector2(m * 2.0, m * 2.0 + legend_h)
 	var sc := minf(avail.x / (2.0 * EXT_X), maxf(0.1, avail.y) / (2.0 * EXT_Y))
 	var off := Vector2(size.x / 2.0, (size.y - legend_h) / 2.0)
@@ -218,9 +221,10 @@ func _draw() -> void:
 		_draw_regiment(f, reg, sc, off, hardcore, spotted, live_by_uid.get(int(reg["uid"])))
 	var ly := size.y - legend_h + 16.0
 	draw_string(f, Vector2(m, ly), "Полк: Т — танковый, А — артиллерия, В — ПВО; крест — уничтожен, серый обод — сломлен (отступает).", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
-	draw_string(f, Vector2(m, ly + 17.0), "Д — депо, З — завод, АВ — аэродром (заливка — склад); пунктир — маршрут конвоя/звена авиации. Точка — узел дорог (цвет — владелец). Полосы под полком: б/к · дух · усталость.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
+	draw_string(f, Vector2(m, ly + 17.0), "Д — депо, З — завод, АВ — аэродром (заливка — склад); пунктир — маршрут конвоя/звена авиации.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
+	draw_string(f, Vector2(m, ly + 34.0), "Точка — узел дорог (цвет — владелец). Полосы под полком: б/к · дух · усталость.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
 	if hardcore:
-		draw_string(f, Vector2(m, ly + 34.0), "Разведка: свои полки — только позиция; противник — только там, где его видят союзники.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
+		draw_string(f, Vector2(m, ly + 51.0), "Разведка: свои полки — только позиция; противник — только там, где его видят союзники.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
 	# командирская карта (этап 10): панель приказов над легендой
 	if editable:
 		_draw_commander(f)
@@ -426,7 +430,7 @@ func _draw_commander(f: Font) -> void:
 	var labels := [["attack", "Атака"], ["move", "В точку"], ["retreat", "Отход"],
 		["auto", "Авто"], ["prio", "Подвоз"], ["depot", "Склад"]]
 	var bx := 26.0
-	var by := size.y - 36.0 - 34.0
+	var by := size.y - _legend_height() - 34.0
 	for b in labels:
 		var w := f.get_string_size(str(b[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 18.0
 		var r := Rect2(Vector2(bx, by), Vector2(w, 26.0))
