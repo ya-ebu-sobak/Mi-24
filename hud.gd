@@ -650,7 +650,7 @@ func draw_reticle() -> void:
 		var cv: Vector2 = _clip01(ball_pos + Vector2(0, -dot_r), ball_pos + Vector2(0, dot_r))
 		if ch.x <= 0.001 and ch.y >= 0.999 and cv.x <= 0.001 and cv.y >= 0.999:
 			draw_circle(ball_pos, dot_r, bc)
-			
+
 				# Шкала дальности: тонкая дуга 0…4000 м, деления внутрь, стрелка-маркер текущей дальности.
 				# Шкала дальности: тонкая дуга, деления внутрь, маленькая скруглённая стрелка-маркер.
 		if rng_valid:
@@ -713,7 +713,7 @@ func _arc_clipped(c: Vector2, r: float, a0: float, a1: float, col: Color, w: flo
 		if clip.x <= clip.y:
 			draw_line(prev.lerp(cur, clip.x), prev.lerp(cur, clip.y), col, w)
 		prev = cur
-		
+
 # Выпуклый многоугольник со скруглёнными углами (радиус r).
 func _rounded_poly(pts: PackedVector2Array, r: float) -> PackedVector2Array:
 	var out := PackedVector2Array()
@@ -764,12 +764,12 @@ func _process(_d: float) -> void:
 				net_status.text += tr("  ·  пинг %d мс") % game.net.ping_ms
 	_update_glass_cache()
 	queue_redraw()
-	
+
 # Коллимированный HUD: при сужении поля зрения символы растут вместе со стеклом,
 # сохраняя угловой размер. 80° — опорное (начальное) поле зрения.
 func _hud_zoom() -> float:
 	return tan(deg_to_rad(40.0)) / maxf(tan(deg_to_rad(fov) * 0.5), 0.001)
-	
+
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_B and seat == 1 and thermal:
 		thermal_black = not thermal_black
@@ -783,7 +783,7 @@ func _draw() -> void:
 	draw_reticle()
 	var x0 := vp_size.x * 0.5 - 230.0
 	var y0 := vp_size.y - 150.0
-	
+
 	if show_panel:
 		draw_rect(Rect2(x0, y0, 460, 140), Color(0.06, 0.075, 0.055, 0.85))
 		draw_rect(Rect2(x0, y0, 460, 140), Color("3b4632"), false, 2.0)
@@ -811,7 +811,7 @@ func _draw() -> void:
 				draw_rect(Rect2(bx + 82, y - 9.0, 58, 9), Color("6b7a45"), false, 1.0)
 				if c > 0.0:
 					draw_rect(Rect2(bx + 82, y - 9.0, 58.0 * c, 9), pc)
-	
+
 	# плашка отказов — видна и при скрытой панели (F4)
 	if dmg != null and not dmg.intact():
 		var ft: String = dmg.failed_text()
@@ -822,7 +822,7 @@ func _draw() -> void:
 		draw_string(font, Vector2(12, 84), head_info, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("9fe0ff"))
 	if ctl.device() < 0:
 		draw_string(font, Vector2(12, 44), "Джойстик не найден — работает клавиатура", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("ff9a6a"))
-	
+
 	if free_look:
 		draw_string(font, Vector2(0, 66), "СВОБОДНЫЙ ОБЗОР", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 16, Color("9fe0ff"))
 	if time_k > 1.5:
@@ -863,7 +863,7 @@ func _draw() -> void:
 
 	if seat == 1 and gun_cam:
 		_draw_gunner_sight(vp_size)
-		
+
 	# --- БЛОК АВАРИИ ---
 	if crash_msg != "":
 		draw_rect(Rect2(Vector2.ZERO, vp_size), Color(0.16, 0.03, 0.02, 0.8))
@@ -1111,7 +1111,7 @@ func _draw_gunner_sight(vp: Vector2) -> void:
 	var cx := sc.x
 	var dtxt := "Д %d" % int(rng_dist) if rng_valid else "Д ----"
 	_stxt(Vector2(cx - 380, by), dtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 28, c)
-	
+
 	# ---- ИЗМЕНЕНО: карточки ППУ/ПТУР с типом снаряда; у ППУ при выбранном ПТУР — прочерк и без счётчика
 	var atg := _is_atgm()
 	var items := [

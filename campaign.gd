@@ -1966,5 +1966,3 @@ static func delete_all_saves() -> int:
 			if fname.ends_with(".log"):
 				dl.remove(fname)
 	return n
-
-

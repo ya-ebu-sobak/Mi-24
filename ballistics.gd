@@ -42,7 +42,7 @@ static func ray_hit(from: Vector3, dir: Vector3, max_dist := 4500.0, targets = n
 	if hit_id >= 0:
 		return {"dist": t_hit, "id": hit_id, "pos": from + dir * t_hit}
 	return {}
-	
+
 # Угол возвышения ствола (рад) для настильной траектории (пушка):
 # малая ветвь решения sin(2θ) = g·R / v².
 static func gun_elevation(v: float, r: float) -> float:
@@ -123,4 +123,3 @@ static func impact_point(origin: Vector3, inherit: Vector3, dir: Vector3, muzzle
 					a2 = m2
 			return {"pos": b2, "tof": t}
 	return {}
-	
