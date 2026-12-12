@@ -15,7 +15,7 @@ void vertex() {
 }
 
 void fragment() {
-	// Координаты в исходной модели. Боковые стенки и стекло не перекрашиваем.
+	// Координаты в исходной модели. Стекло не перекрашиваем.
 	vec3 p = local_pos;
 	float depth = p.z - 0.176 * p.y;
 	bool panel = abs(depth - 3.917) < 0.016 && p.x > -0.397 && p.x < 0.426
@@ -31,12 +31,23 @@ void fragment() {
 	// Левая панель наклонена сильнее, ниже стыка наклон меняется.
 	float gap = p.z + 0.637 * p.x - 4.349 - 0.659 * p.y;
 	gap += min(0.0, p.y + 0.527) * 0.24;
-	bool wall = abs(p.x - 0.486) < 0.008 && abs(local_normal.x) > 0.92
-		&& p.y < -0.27 && p.y > -0.78 && p.z > 3.25 && p.z < 3.84;
+	vec3 n = abs(local_normal);
+	bool wall = abs(p.x - 0.488) < 0.003 && p.y < -0.09 && p.y > -0.876
+		&& p.z > 2.891 && p.z < 3.85;
+	bool floor_plate = abs(p.y + 0.87533) < 0.0005 && n.y > 0.99
+		&& p.z > 2.891 && p.z < 4.101 && abs(p.x) < 0.57;
+	bool footwell = p.y < -0.511 && p.y > -0.875 && p.z < 4.104 && (
+		(abs(p.x) < 0.123 && p.z > 3.768) ||
+		(abs(p.x) > 0.245 && abs(p.x) < 0.313 && p.z > 3.677 && n.x > 0.87));
+	bool cushion = p.x < -0.325 && p.x > -0.5 && p.z > 3.321 && p.z < 3.551
+		&& p.y > -0.622 && p.y < -0.606;
+	bool armrest = abs(p.y + 0.6503 + 0.098 * p.x) < 0.009
+		&& p.x < -0.302 && p.x > -0.615 && p.z > 2.89 && p.z < 3.307;
+	// Не переносим рисунок на торец центрального щитка и боковые грани рукояток.
 	bool left_panel = p.x > 0.255 && p.x < 0.491 && p.y < -0.28 && p.y > -0.876
-		&& gap > -0.016 && gap < 0.017
-		&& abs(dot(local_normal, vec3(0.47, -0.486, 0.737))) > 0.90;
-	if (!(panel || screens || hood || side || left_panel || wall)) {
+		&& gap > -0.016 && gap < 0.017 && !wall
+		&& abs(dot(local_normal, vec3(0.47, -0.486, 0.737))) > 0.97 && n.z < 0.9;
+	if (!(panel || screens || hood || side || left_panel || wall || floor_plate || footwell || cushion || armrest)) {
 		discard;
 	}
 	// Рисунок привязан к панели, а не к камере.
@@ -51,13 +62,76 @@ void fragment() {
 		uv = vec2(1.286, 0.015) + (vec2(0.4902, -0.28261) - p.xy) * vec2(1.16, 1.2) * 0.75;
 	}
 	if (wall) {
-		uv = vec2(1.29, 0.336) + mod(vec2(p.z, -p.y), vec2(0.15, 0.11));
+		uv = vec2(1.282, 0.309) + vec2(p.z - 2.9, -p.y - 0.09) * vec2(0.2, 0.36);
 	}
 	uv /= vec2(1.472, 0.6);
 	vec3 paint = texture(finish, uv).rgb;
 	float grain = fract(52.982 * fract(dot(floor(p.xy * 2400.0), vec2(0.06711, 0.00584))));
-	if (wall && abs(p.x - 0.48591) > 0.001) {
-		paint = graphite * 0.72;
+	// Однотонные накладки следуют геометрии модели. Кнопки добавляет bezels.gd.
+	if (wall) {
+		if (n.x < 0.95 || p.x > 0.488) {
+			paint = graphite * (n.x < 0.95 ? 0.42 : 0.76);
+		}
+		grain = fract(dot(floor(p.yz * 2100.0), vec2(0.7549, 0.5698)));
+	}
+	if (left_panel && p.y < -0.594) {
+		float lower = p.z + 0.59 * p.x - 0.42 * p.y;
+		paint = graphite * (lower < 4.195 ? 1.34 : 0.76);
+	}
+	if (left_panel && p.y > -0.44 && p.y < -0.39 && gap < -0.005) {
+		// Центры верхних граней двух восьмигранных ручек в исходной сетке.
+		vec3 d = p - (p.x > 0.41 ? vec3(0.43015, -0.41265, 3.79553)
+			: vec3(0.38954, -0.41816, 3.81846));
+		if (length(d) < 0.02) {
+			float stripe = abs(d.x + (p.x > 0.41 ? -0.18 : 0.42) * d.y);
+			paint = mix(graphite * 2.0, graphite * 0.42, smoothstep(0.011, 0.016, length(d)));
+			if (d.y > -0.002 && stripe < 0.0014) {
+				paint = vec3(0.73, 0.68, 0.57);
+			}
+		}
+	}
+	if (floor_plate) {
+		vec2 mat = abs(vec2(abs(p.x) - 0.126, p.z - 3.82));
+		paint = graphite * 0.54;
+		if (mat.x < 0.096 && mat.y < 0.219) {
+			paint *= (mat.x < 0.091 && mat.y < 0.214)
+				? 0.45 + 0.48 * smoothstep(0.001, 0.003, abs(mod(p.z, 0.012) - 0.006)) : 1.35;
+		}
+	}
+	if (footwell) {
+		paint = graphite * (0.44 + n.z * 0.47);
+		if (n.z > 0.91 && abs(p.x) < 0.12) {
+			vec2 d = abs(p.xy - vec2(0.001, -0.602));
+			float rim = max(d.x - 0.094, d.y - 0.057);
+			paint *= 0.68 + 0.56 * smoothstep(0.0005, 0.003, abs(rim));
+			if (distance(d, vec2(0.082, 0.045)) < 0.004) {
+				paint *= 2.4;
+			}
+			if (d.x < 0.06 && d.y < 0.027) {
+				paint *= 0.3 + 0.55 * smoothstep(0.001, 0.003, abs(mod(p.y, 0.009) - 0.0045));
+			}
+		}
+	}
+	if (cushion) {
+		vec2 d = abs(p.xz - vec2(-0.4125, 3.404));
+		float edge = max(d.x - 0.071, d.y - 0.066);
+		paint = graphite * (0.4 + 0.44 * n.y);
+		if (abs(edge) < 0.001 && mod(p.x + p.z, 0.006) < 0.004) {
+			paint *= 1.85;
+		}
+	}
+	if (armrest) {
+		float height = p.y + 0.6503 + 0.098 * p.x;
+		paint = graphite * (n.y < 0.95 ? 0.44 : (height > 0.002 ? 1.28 : 0.78));
+		vec2 d = abs(p.xz - vec2(-0.38, 3.17));
+		if (d.x < 0.049 && d.y < 0.060) {
+			paint *= d.x < 0.045 && d.y < 0.055
+				? 0.38 + 0.62 * smoothstep(0.002, 0.004, abs(mod(p.z, 0.009) - 0.0045)) : 1.6;
+		}
+		if (p.z > 3.252 && height > 0.002) {
+			float dx = mod(p.x + 0.061, 0.08) - 0.04;
+			paint *= abs(dx) < 0.002 && p.z > 3.278 ? 12.0 : 0.59;
+		}
 	}
 	// Фаски и задняя стенка за рамками остаются тёмными.
 	bool frame = p.y < -0.14 && p.y > -0.385 && p.x < 0.17;
@@ -71,7 +145,7 @@ void fragment() {
 		}
 	}
 	if (hood) {
-		vec3 n = abs(local_normal);
+
 		paint = graphite * (0.42 + 0.5 * n.z + 0.82 * n.y);
 		// Тёмная вставка с рёбрами и крепежом на передней грани кожуха.
 		if (n.z > 0.85 && p.z < 3.75) {

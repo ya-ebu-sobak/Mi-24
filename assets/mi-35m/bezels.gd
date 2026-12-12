@@ -33,6 +33,7 @@ static func _build(body: MeshInstance3D) -> void:
 				_screw(st, plate + Vector3(x, y, 0) * plate.z)
 	for pos: Vector2 in SCREWS:
 		_screw(st, Vector3(pos.x, pos.y, 1))
+	_controls(st)
 	st.index()
 	var material := StandardMaterial3D.new()
 	material.vertex_color_use_as_albedo = true
@@ -82,3 +83,67 @@ static func _screw(st: SurfaceTool, center: Vector3) -> void:
 		for corner: Vector2 in [Vector2(-3, -0.8), Vector2(3, -0.8), Vector2(3, 0.8),
 				Vector2(-3, -0.8), Vector2(3, 0.8), Vector2(-3, 0.8)]:
 			st.add_vertex(_point(center, corner.rotated(angle), 3.0))
+
+# Локальные оси каждой накладки в метрах. Верх кнопки и фаски входят в общую сетку.
+static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color) -> void:
+	st.set_color(color)
+	for point in [a, b, c, a, c, d]:
+		st.add_vertex(point)
+
+static func _key(st: SurfaceTool, origin: Vector3, u: Vector3, v: Vector3, red := false) -> void:
+	var normal := u.cross(v).normalized()
+	if normal.dot(Vector3(0.02, 0.12, 3.5) - origin) < 0:
+		normal = -normal
+	var base := origin - normal * 0.003
+	var lip := origin + normal * 0.006
+	var top := origin + normal * 0.008
+	var corners := [-u-v, u-v, u+v, v-u]
+	var face := Color("923f30") if red else Color("54565a")
+	for i in 4:
+		var a: Vector3 = corners[i]
+		var b: Vector3 = corners[(i + 1) % 4]
+		_quad(st, base+a, base+b, lip+b, lip+a, Color("191a1d"))
+		_quad(st, lip+a, lip+b, top+b*0.79, top+a*0.79, face * [1.48, 0.74, 0.54, 1.1][i])
+	u *= 0.79
+	v *= 0.79
+	_quad(st, top-u-v, top+u-v, top+u+v, top-u+v, face)
+	var stripe := top + normal * 0.0003 - v * 0.47
+	u *= 0.78
+	v *= 0.15
+	_quad(st, stripe-u-v, stripe+u-v, stripe+u+v, stripe-u+v, Color("d3cdb8"))
+
+static func _controls(st: SurfaceTool) -> void:
+	# Две разные плоскости под верхним и нижним рядами (координаты front_panel.svg).
+	for row in [57, 76, 210, 243]:
+		var upper: bool = row < 100
+		var slope := 0.635 if upper else 0.68
+		var rise := 0.663 if upper else 0.651
+		var u := Vector3(-1, 0, slope) * 0.0058
+		var v := Vector3(0, -1, -rise) * (0.0048 if upper else 0.0068)
+		for i in (3 if upper else 5):
+			var px := 31 + 21*i if upper else 33 + 24*i
+			var x := 0.4902 - px / 1160.0
+			var y: float = -0.28261 - (row + 0.15*px) / 1200.0
+			var z := (4.34 if upper else 4.366) - slope*x + rise*y
+			_key(st, Vector3(x,y,z), u, v, row == 210 and i == 2)
+	# Плоская вставка на левой стенке, между швами исходной модели.
+	for row in 2:
+		for i in 10:
+			var z := 3.276 + i * 0.027 + (0.01 if i >= 5 else 0.0)
+			_key(st, Vector3(0.48591, -0.375 - row * 0.041, z),
+				Vector3.BACK * 0.009, Vector3.DOWN * 0.011, row == 0 and i == 9)
+	# Правый наклонный блок.
+	var across := Vector3(-0.9345, 0, -0.356)
+	var down := Vector3(0.129, -0.932, -0.332)
+	for row in 3:
+		for i in 3:
+			var p := Vector3(-0.29075, -0.49649, 3.82661)
+			p += across * (0.2115 + 0.023*i) + down * (0.147 + 0.032*row)
+			_key(st, p, across * 0.007, down * 0.007)
+	# Четыре вертикальных колодки ниже излома левой консоли.
+	for i in 4:
+		for j in 3:
+			var x := 0.452 - 0.0484 * i + (1 - j) * 0.005
+			var y := -0.7447 - 0.0019 * i + (1 - j) * 0.027
+			var z := 4.1926 - 0.59 * x + 0.42 * y
+			_key(st, Vector3(x, y, z), Vector3(-0.008, 0, 0.00472), Vector3(-0.0015, -0.008, -0.00248))
