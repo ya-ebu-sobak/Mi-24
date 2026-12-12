@@ -140,19 +140,41 @@ func build(world_seed: int) -> void:
 	rng.seed = world_seed
 	var env := Environment.new()
 	var sky := Sky.new()
-	sky.sky_material = ProceduralSkyMaterial.new()
+	var daylight := ProceduralSkyMaterial.new()
+	daylight.sky_top_color = Color("074b99")
+	daylight.sky_horizon_color = Color("c6d3d7")
+	daylight.ground_horizon_color = daylight.sky_horizon_color
+	daylight.ground_bottom_color = Color("807e68")
+	daylight.sky_curve = 0.24
+	# Облака на встроенной панораме неба, без дополнительных мешей.
+	if not OS.get_cmdline_user_args().has("--no-clouds"):
+		var noise := FastNoiseLite.new()
+		noise.frequency = 0.024
+		var clouds := NoiseTexture2D.new()
+		clouds.width = 512
+		clouds.height = 1024
+		clouds.seamless = true
+		clouds.noise = noise
+		var ramp := Gradient.new()
+		ramp.offsets = PackedFloat32Array([0.46, 0.87])
+		ramp.colors = PackedColorArray([Color(1, 1, 1, 0), Color(1, 0.94, 0.80, 0.28)])
+		clouds.color_ramp = ramp
+		daylight.sky_cover = clouds
+	sky.sky_material = daylight
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.fog_enabled = true
-	env.fog_light_color = Color("a9bfcc")
+	env.fog_light_color = Color("b6cfdf")
 	env.fog_density = 0.00012
-	env.fog_sky_affect = 0.25
+	env.fog_sky_affect = 0.08
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-50, -30, 0)
+	sun.rotation_degrees = Vector3(-32, -30, 0)
+	sun.light_color = Color("ffefd4")
+	sun.light_energy = 1.35
 	add_child(sun)
 	# рельеф
 	var n := Terrain.GRID_N
