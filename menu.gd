@@ -7,6 +7,11 @@ extends Control
 
 signal mode_selected(mode: int, hard: bool, save: String)
 signal save_requested()
+signal comfort_changed(volume: float, vibration: float)
+
+const COMFORT_PATH := "user://comfort.cfg"
+var _volume := OptionButton.new()
+var _vibration := OptionButton.new()
 signal join_requested(ip: String, port: int)
 signal host_requested(port: int, seat: int, hard: bool)   # seat: Roles.Seat.* (этап 12: + командир)
 signal plan_launch(hard: bool)
@@ -235,9 +240,39 @@ func _build_controls() -> VBoxContainer:
 		v.add_child(h)
 	var hint := lbl("Нажми «Назначить» и нажми новую клавишу. Esc — отмена.\nМышь (ЛКМ) и джойстик настраиваются в меню F1.", 13)
 	v.add_child(hint)
-	v.add_child(btn("Сбросить по умолчанию", func(): bindings.reset_defaults()))
+	v.add_child(btn("Сбросить клавиши по умолчанию", func(): bindings.reset_defaults()))
+	v.add_child(HSeparator.new())
+	var cfg := ConfigFile.new()
+	cfg.load(COMFORT_PATH)
+	_comfort_row(v, "Общая громкость", _volume, cfg.get_value("comfort", "volume", 100))
+	_comfort_row(v, "Вибрация камеры", _vibration, cfg.get_value("comfort", "vibration", 100))
+	_apply_comfort(false)
 	v.add_child(btn("Назад", _controls_back))
 	return v
+
+func _comfort_row(v: VBoxContainer, title: String, box: OptionButton, saved: Variant) -> void:
+	var row := HBoxContainer.new()
+	var label := lbl(title, 15)
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(label)
+	for value in [0, 25, 50, 75, 100]:
+		box.add_item(str(value) + "%", value)
+	box.select(box.get_item_index(saved) if saved is int and saved in [0, 25, 50, 75, 100] else 4)
+	box.custom_minimum_size.x = 140
+	box.item_selected.connect(func(_index): _apply_comfort(true))
+	row.add_child(box)
+	v.add_child(row)
+
+func _apply_comfort(persist: bool) -> void:
+	var volume := _volume.get_selected_id()
+	var vibration := _vibration.get_selected_id()
+	comfort_changed.emit(volume / 100.0, vibration / 100.0)
+	if persist:
+		var cfg := ConfigFile.new()
+		cfg.set_value("comfort", "volume", volume)
+		cfg.set_value("comfort", "vibration", vibration)
+		if cfg.save(COMFORT_PATH) != OK:
+			push_warning("Не удалось сохранить громкость и вибрацию камеры")
 
 func _begin_bind(a: String) -> void:
 	if bindings != null:

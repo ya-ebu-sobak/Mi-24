@@ -95,6 +95,7 @@ var hat_active := false
 var head_min := Vector2.ZERO
 var head_max := Vector2.ZERO
 var shake_t := 0.0
+var camera_vibration := 1.0
 var _prev_rot := Quaternion.IDENTITY   # кадр назад — для стабилизатора прицела
 var _rot_init := false
 var _reticle_smooth := PackedVector2Array()   # сглаженный контур прицельного стекла
@@ -362,7 +363,7 @@ func update(d: float) -> void:
 		sin(shake_t * TAU * SHAKE_HZ) * 0.5,
 		sin(shake_t * TAU * (SHAKE_HZ * 1.27)),
 		sin(shake_t * TAU * (SHAKE_HZ * 0.83)) * 0.4
-	) * vib
+	) * vib * camera_vibration
 	eye.y = maxf(eye.y, Terrain.height(eye.x, eye.z) + 0.3)     # камера не уходит под землю
 	var cb: Basis
 	if seat == Roles.Seat.OBSERVER:
@@ -676,6 +677,12 @@ func fill_audio(d: float = 0.016) -> void:
 	var target_p := 0.94 + col * 0.08
 	snd.pitch_scale = lerpf(snd.pitch_scale, target_p, 1.0 - exp(-d * 4.0))
 	snd.volume_db = -60.0 if heli.is_crashed else -17.0 + col * 6.0
+
+func set_comfort(volume: float, vibration: float) -> void:
+	camera_vibration = vibration
+	AudioServer.set_bus_mute(0, volume == 0.0)
+	if volume > 0.0:
+		AudioServer.set_bus_volume_db(0, linear_to_db(volume))
 
 # Звук двигателя только в игре: в главном меню тишина (main.gd: _begin/to_menu)
 func set_audio(on: bool) -> void:

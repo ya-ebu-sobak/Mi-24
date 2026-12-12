@@ -105,8 +105,14 @@ msgstr "Controls"
 msgid "Нажми «Назначить» и нажми новую клавишу. Esc — отмена.\nМышь (ЛКМ) и джойстик настраиваются в меню F1."
 msgstr "Choose Assign and press a key. Esc cancels.\nOpen F1 to configure the mouse and joystick."
 
-msgid "Сбросить по умолчанию"
-msgstr "Restore defaults"
+msgid "Сбросить клавиши по умолчанию"
+msgstr "Restore default keys"
+
+msgid "Общая громкость"
+msgstr "Master volume"
+
+msgid "Вибрация камеры"
+msgstr "Camera vibration"
 
 msgid "Кампания "
 msgstr "Campaign "
