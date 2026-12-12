@@ -26,5 +26,14 @@ jobs:
       - name: Импортировать ресурсы
         run: godot --headless --import
 
+      - name: Проверить выбор языка и размеры меню
+        run: |
+          set -o pipefail
+          export XDG_DATA_HOME="$(mktemp -d)"
+          export MI24_TEST_DIR="$XDG_DATA_HOME"
+          timeout 30 godot --headless -s tests/menu_language.gd 2>&1 | tee "$RUNNER_TEMP/menu.log"
+          if grep -q 'ERROR:' "$RUNNER_TEMP/menu.log"; then exit 1; fi
+          grep -qx LANGUAGE_OK "$RUNNER_TEMP/menu.log"
+
       - name: Проверить запуск и кампанию
         run: tools/check.sh
