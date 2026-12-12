@@ -1197,7 +1197,7 @@ func _log_tail(n: int) -> String:
 	return "\n".join(lines)
 
 # Текст экрана окончания войны по любому state (карта и меню читают без экземпляра)
-static func war_over_text(st: Dictionary) -> String:
+static func war_over_text(st: Dictionary, localized := false) -> String:
 	var over = st.get("over", {})
 	if over == null or not (over is Dictionary) or (over as Dictionary).is_empty():
 		return ""
@@ -1210,7 +1210,11 @@ static func war_over_text(st: Dictionary) -> String:
 		"collapse": "снабжение потеряно, полки сдались в плен",
 		"surrender": "командование объявило капитуляцию",
 	}.get(str(o.get("reason", "")), "война окончена")
-	return "ВОЙНА ОКОНЧЕНА: победа %s — %s" % [who, why]
+	var pattern := "ВОЙНА ОКОНЧЕНА: победа %s — %s"
+	# В журнал и сетевую сводку по-прежнему попадает исходный текст.
+	if localized:
+		return str(TranslationServer.translate(pattern)) % [TranslationServer.translate(who), TranslationServer.translate(why)]
+	return pattern % [who, why]
 
 # ------------------------------------------------- меню планирования (этап 7)
 # Оперативные задачи (§8/§10): штаб ставит игроку удар по объекту противника
@@ -1842,7 +1846,7 @@ func summary(localized := false) -> String:
 	return (tr(pattern) if localized else pattern) \
 		% [lo, la, _war_time(localized), roundi(min_a * 100.0), roundi(min_f * 100.0), roundi(min_m * 100.0), roundi(max_t * 100.0), f_ok, d_ok,
 		roundi(_money(Targets.Side.OPFOR)), roundi(_money(Targets.Side.ALLY))] \
-		+ ("" if war_over().is_empty() else " · " + war_over_text(state))
+		+ ("" if war_over().is_empty() else " · " + war_over_text(state, localized))
 
 # Игровое время войны (war_clock): «3 д. 07:25»
 func _war_time(localized := false) -> String:

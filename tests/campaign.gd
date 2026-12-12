@@ -36,5 +36,15 @@ func _check() -> void:
 		for frame in 3:
 			game._process(1.0 / 60.0)
 		assert(game.menu.plan_open and not game.sim.heli.is_crashed)
+	# Язык сводки меняется только в меню, данные для сети остаются прежними.
+	c.state.over = {"winner": 0, "reason": "surrender"}
+	var raw: String = c.summary()
+	assert(c.save())
+	for locale in ["en", "ru"]:
+		TranslationServer.set_locale(locale)
+		game.menu._open_map(c.save_name())
+		var header := "Campaign over." if locale == "en" else "ВОЙНА ОКОНЧЕНА"
+		assert(game.menu._map_info.text.count(header) == 1)
+		assert(c.summary() == raw)
 	print("CAMPAIGN_OK")
 	quit()

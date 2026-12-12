@@ -93,7 +93,7 @@ func _on_mode_selected(mode: int, hard: bool, save: String) -> void:
 				return
 			if not c.war_over().is_empty():
 				# война окончена (этап 6): экран итога — карта/журнал из меню, вылетов больше нет
-				menu.set_status(c.war_over_text(c.state) + tr(" · карта и журнал доступны из меню"))
+				menu.set_status(c.war_over_text(c.state, true) + tr(" · карта и журнал доступны из меню"))
 				return
 			campaign = c
 			_war_over_seen = false
@@ -456,7 +456,7 @@ func _war_over_note() -> void:
 		return
 	_war_over_seen = true
 	campaign.save()
-	menu.set_status(campaign.war_over_text(campaign.state) + tr(" · итог записан"))
+	menu.set_status(campaign.war_over_text(campaign.state, true) + tr(" · итог записан"))
 
 var _war_over_seen := false       # конец войны уже отмечен (сейв и статус)
 
@@ -468,7 +468,7 @@ func campaign_surrender() -> void:
 	campaign.save()
 	_war_over_seen = true
 	_push_campaign()
-	menu.set_status(campaign.war_over_text(campaign.state) + tr(" · итог записан"))
+	menu.set_status(campaign.war_over_text(campaign.state, true) + tr(" · итог записан"))
 
 # Возврат в планирование из вылета (этап 7, hud.plan_btn): проверка «не под огнём
 # и на своей территории», перегон вертолёта на ближайшую дружественную базу без
