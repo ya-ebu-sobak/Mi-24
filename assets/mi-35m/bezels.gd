@@ -146,6 +146,7 @@ static func _controls(st: SurfaceTool) -> void:
 		for i in 10:
 			var z := 3.402 + (i - 4.5) * 0.024
 			_key(st, Vector3(0.472, row, z), Vector3.BACK * 0.008, Vector3.DOWN * 0.010)
+	_grille(st)
 	_wall_block(st)
 	# Выступающий бортик над утопленным стыком.
 	var a := Vector3(0.451, -0.30, 3.864)
@@ -182,17 +183,121 @@ static func _wall_block(st: SurfaceTool) -> void:
 		mount += Vector3.DOWN * 0.012
 		if i >= 6:
 			continue
-		_rivet(st, mount, Vector3.BACK, Vector3.DOWN, Vector3.LEFT)
-		var tip := mount + Vector3(-0.021, -0.009 if i in [1, 4] else 0.009, 0)
-		for k in 6:
-			var angle := TAU * k / 6
-			var a := Vector3(0, cos(angle), sin(angle)) * 0.0025
-			var b := a.rotated(Vector3.RIGHT, TAU / 6)
-			_quad(st, mount+a, mount+b, tip+b, tip+a, Color("94948e") * (0.8 - 0.37*cos(angle)))
-			st.set_color(Color("acaca3"))
-			st.add_vertex(tip)
-			st.add_vertex(tip+a)
-			st.add_vertex(tip+b)
+		_wall_toggle(st, mount, i in [1, 4])
+
+	# Перегородки между группами и нижняя кромка боковой стенки.
+	for z in [3.354, 3.426]:
+		_wall_plate(st, Vector3(0.458, -0.397, z), 2, 164, 0.472)
+	_wall_plate(st, Vector3(0.477, -0.742, 3.261), 620, 6)
+
+	# Два ряда тумблеров под окном, отдельная узкая секция над центральным блоком.
+	var upper := Vector3(0.477, -0.217, 3.078)
+	_wall_plate(st, upper, 310, 158)
+	for i in 9:
+		var axis := upper + Vector3.BACK * (i - 4) * 0.032
+		for row in 2:
+			var mount := axis + Vector3.DOWN * (row * 0.073 - 0.036)
+			if row == 0 and i in [3, 4, 5]:
+				_wall_knob(st, mount, 0.009)
+			else:
+				_wall_toggle(st, mount, (i + row) % 4 != 0)
+	for i in [-1, 1]:
+		_wall_plate(st, upper + Vector3(-0.015, 0, i * 0.048), 2, 158, upper.x)
+	_wall_plate(st, upper + Vector3.LEFT * 0.002, 300, 2, upper.x)
+	var strip := Vector3(0.478, -0.258, 3.347)
+	_wall_plate(st, strip, 157, 59)
+	for i in 3:
+		_wall_toggle(st, strip + Vector3.BACK * (i - 1) * 0.036, true)
+
+	# Небольшие группы ближе к креслу и возле края наклонной консоли.
+	for row in 2:
+		var bar := Vector3(0.476, -0.344 - 0.063 * row, 3.006)
+		_wall_plate(st, bar, 166, 51)
+		for i in 5:
+			_wall_knob(st, bar + Vector3.BACK * (i - 2) * 0.031, 0.011)
+	var rear := Vector3(0.477, -0.365, 3.17)
+	_wall_plate(st, rear, 124, 95)
+	_wall_knob(st, rear + Vector3.UP * 0.021, 0.018)
+	for i in 3:
+		_wall_toggle(st, rear + Vector3(0, -0.021, (i - 1) * 0.034), true)
+	var front := Vector3(0.476, -0.339, 3.642)
+	_wall_plate(st, front, 143, 110)
+	for i in 4:
+		_wall_toggle(st, front + Vector3(0, -0.013, (i - 1.5) * 0.028), i < 2)
+		_wall_mark(st, front + Vector3(0, 0.034, (i - 1.5) * 0.028), 21, 11, Color("706854"))
+
+	# Нижний ряд неодинаковых кассет. За каждой остаётся сплошная стенка.
+	var lower := Vector3(0.478, -0.481, 3.613)
+	_wall_plate(st, lower, 94, 132)
+	for i in 3:
+		for j in 3:
+			_wall_knob(st, lower + Vector3(0, 0.04 - i * 0.04, (j - 1) * 0.029), 0.008)
+	for i in 2:
+		var unit := Vector3(0.474 + 0.003 * i, -0.604, 3.333 + 0.145 * i)
+		_wall_plate(st, unit, 128, 199)
+		for j in 2:
+			var col := unit + Vector3.BACK * (j - 0.5) * 0.065
+			_wall_knob(st, col + Vector3.UP * 0.057, 0.022 if i == 1 else 0.015)
+			_wall_knob(st, col - Vector3.UP * 0.012, 0.015 if i == 1 else 0.022)
+			_wall_toggle(st, col - Vector3.UP * 0.067, i == j)
+		_wall_mark(st, unit + Vector3.UP * 0.023, 99, 3, Color("747169"))
+	var dial := Vector3(0.477, -0.505, 3.164)
+	_wall_plate(st, dial, 140, 135)
+	_wall_knob(st, dial, 0.038)
+	_wall_plate(st, Vector3(0.477, -0.644, 3.144), 180, 104)
+	for i in 4:
+		_wall_toggle(st, Vector3(0.477, -0.659, 3.093 + i * 0.034), true)
+	var grille := Vector3(0.48, -0.51, 2.997)
+	_wall_plate(st, grille, 146, 122)
+	for i in 8:
+		_wall_mark(st, grille + Vector3.UP * (i - 3.5) * 0.011, 108, 6, Color("101114"))
+
+# Координаты в модели, размеры накладок в миллиметрах. Все грани в общей сетке.
+static func _wall_plate(st: SurfaceTool, center: Vector3, width: float, height: float, rear_x := 0.4902) -> void:
+	var u := Vector3.BACK * width * 0.0005
+	var v := Vector3.DOWN * height * 0.0005
+	var corners := [-u-v, u-v, u+v, v-u]
+	var depth := Vector3.RIGHT * (rear_x - center.x)
+	for i in 4:
+		var a: Vector3 = center + corners[i]
+		var b: Vector3 = center + corners[(i + 1) % 4]
+		_quad(st, a, b, b + depth, a + depth, Color("424449") if i == 0 else Color("111215"))
+	_quad(st, center-u-v, center+u-v, center+u+v, center-u+v, Color("27292c"))
+	if width > 40 and height > 40:
+		for sign_at_corner in [-1, 1]:
+			var screw: Vector3 = center + (u + v - (Vector3.BACK + Vector3.DOWN) * 0.009) * sign_at_corner
+			_wall_mark(st, screw, 6, 6, Color("62605a"))
+
+static func _wall_mark(st: SurfaceTool, p: Vector3, width: float, height: float, color: Color) -> void:
+	var u := Vector3.BACK * width * 0.0005
+	var v := Vector3.DOWN * height * 0.0005
+	p += Vector3.LEFT * 0.0006
+	_quad(st, p-u-v, p+u-v, p+u+v, p-u+v, color)
+
+static func _wall_knob(st: SurfaceTool, mount: Vector3, radius: float) -> void:
+	var tip := mount + Vector3.LEFT * (0.009 + radius * 0.4)
+	for i in 8:
+		var a := Vector3.UP.rotated(Vector3.RIGHT, TAU * i / 8) * radius
+		var b := a.rotated(Vector3.RIGHT, TAU / 8)
+		_quad(st, mount+a, mount+b, tip+b*0.84, tip+a*0.84, Color("202226") * (1.0 + 0.64 * a.y / radius))
+		st.set_color(Color("37393b"))
+		st.add_vertex(tip)
+		st.add_vertex(tip+a*0.84)
+		st.add_vertex(tip+b*0.84)
+	_wall_mark(st, tip + Vector3.UP * radius * 0.45, 2, radius * 520, Color("aaa58f"))
+
+static func _wall_toggle(st: SurfaceTool, mount: Vector3, down: bool) -> void:
+	_rivet(st, mount, Vector3.BACK, Vector3.DOWN, Vector3.LEFT)
+	var tip := mount + Vector3(-0.021, -0.009 if down else 0.009, 0)
+	for k in 6:
+		var angle := TAU * k / 6
+		var a := Vector3(0, cos(angle), sin(angle)) * 0.0025
+		var b := a.rotated(Vector3.RIGHT, TAU / 6)
+		_quad(st, mount+a, mount+b, tip+b, tip+a, Color("94948e") * (0.8 - 0.37*cos(angle)))
+		st.set_color(Color("acaca3"))
+		st.add_vertex(tip)
+		st.add_vertex(tip+a)
+		st.add_vertex(tip+b)
 
 # Середина обода в плоскости лобового стекла. Радиус в мм через 10° от -10° до 90°.
 const ARCH_RADII := [334, 326, 321, 319, 319, 322, 324, 326, 329, 329, 327]
@@ -247,3 +352,23 @@ static func _rivet(st: SurfaceTool, center: Vector3, u: Vector3, v: Vector3, nor
 	u *= 0.0027
 	v *= 0.0006
 	_quad(st, top-u-v, top+u-v, top+u+v, top-u+v, Color("17181a"))
+
+# Единый корпус перекрывает выступ снизу консоли. Все рёбра в одной плоскости.
+static func _grille(st: SurfaceTool) -> void:
+	var center := Vector3(0.414, -0.565, 3.702)
+	var u := Vector3(-0.055, -0.007, 0.0321)
+	var v := Vector3(0, -0.027, -0.0113)
+	var depth := u.cross(v).normalized() * 0.016
+	var corners := [-u-v, u-v, u+v, v-u]
+	for i in 4:
+		var a: Vector3 = center + corners[i]
+		var b: Vector3 = center + corners[(i+1)%4]
+		_quad(st, a, b, b+depth, a+depth, Color("18191b"))
+		_quad(st, a, b, center+corners[(i+1)%4]*0.91-depth*0.08,
+			center+corners[i]*0.91-depth*0.08, Color("393b3f"))
+	_quad(st, center-u-v, center+u-v, center+u+v, center-u+v, Color("111214"))
+	for i in 13:
+		var p := center + u * ((i - 6) * 0.136) - depth * 0.06
+		var w := u * 0.034
+		var h := v * 0.79
+		_quad(st, p-w-h, p+w-h, p+w+h, p-w+h, Color("393b3e"))

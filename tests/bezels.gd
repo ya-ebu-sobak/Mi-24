@@ -28,6 +28,7 @@ func _initialize() -> void:
 		# Каждая кнопка должна выходить из панели, а не висеть или тонуть в ней.
 		var surface := TriangleMesh.new()
 		assert(surface.create_from_faces(body.mesh.get_faces()))
+		_check_grille(surface, faces, end_keys)
 		for start in range(front, end_keys, 66):
 			if start == wall:
 				assert(surface.create_from_faces(block))
@@ -66,3 +67,16 @@ func _check_arch(mesh: Mesh, arch: PackedVector3Array) -> void:
 	for point in arch:
 		var end := point + eye.direction_to(point) * 0.015
 		assert(not surface.intersect_segment(eye, end).is_empty())
+
+# Выступ исходной сетки не должен пробиваться сквозь рёбра решётки.
+func _check_grille(surface: TriangleMesh, faces: PackedVector3Array, start: int) -> void:
+	var panel := start + 8 * 6
+	var plane := Plane(faces[panel], faces[panel+1], faces[panel+2])
+	var normal := plane.normal
+	if normal.z > 0:
+		normal = -normal
+	for i in 13:
+		var rib := panel + (i+1)*6
+		for point in [faces[rib], faces[rib+2], (faces[rib]+faces[rib+2])*0.5]:
+			assert(absf(absf(plane.distance_to(point)) - 0.00096) < 0.00015)
+			assert(surface.intersect_segment(point, point+normal*0.008).is_empty())
