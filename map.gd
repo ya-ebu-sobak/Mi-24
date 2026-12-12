@@ -225,14 +225,17 @@ func _draw() -> void:
 	if editable:
 		_draw_commander(f)
 	# экран окончания войны (этап 6): баннер поверх карты — победитель и причина
-	var over_txt := Campaign.war_over_text(state)
+	var over_txt := Campaign.war_over_text(state, true)
 	if over_txt != "":
-		var w := f.get_string_size(over_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 36.0
+		var font_size := 22
+		while font_size > 12 and f.get_string_size(over_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > size.x - 36.0:
+			font_size -= 1
+		var w := f.get_string_size(over_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + 36.0
 		var rect := Rect2(Vector2((size.x - w) / 2.0, 14.0), Vector2(w, 40.0))
 		draw_rect(rect, Color(0, 0, 0, 0.75))
 		var win: int = int(state.get("over", {}).get("winner", 0))
 		draw_rect(rect, Color(side_col(win), 0.9), false, 2.0)
-		draw_string(f, rect.position + Vector2(18.0, 27.0), over_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, side_col(win))
+		draw_string(f, rect.position + Vector2(18.0, 27.0), over_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, side_col(win))
 
 func _draw_structure(f: Font, st: Dictionary, sc: float, off: Vector2) -> void:
 	var p := _px(_v2(st["center"]), sc, off)

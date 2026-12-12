@@ -18,6 +18,33 @@ msgstr "Aircraft:"
 msgid "Случайная битва"
 msgstr "Random battle"
 
+msgid "ВОЙНА ОКОНЧЕНА: победа %s — %s"
+msgstr "Campaign over. %s won — %s"
+
+msgid "союзников"
+msgstr "Allies"
+
+msgid "противника"
+msgstr "Opponents"
+
+msgid "взята столица"
+msgstr "capital captured"
+
+msgid "армия уничтожена"
+msgstr "army lost"
+
+msgid "воевать нечем — заводы и склады потеряны, дух сломлен"
+msgstr "industry, supplies and morale lost"
+
+msgid "снабжение потеряно, полки сдались в плен"
+msgstr "supply collapse and surrender"
+
+msgid "командование объявило капитуляцию"
+msgstr "command surrendered"
+
+msgid "война окончена"
+msgstr "war ended"
+
 msgid "Кампания…"
 msgstr "Campaign…"
 
