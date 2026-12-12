@@ -142,6 +142,11 @@ func _flat_spot(x: float, z: float, d := 40.0, maxd := 16.0) -> bool:
 		and absf(Terrain.height(x, z + d) - h0) < maxd \
 		and absf(Terrain.height(x, z - d) - h0) < maxd
 
+# Выбор точки остаётся прежним, но основание ставим на треугольник видимой сетки.
+static func _tree_transform(p: Vector2, s: float, height: float) -> Transform3D:
+	var y := Terrain.surface(p.x, p.y) + height * s * 0.5
+	return Transform3D(Basis().scaled(Vector3.ONE * s), Vector3(p.x, y, p.y))
+
 func build(world_seed: int) -> void:
 	_surface = null
 	rng.seed = world_seed
@@ -248,7 +253,7 @@ func build(world_seed: int) -> void:
 			p = Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(90.0, 4800.0)
 			h = Terrain.height(p.x, p.y)
 		var s := rng.randf_range(0.7, 1.7)
-		tmm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(s, s, s)), Vector3(p.x, h + 4.5 * s, p.y)))
+		tmm.set_instance_transform(i, _tree_transform(p, s, cone.height))
 	var tmi := MultiMeshInstance3D.new()
 	tmi.multimesh = tmm
 	var trm := StandardMaterial3D.new()

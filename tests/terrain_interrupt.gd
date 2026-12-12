@@ -11,6 +11,7 @@ func _run() -> void:
 	root.add_child(world)
 	world.set_process(false)
 	world.build(12345)
+	_check_tree_bases()
 	var edge := Terrain.SIZE * 0.49
 	var origin := Vector2(-edge, -edge)
 	var far := Vector2(edge, edge)
@@ -59,3 +60,11 @@ func _check_border(world: World) -> void:
 		assert(a[Mesh.ARRAY_VERTEX][k].is_equal_approx(b[Mesh.ARRAY_VERTEX][j]))
 		assert(a[Mesh.ARRAY_NORMAL][k] == b[Mesh.ARRAY_NORMAL][j])
 		assert(a[Mesh.ARRAY_COLOR][k] == b[Mesh.ARRAY_COLOR][j])
+
+# При seed 12345 первое дерево висело на 4 м выше сетки, второе уходило в землю на 3,6 м.
+func _check_tree_bases() -> void:
+	for p: Vector2 in [Vector2(-3330.055, -510.5012), Vector2(-1458.983, -4037.835)]:
+		for scale_factor in [0.7, 1.7]:
+			var placement := World._tree_transform(p, scale_factor, 9.0)
+			var base := placement * Vector3(0, -4.5, 0)
+			assert(base.distance_to(Vector3(p.x, Terrain.surface(p.x, p.y), p.y)) < 0.001)
