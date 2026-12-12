@@ -121,18 +121,12 @@ static func _controls(st: SurfaceTool) -> void:
 		var rise := 0.663 if upper else 0.651
 		var u := Vector3(-1, 0, slope) * 0.0058
 		var v := Vector3(0, -1, -rise) * (0.0048 if upper else 0.0068)
-		for i in (3 if upper else 5):
+		for i in (2 if upper else 5):
 			var px := 31 + 21*i if upper else 33 + 24*i
 			var x := 0.4902 - px / 1160.0
 			var y: float = -0.28261 - (row + 0.15*px) / 1200.0
 			var z := (4.34 if upper else 4.366) - slope*x + rise*y
 			_key(st, Vector3(x,y,z), u, v, row == 210 and i == 2)
-	# Плоская вставка на левой стенке, между швами исходной модели.
-	for row in 2:
-		for i in 10:
-			var z := 3.276 + i * 0.027 + (0.01 if i >= 5 else 0.0)
-			_key(st, Vector3(0.48591, -0.375 - row * 0.041, z),
-				Vector3.BACK * 0.009, Vector3.DOWN * 0.011, row == 0 and i == 9)
 	# Правый наклонный блок.
 	var across := Vector3(-0.9345, 0, -0.356)
 	var down := Vector3(0.129, -0.932, -0.332)
@@ -141,13 +135,56 @@ static func _controls(st: SurfaceTool) -> void:
 			var p := Vector3(-0.29075, -0.49649, 3.82661)
 			p += across * (0.2115 + 0.023*i) + down * (0.147 + 0.032*row)
 			_key(st, p, across * 0.007, down * 0.007)
-	# Четыре вертикальных колодки ниже излома левой консоли.
+	for i in range(6, 10):
+		_key(st, Vector3(0.472, -0.409, 3.402 + (i - 4.5) * 0.024),
+			Vector3.BACK * 0.009, Vector3.DOWN * 0.011, i == 9)
+	_wall_block(st)
+	# Выступающий бортик над утопленным стыком.
+	var a := Vector3(0.451, -0.30, 3.864)
+	var b := Vector3(0.321, -0.4733, 3.8396)
+	var c := Vector3(0.321, -0.543, 3.7894)
+	var h := Vector3(-0.004, 0.004, -0.007)
+	var w := Vector3(0.005, 0, -0.0034)
+	for span in [[a, b], [b, c]]:
+		var start: Vector3 = span[0]
+		var end: Vector3 = span[1]
+		_quad(st, start-h, end-h, end+h, start+h, Color("0e0f11"))
+		_quad(st, start+h, end+h, end+h+w, start+h+w, Color("424348"))
+		_quad(st, start+w-h, end+w-h, end+w+h, start+w+h, Color("1f2022"))
+
+# Единый выступающий блок на левой стенке. Оси вдоль борта и вниз.
+static func _wall_block(st: SurfaceTool) -> void:
+	var center := Vector3(0.472, -0.397, 3.402)
+	var u := Vector3.BACK * 0.145
+	var v := Vector3.DOWN * 0.051
+	var corners := [-u-v, u-v, u+v, v-u]
 	for i in 4:
-		for j in 3:
-			var x := 0.452 - 0.0484 * i + (1 - j) * 0.005
-			var y := -0.7447 - 0.0019 * i + (1 - j) * 0.027
-			var z := 4.1926 - 0.59 * x + 0.42 * y
-			_key(st, Vector3(x, y, z), Vector3(-0.008, 0, 0.00472), Vector3(-0.0015, -0.008, -0.00248))
+		var a: Vector3 = center + corners[i]
+		var b: Vector3 = center + corners[(i+1)%4]
+		var inset := Vector3.RIGHT * 0.018
+		_quad(st, a, b, b+inset, a+inset, Color("101113"))
+		_rivet(st, center + corners[i] * 0.89, Vector3.BACK, Vector3.DOWN, Vector3.LEFT)
+	_quad(st, center-u-v, center+u-v, center+u+v, center-u+v, Color("303236"))
+	for i in 10:
+		var mount := center + Vector3.BACK * (i - 4.5) * 0.024
+		var lamp := mount + Vector3.UP * 0.026 + Vector3.LEFT * 0.001
+		var w := Vector3.BACK * 0.009
+		var h := Vector3.DOWN * 0.006
+		_quad(st, lamp-w-h, lamp+w-h, lamp+w+h, lamp-w+h, Color("777469") if i in [2, 6] else Color("464443"))
+		mount += Vector3.DOWN * 0.012
+		if i >= 6:
+			continue
+		_rivet(st, mount, Vector3.BACK, Vector3.DOWN, Vector3.LEFT)
+		var tip := mount + Vector3(-0.021, -0.009 if i in [1, 4] else 0.009, 0)
+		for k in 6:
+			var angle := TAU * k / 6
+			var a := Vector3(0, cos(angle), sin(angle)) * 0.0025
+			var b := a.rotated(Vector3.RIGHT, TAU / 6)
+			_quad(st, mount+a, mount+b, tip+b, tip+a, Color("94948e") * (0.8 - 0.37*cos(angle)))
+			st.set_color(Color("acaca3"))
+			st.add_vertex(tip)
+			st.add_vertex(tip+a)
+			st.add_vertex(tip+b)
 
 # Середина обода в плоскости лобового стекла. Радиус в мм через 10° от -10° до 90°.
 const ARCH_RADII := [334, 326, 321, 319, 319, 322, 324, 326, 329, 329, 327]

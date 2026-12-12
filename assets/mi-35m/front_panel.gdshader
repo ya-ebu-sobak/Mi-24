@@ -61,22 +61,16 @@ void fragment() {
 	if (left_panel) {
 		uv = vec2(1.286, 0.015) + (vec2(0.4902, -0.28261) - p.xy) * vec2(1.16, 1.2) * 0.75;
 	}
-	if (wall) {
-		uv = vec2(1.282, 0.309) + vec2(p.z - 2.9, -p.y - 0.09) * vec2(0.2, 0.36);
-	}
 	uv /= vec2(1.472, 0.6);
 	vec3 paint = texture(finish, uv).rgb;
 	float grain = fract(52.982 * fract(dot(floor(p.xy * 2400.0), vec2(0.06711, 0.00584))));
 	// Однотонные накладки следуют геометрии модели. Кнопки добавляет bezels.gd.
 	if (wall) {
-		if (n.x < 0.95 || p.x > 0.488) {
-			paint = graphite * (n.x < 0.95 ? 0.42 : 0.76);
-		}
+		paint = graphite * (n.x < 0.95 ? 0.29 : (p.x < 0.488 ? 0.69 : 0.55));
 		grain = fract(dot(floor(p.yz * 2100.0), vec2(0.7549, 0.5698)));
 	}
 	if (left_panel && p.y < -0.594) {
-		float lower = p.z + 0.59 * p.x - 0.42 * p.y;
-		paint = graphite * (lower < 4.195 ? 1.34 : 0.76);
+		paint = graphite * 0.58;
 	}
 	if (left_panel && p.y > -0.44 && p.y < -0.39 && gap < -0.005) {
 		// Центры верхних граней двух восьмигранных ручек в исходной сетке.
@@ -165,6 +159,11 @@ void fragment() {
 		// Узкая потёртость на верхней кромке кожуха.
 		float edge = 1.0 - smoothstep(0.0, 0.0012, abs(p.y - 0.0565));
 		paint = mix(paint, worn, edge * smoothstep(0.3, 0.8, grain));
+	}
+	// Тёмная ниша между центральным щитком и наклонной консолью.
+	if (left_panel) {
+		float seam = p.x - max(0.321, 0.676 + 0.75 * p.y);
+		paint *= mix(1.0, 0.085, smoothstep(-0.563, -0.54, p.y) * (1.0 - smoothstep(0.0, 0.005, seam)));
 	}
 	ALBEDO = paint * (0.97 + 0.06 * grain);
 }

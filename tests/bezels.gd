@@ -14,13 +14,23 @@ func _initialize() -> void:
 		# Десять ободков и 25 головок с крестообразным шлицем.
 		var front := 10 * 48 * 5 * 6 + 25 * (12 * 5 + 4) * 3
 		# По четыре стенки и фаски, лицевая грань и риска на каждой кнопке.
-		var arch := front + (16 + 20 + 9 + 12) * 10 * 6
-		assert(faces.size() > arch)
-		_check_arch(body.mesh, faces.slice(arch))
+		var wall := front + (14 + 9) * 60
+		var end_keys := wall + 4 * 60
+		var arch := PackedVector3Array()
+		var block := PackedVector3Array()
+		for i in range(end_keys, faces.size(), 3):
+			if faces[i].y > 0.09:
+				arch.append_array(faces.slice(i, i + 3))
+			elif is_equal_approx(faces[i].x, 0.472) and is_equal_approx(faces[i+1].x, 0.472) and is_equal_approx(faces[i+2].x, 0.472):
+				block.append_array(faces.slice(i, i + 3))
+		assert(not arch.is_empty())
+		_check_arch(body.mesh, arch)
 		# Каждая кнопка должна выходить из панели, а не висеть или тонуть в ней.
 		var surface := TriangleMesh.new()
 		assert(surface.create_from_faces(body.mesh.get_faces()))
-		for start in range(front, arch, 60):
+		for start in range(front, end_keys, 60):
+			if start == wall:
+				assert(surface.create_from_faces(block))
 			for edge in 4:
 				var base := faces[start + 12 * edge]
 				var lip := faces[start + 12 * edge + 5]
