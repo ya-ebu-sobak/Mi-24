@@ -75,6 +75,7 @@ func _ready() -> void:
 	menu.bindings = roles.bindings
 	menu.comfort_changed.connect(view.set_comfort)
 	view.hud.add_child(menu)
+	view.bind_menu(menu)
 	menu.retry_save.reparent(view.hud, false)
 	menu.retry_save.pressed.connect(_retry_save)
 	menu.mode_selected.connect(_on_mode_selected)
@@ -683,7 +684,8 @@ var _menu_t := 0.0                 # накопитель: карта/журна
 var _ff_acc := 0.0                 # накопитель ускорения войны (этап 7): 64 такта/с реального времени
 
 func _process(d: float) -> void:
-	view.update(d)
+	if not menu.visible:
+		view.update(d)
 	# стриминг рельефа (этап 11): чанки строятся/выгружаются вокруг игрока
 	if world != null and sim != null and sim.heli != null:
 		var center: Vector3 = view.obs_pos if view.seat == Roles.Seat.OBSERVER else sim.heli.pos
