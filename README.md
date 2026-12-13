@@ -1,6 +1,6 @@
 # Ми-35М от первого лица (Godot 4.7)
 
-[English guide](README.en.md)
+[English guide](README.en.md) · [Архив макетов и сравнений](docs/reviews/README.md)
 
 Симулятор вертолёта Ми-35М, вид из кабины.
 Запуск: открыть `project.godot` в Godot 4.7, нажать F5.
