@@ -14,6 +14,8 @@ extends Node
 #   клиент -> хост, каждый тик физики, unreliable: словарь действий роли
 #     (rocket/cannon/aim/reset_pad; pilot не используется — пилот сидит на хосте).
 #   хост -> клиент, каждый тик физики, unreliable: снапшот PackedFloat32Array (компактный).
+#     После подтверждения версии в лобби snapshot_transport.gd упаковывает
+#     этот массив перед отправкой и собирает его до чтения полей ниже.
 #     Раскладка: [0] t; [1..3] pos; [4..6] vel; [7..10] rot xyzw; [11..14] ic/ip/ir/iy;
 #     [15] cr (0/1); [16] длина cm; затем коды символов cm; затем am, ghe, gap (пулы пушки),
 #     atm (боезапас ПТУР), dg (5 живучестей узлов damage.gd),
@@ -62,6 +64,8 @@ const PING_PERIOD := 0.5      # период замера пинга, с
 
 const JOIN_TIMEOUT_MS := 15000
 const MAP_INTERVAL_MS := 200
+const Snapshot = preload("res://snapshot_transport.gd")
+const NEGOTIATE_MS := 750
 
 signal state_changed()
 signal world_ready(structures: Array, hard: bool)
@@ -96,6 +100,10 @@ var _camp_sent := {}               # хост: последний отправл
 
 var _join_deadline := 0
 var _world_after := -1.0
+var _snapshots := Snapshot.new()
+var _compact := false
+var _offer_until := 0
+var _waiting_snapshot := PackedFloat32Array()
 var _next_map := 0
 var _pending_map: Callable
 
@@ -168,6 +176,7 @@ func leave() -> void:
 	remote_actions = {}
 	_clear_playback()
 	_world_after = -1.0
+	_reset_transport()
 	_reset_map()
 	ping_ms = -1
 	_ping_cd = 0.0
@@ -186,6 +195,12 @@ func _clear_playback() -> void:
 	_last_crashed = false
 	campaign_view = {}
 
+func _reset_transport() -> void:
+	_snapshots.reset()
+	_compact = false
+	_offer_until = 0
+	_waiting_snapshot = PackedFloat32Array()
+
 func _reset_map() -> void:
 	_camp_sent = {}
 	_pending_map = Callable()
@@ -197,6 +212,8 @@ func _process(_delta: float) -> void:
 		_end_connection("Кооп: хост не прислал мир вовремя")
 	elif mode == Mode.HOST and _pending_map.is_valid() and now >= _next_map:
 		push_campaign(_pending_map)
+	if mode == Mode.HOST and not _waiting_snapshot.is_empty() and now >= _offer_until:
+		_transmit(_waiting_snapshot)
 
 func _close_peer() -> void:
 	if multiplayer.multiplayer_peer != null and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
@@ -215,10 +232,13 @@ func _on_peer_connected(id: int) -> void:
 	# мир (расстановка полков/кампания), место клиента и карта войны должны
 	# прийти до снапшотов: пары [hp, aux] по индексам, клиент должен знать свою роль
 	_reset_map()
+	_reset_transport()
 	_send_world(id)
 	state_changed.emit()
 
 func _send_world(id: int) -> void:
+	_waiting_snapshot = PackedFloat32Array()
+	set_process(_pending_map.is_valid())
 	if world_info.is_empty():
 		return
 	var data = JSON.parse_string(world_info)
@@ -226,6 +246,11 @@ func _send_world(id: int) -> void:
 		data["seat"] = _remote_seat()
 		# Снимки идут ненадёжным каналом. Отсекаем опоздавшие из прошлого вылета.
 		data["after"] = PackedFloat32Array([_t])[0]
+		# Старые клиенты проигнорируют предложение. Новый номер отделяет
+		# запоздавшие части прошлого вылета даже при остановленных часах.
+		_snapshots.reset(_snapshots.world % Snapshot.MASK + 1)
+		data[Snapshot.OFFER] = _snapshots.world
+		_offer_until = 0
 		_rpc_event.rpc_id(id, "w", Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, 0, JSON.stringify(data))
 
 # При следующем вылете мир меняется и у уже подключённого напарника.
@@ -242,6 +267,7 @@ func _on_peer_disconnected(_id: int) -> void:
 		return
 	remote_actions = {}
 	_reset_map()
+	_reset_transport()
 	set_process(false)
 	state = State.HOSTING
 	status = tr("Кооп: хост (%s) — напарник отключился, ждём") % _seat_name(role)
@@ -352,8 +378,28 @@ func _rpc_actions(a: Dictionary) -> void:
 
 @rpc("authority", "call_remote", "unreliable")
 func _rpc_snapshot(p: PackedFloat32Array) -> void:
-	if mode != Mode.CLIENT or state != State.IN_GAME or p.size() < 17 or p[0] <= _world_after:
+	if mode != Mode.CLIENT or state != State.IN_GAME or p.is_empty():
 		return
+	if p[0] == Snapshot.MARK:
+		p = _snapshots.receive(p)
+	if p.size() < 30 or p.size() > Snapshot.MAX_BYTES / 4 or p[0] <= _world_after:
+		return
+	if not _buf.is_empty() and p[0] <= _buf.back().t:
+		return
+	for value in p:
+		if not is_finite(value):
+			return
+	# Два переменных блока. Проверяем их границы до чтения полей.
+	var chars := p[16]
+	if chars < 0 or chars != floorf(chars) or chars > p.size() - 30:
+		return
+	var count := p[29 + int(chars)]
+	if count < 0 or count != floorf(count) or count > p.size() - 30 - int(chars):
+		return
+	for j in int(chars):
+		var code := p[17 + j]
+		if code != floorf(code) or code < 0 or code > 0x10ffff or (code >= 0xd800 and code <= 0xdfff):
+			return
 	_buf.append(_decode_snapshot(p))
 	_since_newest = 0.0
 	while _buf.size() > SNAP_KEEP:
@@ -407,7 +453,14 @@ func _rpc_event(kind: String, pos: Vector3, vel: Vector3, dir: Vector3 = Vector3
 			if not parsed.get("structures", []) is Array:
 				return
 			_clear_playback()
-			_world_after = float(parsed.get("after", -1.0))
+			# JSON мог округлить границу вниз. Сравниваем время с той же
+			# точностью, что у первого поля сетевого снимка.
+			_world_after = PackedFloat32Array([float(parsed.get("after", -1.0))])[0]
+			_snapshots.reset()
+			var epoch = parsed.get(Snapshot.OFFER)
+			if typeof(epoch) in [TYPE_FLOAT, TYPE_INT] and epoch > 0 and epoch <= Snapshot.MASK and epoch == floorf(epoch):
+				_snapshots.reset(int(epoch))
+				_rpc_order.rpc_id(1, Snapshot.OFFER, _snapshots.world, "", "")
 			role = int(parsed["seat"])
 			_apply_role_flags()
 			sim.targets.load_world(int(parsed.seed), parsed.specs)
@@ -442,9 +495,28 @@ func _send_actions(a: Dictionary) -> void:
 		_rpc_actions.rpc(a)
 
 func _send_snapshot() -> void:
-	if multiplayer.get_peers().is_empty():
+	if multiplayer.get_peers().is_empty() or _snapshots.world == 0:
 		return
-	_rpc_snapshot.rpc(_encode_snapshot())
+	var snapshot := _encode_snapshot()
+	# До ответа храним только самый свежий крупный снимок. По таймауту
+	# вернёмся к прежнему формату, даже если хост уже поставил игру на паузу.
+	if not _compact and _offer_until == 0:
+		_offer_until = Time.get_ticks_msec() + NEGOTIATE_MS
+	if not _compact and snapshot.size() * 4 > Snapshot.CHUNK and Time.get_ticks_msec() < _offer_until:
+		_waiting_snapshot = snapshot
+		set_process(true)
+		return
+	_transmit(snapshot)
+
+func _transmit(snapshot: PackedFloat32Array) -> void:
+	if not _waiting_snapshot.is_empty():
+		_waiting_snapshot = PackedFloat32Array()
+		set_process(_pending_map.is_valid())
+	if _compact:
+		for packet in _snapshots.pack(snapshot):
+			_rpc_snapshot.rpc(packet)
+	else:
+		_rpc_snapshot.rpc(snapshot)
 
 # Снапшот -> компактный массив float (раскладка в шапке файла)
 func _encode_snapshot() -> PackedFloat32Array:
@@ -537,7 +609,7 @@ func push_campaign(make_view: Callable, immediate := true) -> void:
 		set_process(true)
 		return
 	_pending_map = Callable()
-	set_process(false)
+	set_process(not _waiting_snapshot.is_empty())
 	_next_map = now + MAP_INTERVAL_MS
 	var view: Dictionary = make_view.call()
 	var delta := {}
@@ -561,7 +633,15 @@ func send_order(kind: String, uid: int, order: String, goal) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_order(kind: String, uid: int, order: String, goal_json: String) -> void:
-	if mode != Mode.HOST or not order_cb.is_valid():
+	if mode != Mode.HOST:
+		return
+	if kind == Snapshot.OFFER:
+		if state == State.IN_GAME and uid > 0 and uid == _snapshots.world:
+			_compact = true
+			if not _waiting_snapshot.is_empty():
+				_transmit(_waiting_snapshot)
+		return
+	if not order_cb.is_valid():
 		return
 	var goal = null
 	if goal_json != "":

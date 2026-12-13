@@ -27,11 +27,14 @@ run_check() {
     export XDG_DATA_HOME
     export MI24_TEST_DIR="$XDG_DATA_HOME"
     local frames=300
-    # Дважды ждём асинхронную загрузку. Число кадров без графики зависит от ОС.
-    if [ "$test_name" = showroom ]; then frames=4000; fi
+    # Число кадров без графики меняется, пока ждём загрузку или ответ второго участника.
+    case "$test_name" in
+        showroom|coop_lobby) frames=4000 ;;
+    esac
     timeout 90 godot --headless --quit-after "$frames" -s "res://tests/$test_name.gd" -- "$@" >"$tmp/log" 2>&1 || { cat "$tmp/log"; exit 1; }
     cat "$tmp/log"
     if grep -q 'ERROR:' "$tmp/log"; then exit 1; fi
+    if [ "$test_name" = coop_lobby ] && grep -q 'above the MTU' "$tmp/log"; then exit 1; fi
     grep -qx "$marker" "$tmp/log"
 }
 
@@ -43,6 +46,7 @@ run_check training_traffic TRAFFIC_OK
 run_check showroom SHOWROOM_OK
 run_check planning_clock PLANNING_OK --training-flights
 run_check planning_return PLANNING_RETURN_OK
+run_check snapshot_transport SNAPSHOT_OK
 run_check coop_lobby LOBBY_OK
 run_check delete_campaign DELETE_OK
 run_check terrain_interrupt INTERRUPT_OK

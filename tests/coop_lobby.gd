@@ -20,11 +20,16 @@ func _game(label: String):
 	game.set_process(false)
 	return game
 
-func _wait(test: Callable) -> bool:
+func _wait(test: Callable, retry := Callable()) -> bool:
 	var limit := Time.get_ticks_msec() + 5000
+	var next := Time.get_ticks_msec() + 100
 	while not test.call():
 		if Time.get_ticks_msec() > limit:
 			return false
+		# В игре свежие снимки идут каждый тик. В тесте физика остановлена.
+		if retry.is_valid() and Time.get_ticks_msec() >= next:
+			retry.call()
+			next = Time.get_ticks_msec() + 100
 		await process_frame
 	return true
 
@@ -111,15 +116,37 @@ func _run() -> void:
 	assert(guest.traffic.close_models[0].transform == host.traffic.close_models[0].transform)
 	# Хост возвращается в планирование, затем стартует без переподключения.
 	host._physics_process(1.0 / 60.0)
-	assert(await _wait(func(): return not guest.net._buf.is_empty()))
+	assert(await _wait(func(): return not guest.net._buf.is_empty(), host.net._send_snapshot))
+	assert(host.net._compact and host.net._waiting_snapshot.is_empty())
+	# Передаём известный снимок без шага симуляции. Сверяем всё содержимое у гостя.
+	host.net._t += 1.0 / 60.0
 	var late: PackedFloat32Array = host.net._encode_snapshot()
+	# Счётчики ENet включают служебный трафик всего соединения. Бюджет
+	# проверяем у одного конкретного снимка, получение — на настоящей сети.
+	var codec := Net.Snapshot.new()
+	codec.reset(host.net._snapshots.world)
+	var frame := codec.pack(late)
+	assert(frame.size() == 1 and frame[0].size() * 4 < 1120)
+	print("Снимок %d байт, после упаковки %d байт" % [late.size() * 4, frame[0].size() * 4])
+	var received: int = guest.net._snapshots._latest
+	host.net._send_snapshot()
+	assert(await _wait(func(): return guest.net._buf.size() == 2, host.net._send_snapshot))
+	assert(guest.net._snapshots._latest != received)
+	assert(guest.net._buf.back() == host.net._decode_snapshot(late))
+	var previous := late.duplicate()
+	previous[0] += 1.0
+	var old_packets: Array = host.net._snapshots.pack(previous)
+	assert(old_packets.size() == 1)
 	host.campaign_return_to_planning()
 	assert(host.menu.plan_open)
 	host.menu.plan_launch.emit(false)
 	assert(await _wait(func(): return worlds == 2 and not guest.net.campaign_view.is_empty()))
 	guest.net._rpc_snapshot(late)
+	# У прошлого вылета проверяется и номер, даже если часы в пакете впереди.
+	guest.net._rpc_snapshot(old_packets[0])
 	assert(guest.net._buf.is_empty() and guest.net._play_t < 0.0 and guest.started)
 	host.net.leave()
+	assert(not host.net._compact and host.net._snapshots.world == 0)
 	assert(await _wait(func(): return guest.net.is_solo()))
 	assert(not guest.started and guest.sim.targets.authority and menu._pages.coop.is_visible_in_tree())
 	assert(not menu._join_btn.disabled and guest.net.campaign_view.is_empty() and not hud.menu_open)
