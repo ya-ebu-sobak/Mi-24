@@ -19,6 +19,13 @@ func _run() -> void:
 	_press(game, KEY_F8)
 	assert(cockpit.knee == null)
 	game._on_mode_selected(game.menu.Mode.BATTLE, false, "")
+	game.view.apply_look(Vector2(0, 950))
+	assert(is_equal_approx(game.view.head.y, -game.view.HEAD_DOWN))
+	game.view.toggle_free_look()
+	game.view.apply_look(Vector2(0, 950))
+	assert(is_equal_approx(game.view.head.y, -1.12))
+	game.view.toggle_free_look()
+	assert(game.view.head == Vector2.ZERO)
 	var binding = game.roles.bindings.keys.keys()[0]
 	var old = game.roles.bindings.keys[binding]
 	game.roles.bindings.keys[binding] = KEY_F6
@@ -69,7 +76,7 @@ func _run() -> void:
 	knee.refresh(game.view.hud, Vector2.ZERO)
 	assert(screen.render_target_update_mode == SubViewport.UPDATE_DISABLED)
 	game.view.apply_look(Vector2(0, 900))
-	assert(game.view.head.y < -1.0)
+	assert(is_equal_approx(game.view.head.y, -1.28))
 	game.view.cycle_seat()
 	assert(not cockpit.knee.visible)
 	_press(game, KEY_F8)

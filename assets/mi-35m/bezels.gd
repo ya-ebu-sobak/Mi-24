@@ -38,6 +38,7 @@ static func _build(body: MeshInstance3D) -> void:
 	st.index()
 	var material := StandardMaterial3D.new()
 	material.vertex_color_use_as_albedo = true
+	material.vertex_color_is_srgb = true
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var rims := MeshInstance3D.new()
@@ -46,6 +47,7 @@ static func _build(body: MeshInstance3D) -> void:
 	rims.material_override = material
 	rims.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	body.add_child(rims)
+	preload("res://assets/mi-35m/left_console.gd").attach(body, _key)
 
 # Одна сетка для всей отделки. Координаты переводим из мм в локальные метры модели.
 static func _point(center: Vector3, offset: Vector2, height: float) -> Vector3:

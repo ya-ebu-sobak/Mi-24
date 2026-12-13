@@ -214,8 +214,12 @@ func gun_sens() -> float:
 
 
 func _look_down_limit() -> float:
-	if seat == Roles.Seat.PILOT and cockpit and cockpit.knee and cockpit.knee.visible:
-		return 1.28
+	if seat == Roles.Seat.PILOT and cockpit:
+		if cockpit.knee and cockpit.knee.visible:
+			return 1.28
+		# В свободном обзоре можно рассмотреть нижние панели без карты у колена.
+		if free_look:
+			return 1.12
 	return HEAD_DOWN
 
 func apply_look(rel: Vector2) -> void:

@@ -54,6 +54,8 @@ Open **Настройки управления…** (Controls) in the main menu 
 
 ## Experimental cockpit map
 
+To inspect the [left console and door trim](studies/panel/README.en.md), press **left Alt** and look down to the left. **F4** hides the overlay.
+
 In **Graphics…**, enable **New cockpit finish** and **Flight display and map**, then restart the game. The display is off by default. With the new finish enabled, `Mi24.exe -- --flight-display` turns the display on for one session. The `--original-panel` flag disables both without changing your saved settings.
 
 In the pilot seat, **F6** switches the left display between flight data and the map. While the map is open on the left, flight readings appear on the right. **F7** cycles the map zoom. **F8** shows or hides a map by your left knee while keeping flight data on the panel. Press left Alt and look down and left. Press C to recenter.
