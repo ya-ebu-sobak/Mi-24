@@ -1,0 +1,78 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://viewer.gd" id="1"]
+[ext_resource type="PackedScene" path="res://near.glb" id="2"]
+[ext_resource type="PackedScene" path="res://far.glb" id="3"]
+
+[sub_resource type="ProceduralSkyMaterial" id="SkyColor"]
+sky_top_color = Color(0.53, 0.65, 0.73, 1)
+sky_horizon_color = Color(0.84, 0.88, 0.9, 1)
+ground_horizon_color = Color(0.65, 0.69, 0.71, 1)
+ground_bottom_color = Color(0.51, 0.5, 0.47, 1)
+sun_angle_max = 0.1
+
+[sub_resource type="Sky" id="Sky"]
+sky_material = SubResource("SkyColor")
+
+[sub_resource type="Environment" id="Studio"]
+background_mode = 1
+background_color = Color(0.44, 0.515, 0.55, 1)
+sky = SubResource("Sky")
+ambient_light_source = 3
+ambient_light_energy = 1.2
+tonemap_mode = 3
+tonemap_exposure = 0.53
+
+[sub_resource type="Shader" id="FloorShader"]
+code = "shader_type spatial;
+void fragment() {
+	vec2 p = (UV - vec2(0.5)) * 2400.0;
+	float radius = length(p);
+	float line = abs(radius - 4.35);
+	float ring = 1.0 - smoothstep(0.012, 0.012 + fwidth(radius), line);
+	float fade = 1.0 - smoothstep(19.0, 40.0, length(VERTEX));
+	float shadow = (1.0 - smoothstep(0.8, 1.85, abs(p.x))) * (1.0 - smoothstep(2.3, 4.0, abs(p.y)));
+	vec3 floor_color = mix(vec3(0.29, 0.32, 0.34), vec3(0.43, 0.47, 0.49), smoothstep(5.0, 40.0, radius));
+	ALBEDO = (floor_color + vec3(0.26) * fade * ring) * (1.0 - shadow * 0.54);
+	EMISSION = vec3(0.07) * (1.0 + smoothstep(0.0, 25.0, radius)) * (1.0 - shadow);
+	ROUGHNESS = 1.0; SPECULAR = 0.0;
+}"
+
+[sub_resource type="ShaderMaterial" id="FloorPaint"]
+shader = SubResource("FloorShader")
+
+[sub_resource type="PlaneMesh" id="Floor"]
+material = SubResource("FloorPaint")
+size = Vector2(2400, 2400)
+
+[node name="Viewer" type="Node3D"]
+script = ExtResource("1")
+
+[node name="World" type="WorldEnvironment" parent="."]
+environment = SubResource("Studio")
+
+[node name="Floor" type="MeshInstance3D" parent="."]
+cast_shadow = 0
+mesh = SubResource("Floor")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-44, 169, 0)
+light_energy = 0.52
+shadow_enabled = true
+shadow_bias = 0.025
+directional_shadow_max_distance = 94.0
+
+[node name="Fill" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-14, 77, 0)
+light_energy = 0.095
+
+[node name="Near" parent="." instance=ExtResource("2")]
+
+[node name="Far" parent="." instance=ExtResource("3")]
+visible = false
+
+[node name="Camera" type="Camera3D" parent="."]
+current = true
+fov = 32.0
+
+[node name="Overlay" type="Node2D" parent="."]

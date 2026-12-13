@@ -60,7 +60,11 @@ const CHUNK_BUDGET_US := 5500
 const CHUNK_COMMIT_US := 4000
 var _pending := Vector2i(-1, -1)
 var _row := 0
-var _surface: SurfaceTool
+var _vertices := PackedVector3Array()
+var _normals := PackedVector3Array()
+var _colors := PackedColorArray()
+# У всех участков одинаковая сетка. Индексы сохраняются и при смене очереди.
+var _indices := PackedInt32Array()
 
 func _process(_d: float) -> void:
 	var deadline := Time.get_ticks_usec() + CHUNK_BUDGET_US
@@ -75,12 +79,13 @@ func _build_chunk(cx: int, cz: int, deadline: int) -> bool:
 	var step := Terrain.SIZE / float(Terrain.GRID_N)
 	var x0 := -Terrain.SIZE / 2.0 + cx * cells * step
 	var z0 := -Terrain.SIZE / 2.0 + cz * cells * step
-	if _surface == null or _pending != Vector2i(cx, cz):
+	if _pending != Vector2i(cx, cz):
 		_pending = Vector2i(cx, cz)
 		_row = 0
-		_surface = SurfaceTool.new()
-		_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var st := _surface
+		var count := (cells + 1) * (cells + 1)
+		_vertices.resize(count)
+		_normals.resize(count)
+		_colors.resize(count)
 	# Цвет и нормаль общие для соседних треугольников, в том числе на стыках чанков.
 	var n := Terrain.GRID_N
 	var stride := n + 1
@@ -96,29 +101,39 @@ func _build_chunk(cx: int, cz: int, deadline: int) -> bool:
 				dx *= 2
 			if z == 0 or z == n:
 				dz *= 2
-			st.set_normal(Vector3(-dx, 2 * step, -dz).normalized())
-			st.set_color(tcol(h))
-			st.add_vertex(Vector3(x0 + i * step, h, z0 + j * step))
-			if i > 0 and j > 0:
-				# Прежняя диагональ ячейки совпадает с Terrain.surface().
+			var idx := i * (cells + 1) + j
+			_normals[idx] = Vector3(-dx, 2 * step, -dz).normalized()
+			_colors[idx] = tcol(h)
+			_vertices[idx] = Vector3(x0 + i * step, h, z0 + j * step)
+		if i > 0 and _indices.size() < i * cells * 6:
+			# Та же диагональ, что в Terrain.surface(). Добавляем по одному ряду.
+			for j in range(1, cells + 1):
 				var k := i * (cells + 1) + j
-				st.add_index(k - cells - 2)
-				st.add_index(k - 1)
-				st.add_index(k - cells - 1)
-				st.add_index(k - 1)
-				st.add_index(k)
-				st.add_index(k - cells - 1)
+				_indices.append(k - cells - 2)
+				_indices.append(k - 1)
+				_indices.append(k - cells - 1)
+				_indices.append(k - 1)
+				_indices.append(k)
+				_indices.append(k - cells - 1)
 		_row = i + 1
 		if Time.get_ticks_usec() >= deadline:
 			return false
 	if Time.get_ticks_usec() + CHUNK_COMMIT_US > deadline:
 		return false
 	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = _vertices
+	arrays[Mesh.ARRAY_NORMAL] = _normals
+	arrays[Mesh.ARRAY_COLOR] = _colors
+	arrays[Mesh.ARRAY_INDEX] = _indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mi.mesh = mesh
 	mi.material_override = _tm
 	add_child(mi)
 	_chunks[Vector2i(cx, cz)] = mi
-	_surface = null
+	_pending = Vector2i(-1, -1)
 	return true
 
 func tcol(h: float) -> Color:
@@ -142,8 +157,55 @@ func _flat_spot(x: float, z: float, d := 40.0, maxd := 16.0) -> bool:
 		and absf(Terrain.height(x, z + d) - h0) < maxd \
 		and absf(Terrain.height(x, z - d) - h0) < maxd
 
+# Выбор точки остаётся прежним, но основание ставим на треугольник видимой сетки.
+static func _tree_transform(p: Vector2, s: float, height: float) -> Transform3D:
+	var y := Terrain.surface(p.x, p.y) + height * s * 0.5
+	return Transform3D(Basis().scaled(Vector3.ONE * s), Vector3(p.x, y, p.y))
+
+# На каждом треугольнике высота линейна. Минимум под прямоугольником
+# лежит в углу, в узле сетки или там, где ребро сетки пересекает стену.
+static func _foundation_bottom(p: Vector2, half: Vector2) -> float:
+	var a := p - half
+	var b := p + half
+	var step := Terrain.SIZE / float(Terrain.GRID_N)
+	var xs := [a.x, b.x]
+	var zs := [a.y, b.y]
+	for k in range(ceili(a.x / step), ceili(b.x / step)):
+		xs.append(k * step)
+	for k in range(ceili(a.y / step), ceili(b.y / step)):
+		zs.append(k * step)
+	var low := INF
+	for x: float in xs:
+		for z: float in zs:
+			low = minf(low, Terrain.surface(x, z))
+	# Диагонали сетки идут по прямым x + z = k * step.
+	for k in range(ceili((a.x + a.y) / step), ceili((b.x + b.y) / step)):
+		var total := k * step
+		for x: float in [maxf(a.x, total - b.y), minf(b.x, total - a.y)]:
+			low = minf(low, Terrain.surface(x, total - x))
+	return low - 0.08
+
+# Один дополнительный набор для всего посёлка. Крыши, окна и двери не сдвигаем.
+func _foundations(placements: Array[Transform3D]) -> void:
+	if placements.is_empty():
+		return
+	var bases := MultiMesh.new()
+	bases.transform_format = MultiMesh.TRANSFORM_3D
+	bases.mesh = BoxMesh.new()
+	bases.instance_count = placements.size()
+	for i in placements.size():
+		bases.set_instance_transform(i, placements[i])
+	var concrete := StandardMaterial3D.new()
+	concrete.albedo_color = Color("655f56")
+	concrete.roughness = 1.0
+	var stand := MultiMeshInstance3D.new()
+	stand.name = "Foundations"
+	stand.material_override = concrete
+	stand.multimesh = bases
+	add_child(stand)
+
 func build(world_seed: int) -> void:
-	_surface = null
+	_pending = Vector2i(-1, -1)
 	rng.seed = world_seed
 	var env := Environment.new()
 	var sky := Sky.new()
@@ -239,7 +301,8 @@ func build(world_seed: int) -> void:
 	cone.rings = 1
 	var tmm := MultiMesh.new()
 	tmm.transform_format = MultiMesh.TRANSFORM_3D
-	tmm.mesh = cone
+	var simple := OS.get_cmdline_user_args().has("--simple-trees")
+	tmm.mesh = cone if simple else Scenery.conifer(cone.height, cone.bottom_radius)
 	tmm.instance_count = 1100
 	for i in 1100:
 		var p := Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(90.0, 4800.0)
@@ -248,11 +311,14 @@ func build(world_seed: int) -> void:
 			p = Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(90.0, 4800.0)
 			h = Terrain.height(p.x, p.y)
 		var s := rng.randf_range(0.7, 1.7)
-		tmm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(s, s, s)), Vector3(p.x, h + 4.5 * s, p.y)))
+		tmm.set_instance_transform(i, _tree_transform(p, s, cone.height))
 	var tmi := MultiMeshInstance3D.new()
 	tmi.multimesh = tmm
 	var trm := StandardMaterial3D.new()
-	trm.albedo_color = Color("2f4a2a")
+	if simple:
+		trm.albedo_color = Color("2f4a2a")
+	else:
+		trm.vertex_color_use_as_albedo = true
 	tmi.material_override = trm
 	add_child(tmi)
 	# здания
@@ -261,6 +327,7 @@ func build(world_seed: int) -> void:
 	bmm.use_colors = true
 	bmm.mesh = BoxMesh.new()
 	bmm.instance_count = 70
+	var foundations: Array[Transform3D] = []
 	for i in 70:
 		var p := Vector2(rng.randf_range(-3000, 3000), rng.randf_range(-3000, 3000))
 		var h := Terrain.height(p.x, p.y)
@@ -270,6 +337,12 @@ func build(world_seed: int) -> void:
 		var sc := Vector3(rng.randf_range(8, 26), rng.randf_range(5, 16), rng.randf_range(8, 26))
 		var bpos := Vector3(p.x, h + sc.y * 0.5 - 1.0, p.y)
 		bmm.set_instance_transform(i, Transform3D(Basis().scaled(sc), bpos))
+		var bottom := _foundation_bottom(p, Vector2(sc.x, sc.z) * 0.5)
+		var floor_y := bpos.y - sc.y * 0.5
+		if floor_y > bottom:
+			var base_scale := Vector3(sc.x, floor_y - bottom, sc.z)
+			var center := Vector3(p.x, (bottom + floor_y) * 0.5, p.y)
+			foundations.append(Transform3D(Basis().scaled(base_scale), center))
 		bmm.set_instance_color(i, Color.from_hsv(rng.randf_range(0.08, 0.14), 0.12, rng.randf_range(0.5, 0.75)))
 		# AABB для попаданий: пуля/ракета бьёт в стену здания, а не в землю под ним
 		building_boxes.append([bpos, sc * 0.5])
@@ -277,8 +350,12 @@ func build(world_seed: int) -> void:
 	bmi.multimesh = bmm
 	var bm := StandardMaterial3D.new()
 	bm.vertex_color_use_as_albedo = true
+	if not OS.get_cmdline_user_args().has("--simple-buildings"):
+		bm.albedo_texture = ImageTexture.create_from_image(Scenery.building_atlas())
+		bm.texture_repeat = false
 	bmi.material_override = bm
 	add_child(bmi)
+	_foundations(foundations)
 	_struct_box_from = building_boxes.size()
 
 func _build_water() -> void:
