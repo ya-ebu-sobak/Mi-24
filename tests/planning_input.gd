@@ -48,6 +48,22 @@ func _run() -> void:
 		_press(game, KEY_F6)
 		assert(cockpit.flight_display.map_open)
 		_press(game, KEY_F6)
+	game.view.toggle_observer()
+	game.view.free_look = true
+	hud.map_open = true
+	game.to_menu()
+	game._on_mode_selected(menu.Mode.BATTLE, false, "")
+	assert(game.view.seat == game.Roles.Seat.PILOT)
+	assert(not game.view.free_look and not hud.map_open)
+	_press(game, KEY_F1)
+	for code in [KEY_ALT, KEY_R, KEY_M, KEY_TAB, KEY_F4]:
+		_press(game, code)
+	assert(not game.view.free_look and not hud.map_open and game.time_k == 1.0)
+	_press(game, KEY_ESCAPE)
+	assert(not hud.menu_open)
+	game.to_menu()
+	game._on_menu_host(0, game.Roles.Seat.GUNNER, false)
+	assert(game.view.seat == game.Roles.Seat.GUNNER)
 	game.to_menu()
 	await create_timer(0.5).timeout
 	print("PLANNING_INPUT_OK")

@@ -250,6 +250,15 @@ func set_seat(s: int) -> void:
 	_reticle_smooth = PackedVector2Array()
 	_rot_init = false
 
+# Возврат из меню не должен переносить наблюдателя и раскрытую карту в другой сеанс.
+func start_session(new_seat: int) -> void:
+	set_seat(new_seat)
+	reset_view()
+	free_look = false
+	hat_active = false
+	hud.map_open = false
+	hud.free_look = false
+
 func reset_view() -> void:
 	head = Vector2.ZERO
 	pilot_fov = FOV_PILOT
@@ -393,12 +402,12 @@ func update(d: float) -> void:
 	hud.vs = heli.vel.y
 	hud.hdg = heli.heading_deg()
 	hud.col = heli.i_col
-	if cockpit and cockpit.visible and cockpit.flight_display and not gun_cam:
+	if seat == Roles.Seat.PILOT and cockpit and cockpit.flight_display and hud.game_ui and not hud.menu_open:
 		var location := Vector2(pos.x, pos.z)
 		cockpit.flight_display.refresh(hud, location)
 		if cockpit.flight_display.map_open:
 			cockpit.right_display.refresh(hud)
-		if seat == Roles.Seat.PILOT and cockpit.knee and cockpit.knee.visible:
+		if cockpit.knee and cockpit.knee.visible:
 			cockpit.knee_map.refresh(hud, location)
 	hud.ammo = weapons.ammo_total()
 	hud.ammo_max = weapons.capacity()

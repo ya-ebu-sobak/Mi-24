@@ -237,6 +237,78 @@ msgstr "Su-30 (two seats, co-op)"
 msgid "Су-30 (в разработке)"
 msgstr "Su-30 (in development)"
 
+msgid "ось %d"
+msgstr "axis %d"
+
+msgid "крен"
+msgstr "roll"
+
+msgid "тангаж"
+msgstr "pitch"
+
+msgid "педали"
+msgstr "pedals"
+
+msgid "шаг"
+msgstr "collective"
+
+msgid "Скорость, км/ч"
+msgstr "Speed, km/h"
+
+msgid "Высота, м"
+msgstr "Altitude, m"
+
+msgid "Верт. скорость, м/с"
+msgstr "Climb rate, m/s"
+
+msgid "Курс, °"
+msgstr "Heading, °"
+
+msgid "СВОБОДНЫЙ ОБЗОР"
+msgstr "FREE LOOK"
+
+msgid "УСКОРЕНИЕ ВРЕМЕНИ ×2 (R)"
+msgstr "TIME ×2 (R)"
+
+msgid "Пинг: %d мс"
+msgstr "Ping: %d ms"
+
+msgid "Пинг: …"
+msgstr "Ping: …"
+
+msgid "Джойстик не найден — работает клавиатура"
+msgstr "No joystick detected. Keyboard active."
+
+msgid "Авария"
+msgstr "Crash"
+
+msgid "Респавн — меню (F1) или кнопка 1 на джойстике"
+msgstr "Restart from the menu (F1) or use joystick button 1"
+
+msgid "АВ"
+msgstr "AF"
+
+msgid "БАЗА"
+msgstr "BASE"
+
+msgid "КАРТА · M — закрыть"
+msgstr "MAP · M to close"
+
+msgid "ОТКАЗ: "
+msgstr "FAILURE: "
+
+msgid "Цели: %d / %d"
+msgstr "Targets: %d / %d"
+
+msgid "Сбито: %d"
+msgstr "Score: %d"
+
+msgid "Сбито: пилот %d · стрелок %d"
+msgstr "Pilot %d · Gunner %d"
+
+msgid "%s уничтожен · %s"
+msgstr "%s lost · %s"
+
 msgid "Настройка джойстика"
 msgstr "Joystick settings"
 

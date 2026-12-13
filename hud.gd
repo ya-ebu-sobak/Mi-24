@@ -117,6 +117,9 @@ class Adi extends Control:
 		size = Vector2(120, 120)
 		clip_contents = true
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_VISIBILITY_CHANGED or what == NOTIFICATION_ENTER_TREE:
+			set_process(is_visible_in_tree())
 	func _process(_d: float) -> void:
 		queue_redraw()
 	func _draw() -> void:
@@ -136,7 +139,11 @@ class Mon extends Control:
 	var ctl
 	func _init() -> void:
 		custom_minimum_size = Vector2(440, 170)
+		set_process(false)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_VISIBILITY_CHANGED or what == NOTIFICATION_ENTER_TREE:
+			set_process(is_visible_in_tree())
 	func _process(_d: float) -> void:
 		queue_redraw()
 	func _draw() -> void:
@@ -144,14 +151,14 @@ class Mon extends Control:
 		for i in 10:
 			var y := i * 17.0
 			var v: float = ctl.raw(i)
-			draw_string(f, Vector2(0, y + 13), "ось %d" % i, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.8, 0.8, 0.7))
+			draw_string(f, Vector2(0, y + 13), tr("ось %d") % i, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.8, 0.8, 0.7))
 			draw_rect(Rect2(50, y + 2, 200, 12), Color(0.15, 0.18, 0.13))
 			draw_rect(Rect2(150, y + 2, 100.0 * v, 12) if v >= 0.0 else Rect2(150.0 + 100.0 * v, y + 2, -100.0 * v, 12), Color("ffb000"))
 			draw_line(Vector2(150, y), Vector2(150, y + 16), Color.WHITE, 1.0)
 			var tag := ""
 			for a in ctl.ORDER:
 				if ctl.map[a].axis == i:
-					tag += ctl.SHORT[a] + " "
+					tag += tr(ctl.SHORT[a]) + " "
 			draw_string(f, Vector2(262, y + 13), "%+.2f  %s" % [v, tag], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.8, 0.9, 0.6))
 
 func _ready() -> void:
@@ -166,6 +173,7 @@ func _ready() -> void:
 	build_menu()
 	build_map_overlay()
 	build_log_overlay()
+	set_process(game_ui)
 
 # Стартовый экран переехал в menu.gd (главное меню); здесь только флаг для гейтов ввода
 func close_start() -> void:
@@ -179,6 +187,7 @@ func open_start() -> void:
 # в главном меню вместо него menu.gd (main.gd вызывает при старте и «Выйти в меню»)
 func show_game_ui(on: bool) -> void:
 	game_ui = on
+	set_process(on)
 	if adi != null:
 		adi.visible = on and show_panel
 	if thermal_rect != null:
@@ -357,7 +366,7 @@ func build_menu() -> void:
 	dh.add_child(lbl("Мёртвая зона", 14))
 	dz_slider = HSlider.new()
 	dz_slider.min_value = 0.0
-	dz_slider.max_value = 0.3
+	dz_slider.max_value = Ctl.MAX_DEAD
 	dz_slider.step = 0.01
 	dz_slider.custom_minimum_size.x = 200
 	dz_slider.value_changed.connect(_on_dz)
@@ -759,6 +768,7 @@ func _process(_d: float) -> void:
 		ctl.update_bind()
 		dev_btn.text = tr("Устройство: ") + ctl.device_name() + tr("  (нажми, чтобы сменить)")
 		for a in Ctl.ORDER:
+			bind_btns[a].disabled = ctl.device() < 0
 			bind_btns[a].text = tr("Двигайте ось…") if ctl.binding == a else tr("Назначить (ось %d)") % ctl.map[a].axis
 		if net_status != null and game != null and game.net != null:
 			net_status.text = game.net.status_text()
@@ -793,7 +803,7 @@ func _draw() -> void:
 		var rows := [["Скорость, км/ч", str(int(speed))], ["Высота, м", str(int(alt))], ["Верт. скорость, м/с", "%.1f" % vs], ["Курс, °", str(int(hdg))]]
 		for i in 4:
 			var y := y0 + 30.0 + i * 28.0
-			draw_string(font, Vector2(x0 + 144, y), rows[i][0], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("b79a4a"))
+			draw_string(font, Vector2(x0 + 144, y), tr(rows[i][0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("b79a4a"))
 			draw_string(font, Vector2(x0 + 144, y), rows[i][1], HORIZONTAL_ALIGNMENT_RIGHT, 200, 22, AMBER)
 		draw_rect(Rect2(x0 + 390, y0 + 14, 18, 100), Color("6b7a45"), false, 2.0)
 		draw_rect(Rect2(x0 + 390, y0 + 114 - col * 100.0, 18, col * 100.0), AMBER)
@@ -818,29 +828,29 @@ func _draw() -> void:
 	if dmg != null and not dmg.intact():
 		var ft: String = dmg.failed_text()
 		if ft != "":
-			draw_string(font, Vector2(0, y0 - 12.0), "ОТКАЗ: " + ft, HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 16, Color("ff7a5c"))
+			draw_string(font, Vector2(0, y0 - 12.0), tr("ОТКАЗ: ") + ft, HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 16, Color("ff7a5c"))
 
 	if head_info != "":
 		draw_string(font, Vector2(12, 84), head_info, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("9fe0ff"))
 	if ctl.device() < 0:
-		draw_string(font, Vector2(12, 44), "Джойстик не найден — работает клавиатура", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("ff9a6a"))
+		draw_string(font, Vector2(12, 44), tr("Джойстик не найден — работает клавиатура"), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("ff9a6a"))
 
 	if free_look:
-		draw_string(font, Vector2(0, 66), "СВОБОДНЫЙ ОБЗОР", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 16, Color("9fe0ff"))
+		draw_string(font, Vector2(0, 66), tr("СВОБОДНЫЙ ОБЗОР"), HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 16, Color("9fe0ff"))
 	if time_k > 1.5:
-		draw_string(font, Vector2(0, 88), "УСКОРЕНИЕ ВРЕМЕНИ ×2 (R)", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 16, Color("ffd06a"))
-	draw_string(font, Vector2(vp_size.x - 220, 24), "Цели: %d / %d" % [tgt_alive, tgt_total], HORIZONTAL_ALIGNMENT_RIGHT, 208, 18, Color("ff9a6a"))
+		draw_string(font, Vector2(0, 88), tr("УСКОРЕНИЕ ВРЕМЕНИ ×2 (R)"), HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 16, Color("ffd06a"))
+	draw_string(font, Vector2(vp_size.x - 220, 24), tr("Цели: %d / %d") % [tgt_alive, tgt_total], HORIZONTAL_ALIGNMENT_RIGHT, 208, 18, Color("ff9a6a"))
 	if game != null and game.net != null and not game.net.is_solo():
-		draw_string(font, Vector2(vp_size.x - 220, 44), "Сбито: пилот %d · стрелок %d" % [kills[0], kills[1]], HORIZONTAL_ALIGNMENT_RIGHT, 208, 14, Color("ffd08a"))
+		draw_string(font, Vector2(vp_size.x - 220, 44), tr("Сбито: пилот %d · стрелок %d") % [kills[0], kills[1]], HORIZONTAL_ALIGNMENT_RIGHT, 208, 14, Color("ffd08a"))
 	else:
-		draw_string(font, Vector2(vp_size.x - 220, 44), "Сбито: %d" % (int(kills[0]) + int(kills[1])), HORIZONTAL_ALIGNMENT_RIGHT, 208, 14, Color("ffd08a"))
+		draw_string(font, Vector2(vp_size.x - 220, 44), tr("Сбито: %d") % (int(kills[0]) + int(kills[1])), HORIZONTAL_ALIGNMENT_RIGHT, 208, 14, Color("ffd08a"))
 	if game != null and game.net != null and not game.net.is_solo():
 		var pms: int = game.net.ping_ms
 		if pms >= 0:
 			var pc := Color("6dd06a") if pms < 80 else (Color("ffd06a") if pms < 200 else Color("ff7a5c"))
-			draw_string(font, Vector2(vp_size.x - 220, 64), "Пинг: %d мс" % pms, HORIZONTAL_ALIGNMENT_RIGHT, 208, 14, pc)
+			draw_string(font, Vector2(vp_size.x - 220, 64), tr("Пинг: %d мс") % pms, HORIZONTAL_ALIGNMENT_RIGHT, 208, 14, pc)
 		else:
-			draw_string(font, Vector2(vp_size.x - 220, 64), "Пинг: …", HORIZONTAL_ALIGNMENT_RIGHT, 208, 14, Color("8a9478"))
+			draw_string(font, Vector2(vp_size.x - 220, 64), tr("Пинг: …"), HORIZONTAL_ALIGNMENT_RIGHT, 208, 14, Color("8a9478"))
 
 
 	# киллфид (новейшие сверху): только убийства игроками, записи гаснут и исчезают
@@ -856,10 +866,10 @@ func _draw() -> void:
 		var a: float = clampf(1.0 - maxf(0.0, age - (KILL_LOG_LIFE - 2.0)) / 2.0, 0.0, 1.0)
 		var who := "—"
 		if int(e["killer"]) == 0:
-			who = "пилот"
+			who = tr("пилот")
 		elif int(e["killer"]) == 1:
-			who = "стрелок"
-		draw_string(font, Vector2(12, ly), "%s уничтожен · %s" % [e["kind"], who], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.75, 0.5, a))
+			who = tr("стрелок")
+		draw_string(font, Vector2(12, ly), tr("%s уничтожен · %s") % [e["kind"], who], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.75, 0.5, a))
 		ly += 18.0
 		shown += 1
 
@@ -869,9 +879,9 @@ func _draw() -> void:
 	# --- БЛОК АВАРИИ ---
 	if crash_msg != "":
 		draw_rect(Rect2(Vector2.ZERO, vp_size), Color(0.16, 0.03, 0.02, 0.8))
-		draw_string(font, Vector2(0, vp_size.y * 0.5 - 20), "Авария", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 42, Color("ff7a5c"))
+		draw_string(font, Vector2(0, vp_size.y * 0.5 - 20), tr("Авария"), HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 42, Color("ff7a5c"))
 		draw_string(font, Vector2(0, vp_size.y * 0.5 + 20), crash_msg, HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 18, Color.WHITE)
-		draw_string(font, Vector2(0, vp_size.y * 0.5 + 54), "Респавн — меню (F1) или кнопка 1 на джойстике", HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 16, Color(0.9, 0.85, 0.7))
+		draw_string(font, Vector2(0, vp_size.y * 0.5 + 54), tr("Респавн — меню (F1) или кнопка 1 на джойстике"), HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 16, Color(0.9, 0.85, 0.7))
 	if map_open:
 		_draw_map(vp_size)
 
@@ -912,10 +922,10 @@ func _draw_map(vp: Vector2) -> void:
 		var ap := mc + ab * sc
 		draw_circle(ap, 5.0, Color(1.0, 0.8, 0.3, 0.25))
 		draw_circle(ap, 5.0, Color(1.0, 0.8, 0.3), false, 1.5)
-		draw_string(font, ap + Vector2(8, 4), "АВ", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.8, 0.3))
+		draw_string(font, ap + Vector2(8, 4), tr("АВ"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.8, 0.3))
 	var bp2 := mc + Terrain.BASE * sc
 	draw_rect(Rect2(bp2 - Vector2(5, 5), Vector2(10, 10)), Color(1.0, 0.85, 0.2), false, 2.0)
-	draw_string(font, bp2 + Vector2(8, 4), "БАЗА", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.85, 0.2))
+	draw_string(font, bp2 + Vector2(8, 4), tr("БАЗА"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.85, 0.2))
 	if seat == 2:
 		draw_circle(mc + obs_pos * sc, 3.5, Color.WHITE)
 	else:
@@ -924,7 +934,7 @@ func _draw_map(vp: Vector2) -> void:
 		draw_set_transform(hp2, ang, Vector2.ONE)
 		draw_colored_polygon(PackedVector2Array([Vector2(9, 0), Vector2(-6, 6), Vector2(-6, -6)]), Color(1.0, 0.85, 0.2))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	draw_string(font, mc + Vector2(-ms, -ms) * 0.5 - Vector2(0, 22), "КАРТА · M — закрыть", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.85, 0.92, 1.0))
+	draw_string(font, mc + Vector2(-ms, -ms) * 0.5 - Vector2(0, 22), tr("КАРТА · M — закрыть"), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.85, 0.92, 1.0))
 
 
 var _glass_ctr := Vector2.ZERO

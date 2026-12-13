@@ -41,6 +41,7 @@ run_check panel_surface SURFACE_OK
 run_check panel_resources RESOURCES_OK
 run_check panel_resources RESOURCES_OK --flight-display
 run_check cockpit_map COCKPIT_MAP_OK --flight-display
+run_check controller CONTROLLER_OK
 run_check planning_input PLANNING_INPUT_OK --flight-display
 run_check panel_resources RESOURCES_OK --original-panel --flight-display
 run_check bezels BEZELS_OK
@@ -49,3 +50,4 @@ run_check scenery SCENERY_OK --original-panel --flight-display
 run_check scenery SCENERY_OK
 run_check scenery SCENERY_OK --flight-display
 run_check scenery SCENERY_OK --no-clouds --simple-water --original-panel
+run_check session SESSION_OK 2

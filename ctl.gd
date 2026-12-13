@@ -10,6 +10,7 @@ const ORDER := ["rol", "pit", "yaw", "col"]
 const NAMES := {"rol": "Крен (ручка влево/вправо)", "pit": "Тангаж (ручка вперёд/назад)", "yaw": "Педали (твист / руддер)", "col": "Общий шаг (газ)"}
 const SHORT := {"rol": "крен", "pit": "тангаж", "yaw": "педали", "col": "шаг"}
 const MAXAX := 10
+const MAX_DEAD := 0.30
 const PATH := "user://joystick.cfg"
 
 const KBD_COL_SPEED := 0.5
@@ -46,6 +47,23 @@ func _init() -> void:
 	for i in MAXAX:
 		center[i] = 0.0
 	load_cfg()
+	Input.joy_connection_changed.connect(_device_changed)
+
+# После переподключения даже прежний номер может принадлежать другому устройству.
+func _device_changed(id: int, connected: bool) -> void:
+	if id == dev and not connected:
+		dev = -1
+	if id == calibrated_device or id == device() or calibrated_device != device():
+		_reset_input()
+
+func _reset_input() -> void:
+	binding = ""
+	base.clear()
+	calibrated_device = -1
+	calibrated = false
+	kbd_active = false
+	for i in MAXAX:
+		center[i] = 0.0
 
 func device() -> int:
 	var pads := Input.get_connected_joypads()
@@ -65,6 +83,7 @@ func next_device() -> void:
 		return
 	var i := pads.find(device())
 	dev = pads[(i + 1) % pads.size()]
+	_reset_input()
 
 func raw(a: int) -> float:
 	var d := device()
@@ -77,13 +96,15 @@ func pad_button(b: int) -> bool:
 	return d >= 0 and Input.is_joy_button_pressed(d, b as JoyButton)
 
 func begin_bind(a: String) -> void:
+	if not map.has(a) or device() < 0:
+		return
 	binding = a
 	base = []
 	for i in MAXAX:
 		base.append(raw(i))
 
 func update_bind() -> void:
-	if binding == "" or base.size() < MAXAX:
+	if binding == "" or base.size() < MAXAX or device() < 0:
 		return
 	for i in MAXAX:
 		if absf(raw(i) - float(base[i])) > 0.5:
@@ -107,7 +128,7 @@ func calibrate() -> void:
 
 func ensure_calibrated() -> void:
 	var d := device()
-	if calibrated and calibrated_device == d:
+	if d < 0 or (calibrated and calibrated_device == d):
 		return
 	# Ждём, пока ручку отпустят — не калибруем "на ходу".
 	for i in MAXAX:
@@ -189,10 +210,18 @@ func load_cfg() -> void:
 	if c.load(PATH) != OK:
 		return
 	for a in ORDER:
-		map[a].axis = int(c.get_value("axes", a + "_axis", map[a].axis))
-		map[a].inv = bool(c.get_value("axes", a + "_inv", map[a].inv))
-	col_abs = bool(c.get_value("opt", "col_abs", col_abs))
-	dead = float(c.get_value("opt", "dead", dead))
+		var axis = c.get_value("axes", a + "_axis", map[a].axis)
+		var inv = c.get_value("axes", a + "_inv", map[a].inv)
+		if axis is int and axis >= 0 and axis < MAXAX:
+			map[a].axis = axis
+		if inv is bool:
+			map[a].inv = inv
+	var absolute = c.get_value("opt", "col_abs", col_abs)
+	if absolute is bool:
+		col_abs = absolute
+	var zone = c.get_value("opt", "dead", dead)
+	if (zone is float or zone is int) and is_finite(float(zone)):
+		dead = clampf(float(zone), 0.0, MAX_DEAD)
 
 # Хэт джойстика (POV): x — вправо, y — вверх. Для поворота головы.
 func hat() -> Vector2:

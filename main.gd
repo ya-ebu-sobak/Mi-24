@@ -205,6 +205,7 @@ func _leave_campaign() -> void:
 	world.spawn_structures([])
 
 func _begin(hard: bool) -> void:
+	view.start_session(Roles.Seat.PILOT if net.is_solo() else net.role)
 	if view.cockpit and view.cockpit.flight_display:
 		if view.cockpit.flight_display.map_open:
 			view.cockpit.toggle_panel_map()
@@ -370,9 +371,9 @@ func _input(e: InputEvent) -> void:
 	if e is InputEventKey and roles.bindings.feed(e):
 		get_viewport().set_input_as_handled()
 		return
-	if view.hud.start_open:
+	if view.hud.start_open or view.hud.menu_open:
 		return
-	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not view.hud.menu_open:
+	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		# у стрелка мышью водит пушку только при зажатой ПКМ (камера из пушки); в свободном обзоре — голова;
 		# у пилота мышь по умолчанию управляет вертолётом (виртуальная ручка)
 		if view.is_gun_sight():
@@ -390,7 +391,7 @@ func _input(e: InputEvent) -> void:
 		if e.keycode == KEY_ALT and int(e.location) != 2:
 			view.toggle_free_look()
 			get_viewport().set_input_as_handled()
-		elif e.keycode == KEY_TAB and not view.hud.menu_open and net.is_solo():
+		elif e.keycode == KEY_TAB and net.is_solo():
 			view.cycle_seat()
 			get_viewport().set_input_as_handled()
 
@@ -398,7 +399,12 @@ func _unhandled_input(e: InputEvent) -> void:
 	if view.hud.start_open:
 		return
 	if e is InputEventKey and e.pressed and not e.echo:
-		if started and not view.hud.menu_open and view.seat == Roles.Seat.PILOT \
+		if view.hud.menu_open:
+			if e.keycode == KEY_ESCAPE or (e.keycode == KEY_F1 and not get_viewport().gui_get_focus_owner() is LineEdit):
+				view.hud.toggle_menu()
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			return
+		if started and view.seat == Roles.Seat.PILOT \
 				and view.cockpit and view.cockpit.flight_display and roles.bindings.keys.find_key(e.keycode) == null:
 			var display = view.cockpit.flight_display
 			match e.keycode:
