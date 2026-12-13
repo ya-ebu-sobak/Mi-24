@@ -154,15 +154,23 @@ func _build_atlas() -> void:
 	var row := HBoxContainer.new()
 	frame.add_child(row)
 	row.add_theme_constant_override("separation", 25)
+	var outline := StyleBoxFlat.new()
+	outline.draw_center = false
+	outline.set_border_width_all(2)
+	outline.set_expand_margin_all(3)
+	outline.set_corner_radius_all(8)
+	outline.border_color = SUN
 	chart.custom_minimum_size = Vector2(618, 624)
 	chart.picked.connect(picked.emit)
+	chart.resume.connect(atlas.emit)
 	row.add_child(chart)
 	var side := VBoxContainer.new()
 	row.add_child(side)
 	side.custom_minimum_size.x = 364
-	side.add_theme_constant_override("separation", 7)
+	side.add_theme_constant_override("separation", 6)
 	side.add_child(_label("Балканы", 30))
 	side.add_child(_label("Выберите точку на карте или один из видов", 15, MUTED))
+	side.add_child(_label("Стрелки и Enter · Tab к списку", 14, TEAL))
 	side.add_spacer(false)
 	for i in Journey.STOPS.size():
 		var choice := Button.new()
@@ -177,6 +185,9 @@ func _build_atlas() -> void:
 	side.add_spacer(false)
 	side.add_child(_button(detail, "", quality.emit))
 	side.add_child(_button(page_back, "К пейзажу  [Esc]", atlas.emit, true))
+	for button: Button in locations + [detail, page_back]:
+		button.focus_mode = FOCUS_ALL
+		button.add_theme_stylebox_override("focus", outline)
 	sheet.hide()
 
 func _build_wait() -> void:
@@ -220,6 +231,7 @@ func show_map(path: Journey, low: bool) -> void:
 	chrome.hide()
 	sheet.show()
 	chart.set_view(path.location(), path.heading)
+	chart.grab_focus()
 	for i in locations.size():
 		locations[i].set_pressed_no_signal(path.index == i)
 	detail.text = "Детали рельефа · низкие" if low else "Детали рельефа · обычные"

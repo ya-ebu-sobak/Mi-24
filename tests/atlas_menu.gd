@@ -4,10 +4,13 @@ extends SceneTree
 func _initialize() -> void:
 	call_deferred("_run")
 
-func _key(key: Key) -> void:
+func _key(key: Key, shift := false, ctrl := false) -> void:
 	for pressed in [true, false]:
 		var event := InputEventKey.new()
+		event.keycode = key
 		event.physical_keycode = key
+		event.shift_pressed = shift
+		event.ctrl_pressed = ctrl
 		event.pressed = pressed
 		root.push_input(event, true)
 
@@ -24,6 +27,57 @@ func _click(button: Button) -> void:
 func _check_unloaded() -> void:
 	for path in ["data/overview.png", "land.gdshader", "day.gdshader"]:
 		assert(not ResourceLoader.has_cached("res://balkans/" + path), "Остался ресурс " + path)
+
+# Сначала выбираем точку. Пока Enter не нажат, камера остаётся на месте.
+func _check_keyboard(atlas) -> void:
+	var chart = atlas.ui.chart
+	var origin: Vector2 = atlas.path.location()
+	assert(chart.has_focus() and not chart.cursor.visible)
+	_key(KEY_UP)
+	var step: float = chart.cursor.point.y - origin.y
+	assert(chart.cursor.visible and step > 0 and atlas.path.location() == origin)
+	_key(KEY_RIGHT, true)
+	assert(chart.cursor.point.x > origin.x + step)
+	var fast: float = chart.cursor.point.x
+	_key(KEY_LEFT, false, true)
+	assert(chart.cursor.point.x < fast and chart.cursor.point.x > fast - step)
+	for direction in [KEY_LEFT, KEY_UP, KEY_RIGHT, KEY_DOWN]:
+		for i in 44:
+			_key(direction, true)
+		var limit: Vector2 = chart.cursor.point
+		_key(direction, true)
+		assert(chart.cursor.point == limit and chart.map_rect().has_point(chart.cursor.position))
+		assert(atlas.path.location() == origin)
+	_key(KEY_HOME)
+	assert(not chart.cursor.visible and chart.cursor.point == origin)
+	_key(KEY_TAB)
+	assert(atlas.ui.locations[0].has_focus())
+	_key(KEY_TAB, true)
+	assert(chart.has_focus())
+	_key(KEY_TAB, true)
+	assert(atlas.ui.page_back.has_focus())
+	_key(KEY_TAB, true)
+	assert(atlas.ui.detail.has_focus())
+	_key(KEY_TAB)
+	_key(KEY_TAB)
+	assert(chart.has_focus())
+	_key(KEY_RIGHT)
+	_key(KEY_ESCAPE)
+	assert(atlas.mode == atlas.Mode.VIEW and atlas.path.location() == origin)
+	_key(KEY_M)
+	assert(chart.has_focus() and not chart.cursor.visible)
+	_key(KEY_DOWN, true)
+	var target: Vector2 = chart.cursor.point
+	_key(KEY_ENTER)
+	assert(atlas.path.location().distance_to(target) < 0.00001 and atlas.mode == atlas.Mode.BUILDING)
+	var t := Time.get_ticks_msec()
+	while atlas.mode == atlas.Mode.BUILDING and Time.get_ticks_msec() - t < 18000:
+		await process_frame
+	assert(atlas.mode == atlas.Mode.VIEW and not atlas.is_processing())
+	_key(KEY_M)
+	_key(KEY_ENTER)
+	assert(atlas.mode == atlas.Mode.VIEW and atlas.path.location() == target)
+	_key(KEY_M)
 
 func _run() -> void:
 	root.size = Vector2i(1280, 720)
@@ -76,6 +130,7 @@ func _run() -> void:
 		await process_frame
 		await process_frame
 		assert(ResourceLoader.has_cached("res://balkans/data/overview.png"))
+		await _check_keyboard(atlas)
 		_key(KEY_ESCAPE)
 		assert(atlas.mode == atlas.Mode.VIEW and not menu._pages.main.is_visible_in_tree())
 		if locale == "en":

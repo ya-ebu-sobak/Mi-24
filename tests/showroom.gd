@@ -103,6 +103,23 @@ func _wait_for_model(room) -> void:
 	await process_frame
 	await process_frame
 
+# Проверяем сам импорт до показа модели. В просмотре те же свойства
+# устанавливаются и для старых импортов, поэтому там ошибку уже не заметить.
+func _check_paint() -> void:
+	var model: Node = load("res://showroom/display.glb").instantiate()
+	var total := 0
+	for node: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		var mesh := node.mesh as ArrayMesh
+		assert(mesh)
+		for i in mesh.get_surface_count():
+			var material := mesh.surface_get_material(i) as StandardMaterial3D
+			assert(material)
+			assert(material.vertex_color_use_as_albedo == ((mesh.surface_get_format(i) & Mesh.ARRAY_FORMAT_COLOR) != 0))
+			assert(material.texture_filter == BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC)
+			total += 1
+	assert(total > 0)
+	model.free()
+
 func _check_display(menu, option: OptionButton) -> void:
 	var room = menu.showroom
 	# За одним Esc может сразу последовать выбор другой модели.
@@ -140,6 +157,7 @@ func _check_display(menu, option: OptionButton) -> void:
 
 func _run() -> void:
 	root.size = Vector2i(1280, 720)
+	_check_paint()
 	var game = load("res://main.tscn").instantiate()
 	root.add_child(game)
 	var menu = game.menu

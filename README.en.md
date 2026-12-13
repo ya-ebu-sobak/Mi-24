@@ -16,6 +16,7 @@ The Windows build includes a precomputed height grid for faster startup. When ru
 
 Choose **Balkans · 3D view** in the main menu to start above the [Bay of Kotor](docs/balkans/kotor-en.jpg). Press **M** and click a spot on the [map](docs/balkans/atlas-en.jpg). Keys **1–8** take you to eight views, including [Split](docs/balkans/split.jpg) and the [Alps](docs/balkans/alps.jpg).
 
+- On the [map](docs/balkans/pin-en.jpg), use the arrow keys to move the pin. Hold **Shift** for large steps or **Ctrl** for small ones. **Enter** opens the view, **Home** clears the pin, and **Esc** returns without moving. Press **Tab** to reach the presets and the terrain detail setting.
 - Drag with the left mouse button or use the arrows to look around. Move with **WASD** and hold **Shift** to move faster. Adjust height with the wheel or **Q** and **E**.
 - Press **Space** to start or pause a flyover. **H** hides the controls. **Esc** closes the map, then returns to the main menu.
 - For slower computers, open the map and click **Terrain detail**. Low detail shortens the view distance while keeping text sharp.
@@ -64,11 +65,11 @@ When you join from the co-op menu or **F1** with unsaved campaign progress, choo
 
 ## First session
 
-On builds with a language selector, choose **English** at the bottom of the main menu. The game remembers your choice. Russian is the default, and some campaign log entries and in-flight messages are still in Russian.
+Choose **English** at the bottom of the main menu. The game remembers your choice. Russian is the default, and some campaign log entries and in-flight messages are still in Russian.
 
 - **Случайная битва** (Random battle) starts a standalone session.
 - **Кампания…** (Campaign) opens your saves. Choose **Новая кампания** (New campaign) to start one. Return here to continue a save or read its map and log. Campaign files are in `user://campaigns`.
-- **Присоединиться к кооп игре…** (Co-op) opens both hosting and joining options. The host chooses a seat and port. The other player enters the host’s address and the same port, then selects **Подключиться** (Connect). The host supplies the world and records campaign results.
+- **Совместная игра…** (Co-op) opens both hosting and joining options. The host chooses a seat and port. The other player enters the host’s address and the same port, then selects **Подключиться** (Connect). The host supplies the world and records campaign results.
 
 ## Default controls
 

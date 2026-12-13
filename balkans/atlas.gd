@@ -230,10 +230,13 @@ func _draw_view(update_labels := true) -> void:
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree() or not event is InputEventKey:
 		return
+	var key: Key = event.physical_keycode if event.physical_keycode else event.keycode
+	# На карте клавиши навигации обрабатывает выбранная кнопка или сама карта.
+	if mode == Mode.MAP and key in [KEY_TAB, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_HOME]:
+		return
 	get_viewport().set_input_as_handled()
 	if event.echo:
 		return
-	var key: Key = event.physical_keycode if event.physical_keycode else event.keycode
 	if not event.pressed:
 		_keys.erase(key)
 		return

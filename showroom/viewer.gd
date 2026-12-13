@@ -60,9 +60,10 @@ func _prepare_materials() -> void:
 				continue
 			# В цвет вершин запечены тени в нишах и на стыках.
 			mat.vertex_color_use_as_albedo = (mesh.surface_get_format(i) & Mesh.ARRAY_FORMAT_COLOR) != 0
-			if exterior_only and not cpu:
+			if exterior_only:
 				# Под острым углом полосы на краске не должны размываться.
-				mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+				mat.texture_filter = (BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS if cpu
+						else BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC)
 			if cpu:
 				_unpack_textures(mat, textures)
 

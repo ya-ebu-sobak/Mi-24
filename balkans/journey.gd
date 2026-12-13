@@ -62,11 +62,18 @@ func _place(east: float, north: float) -> void:
 
 func _move(east: float, north: float) -> void:
 	# За границей сетки нет высот. Оставляем полосу до полного затухания дымки.
-	var edge := MARGIN / METRES
-	lat = clampf(north, _data.bounds.position.y + edge, _data.bounds.end.y - edge)
-	edge /= cos(deg_to_rad(lat))
-	lon = clampf(east, _data.bounds.position.x + edge, _data.bounds.end.x - edge)
+	lat = latitude(north, _data.bounds)
+	lon = longitude(east, lat, _data.bounds)
 	ground = maxf(0.0, _data.sample(lon, lat))
+
+# Границы указателя на карте совпадают с границами движения камеры.
+static func latitude(north: float, bounds: Rect2) -> float:
+	var edge := MARGIN / METRES
+	return clampf(north, bounds.position.y + edge, bounds.end.y - edge)
+
+static func longitude(east: float, north: float, bounds: Rect2) -> float:
+	var edge := MARGIN / METRES / cos(deg_to_rad(north))
+	return clampf(east, bounds.position.x + edge, bounds.end.x - edge)
 
 func turn(degrees: Vector2) -> void:
 	heading = wrapf(heading + degrees.x, 0.0, 360.0)
