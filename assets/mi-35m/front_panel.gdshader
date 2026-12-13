@@ -6,7 +6,7 @@ uniform bool show_flight = false;
 uniform sampler2D right_flight : filter_linear, repeat_disable;
 uniform bool show_right = false;
 uniform sampler2D finish : source_color, filter_linear, repeat_disable;
-uniform vec3 graphite : source_color = vec3(0.18, 0.185, 0.19);
+uniform vec3 graphite : source_color = vec3(0.215, 0.286, 0.325);
 uniform vec3 worn : source_color = vec3(0.50, 0.46, 0.41);
 varying vec3 local_pos;
 varying vec3 local_normal;
@@ -60,18 +60,17 @@ void fragment() {
 		uv = vec2(0.95, 0.18) + vec2(dot(delta, vec3(-0.9345, 0.0, -0.356)),
 			dot(delta, vec3(0.129, -0.932, -0.332)));
 	}
-	uv /= vec2(1.472, 0.6);
+	uv /= vec2(1.28, 0.6);
 	vec3 paint = texture(finish, uv).rgb;
 	float grain = fract(52.982 * fract(dot(floor(p.xy * 2400.0), vec2(0.06711, 0.00584))));
 	// Однотонные накладки следуют геометрии модели. Кнопки добавляет bezels.gd.
 	if (wall) {
-		paint = graphite * 0.60;
+		paint = graphite * (0.49 + 0.56 * smoothstep(-0.87, -0.12, p.y));
 		grain = fract(dot(floor(p.yz * 2100.0), vec2(0.7549, 0.5698)));
 	}
-	// Рисунок левой консоли уже есть на отдельной накладке Bridge.
-	// На прежней поверхности за ней оставляем только тёмную подложку.
+	// Исходная стенка в глубине между щитками. Отдельной накладки здесь нет.
 	if (left_panel) {
-		paint = graphite * 0.58;
+		paint = graphite * (0.38 + 0.22 * smoothstep(-0.8, -0.32, p.y));
 	}
 	if (floor_plate) {
 		vec2 mat = abs(vec2(abs(p.x) - 0.126, p.z - 3.82));
@@ -121,6 +120,14 @@ void fragment() {
 	if (!side && !left_panel && !wall && frame && (!screens || abs(local_normal.z) < 0.7)) {
 		paint = graphite * 0.74;
 	}
+	// Мягкая тень у кожуха и у нижнего края. На работающие экраны её не наносим.
+	if (panel || side || wall) {
+		float lip = smoothstep(0.10, 0.22, abs(p.x)) + smoothstep(0.0, 0.15, -p.y);
+		float light = side ? 0.93 : 0.69 + 0.31 * clamp(lip, 0.0, 1.0);
+		vec2 cell = floor(vec2(wall ? p.z : p.x, p.y) * 590.0);
+		float grain2 = fract(52.982 * fract(dot(cell, vec2(0.06711, 0.00584))));
+		paint *= light * (0.975 + 0.05 * grain2);
+	}
 	if (show_flight && screens && abs(local_normal.z) > 0.7) {
 		vec2 screen_uv = (vec2(0.136, -0.178) - p.xy) / vec2(0.224, 0.17);
 		if (all(greaterThanEqual(screen_uv, vec2(0.0))) && all(lessThanEqual(screen_uv, vec2(1.0)))) {
@@ -133,8 +140,7 @@ void fragment() {
 		}
 	}
 	if (hood) {
-
-		paint = graphite * (0.42 + 0.5 * n.z + 0.82 * n.y);
+		paint = graphite * (0.37 + 0.36 * n.z + 0.66 * n.y);
 		// Тёмная вставка с рёбрами и крепежом на передней грани кожуха.
 		if (n.z > 0.85 && p.z < 3.75) {
 			vec2 d = abs(p.xy - vec2(0.0075, 0.036));

@@ -35,7 +35,6 @@ static func _build(body: MeshInstance3D) -> void:
 		_screw(st, Vector3(pos.x, pos.y, 1))
 	_controls(st)
 	_windscreen(st)
-	_bridge(body, st)
 	st.index()
 	var material := StandardMaterial3D.new()
 	material.vertex_color_use_as_albedo = true
@@ -59,12 +58,12 @@ static func _turn(st: SurfaceTool, center: Vector3, profile: Array, segments: in
 		var a := Vector2.from_angle(TAU * i / segments)
 		var b := Vector2.from_angle(TAU * (i + 1) / segments)
 		var light := a.dot(Vector2(-0.45, -0.89))
-		var tones := [0.05, 0.085 + 0.045 * light, 0.065, 0.07 - 0.04 * light, 0.035]
+		var tones := [0.065, 0.22 + 0.115 * light, 0.125 + 0.04 * light, 0.17 - 0.095 * light, 0.04]
 		if profile == HEAD:
-			tones = [0.07, 0.27 + 0.19 * light, 0.19]
+			tones = [0.11, 0.44 + 0.24 * light, 0.32 + 0.06 * light]
 		for k in profile.size() - 1:
 			var t: float = tones[k]
-			st.set_color(Color(t, t, t * 1.04))
+			st.set_color(Color(t * 0.91, t, t * 1.07))
 			var p: Vector2 = profile[k]
 			var q: Vector2 = profile[k + 1]
 			var start := _point(center, a * p.x, p.y)
@@ -81,7 +80,8 @@ static func _screw(st: SurfaceTool, center: Vector3) -> void:
 	_turn(st, center, HEAD, 12)
 	# Крестообразный шлиц на головке.
 	st.set_color(Color(0.025, 0.025, 0.03))
-	for angle in [PI / 4, -PI / 4]:
+	var rotation := fmod(center.x * 0.17 + center.y * 0.08, PI)
+	for angle in [rotation, rotation + PI / 2]:
 		for corner: Vector2 in [Vector2(-3, -0.8), Vector2(3, -0.8), Vector2(3, 0.8),
 				Vector2(-3, -0.8), Vector2(3, 0.8), Vector2(-3, 0.8)]:
 			st.add_vertex(_point(center, corner.rotated(angle), 3.0))
@@ -96,7 +96,7 @@ static func _key(st: SurfaceTool, origin: Vector3, u: Vector3, v: Vector3, red :
 	var normal := u.cross(v).normalized()
 	if normal.dot(Vector3(0.02, 0.12, 3.5) - origin) < 0:
 		normal = -normal
-	var face := Color("8e3928") if red else Color("414447")
+	var face := Color("8e3928") if red else Color("39434d")
 	var bezel: Array[Vector3] = []
 	const SEGMENTS := 12
 	for i in SEGMENTS:
@@ -146,14 +146,6 @@ static func _key(st: SurfaceTool, origin: Vector3, u: Vector3, v: Vector3, red :
 		_quad(st, mark - u - up, mark + u - up, mark + u + up, mark - u + up, Color("c8c4ae"))
 
 static func _controls(st: SurfaceTool) -> void:
-	# Оси кнопок в плоскостях двух наклонных площадок.
-	for row in [57, 76, 210, 243]:
-		var upper: bool = row < 100
-		var u := BRIDGE_RIGHT * (0.004 if upper else 0.0065)
-		var v := BRIDGE_DOWN * (0.004 if upper else 0.005)
-		for i in (2 if upper else 5):
-			var px := 31 + 21*i if upper else 33 + 24*i
-			_key(st, _bridge_point(px, row), u, v, row == 210 and i == 2, upper)
 	# Правый наклонный блок.
 	var across := Vector3(-0.9345, 0, -0.356)
 	var down := Vector3(0.129, -0.932, -0.332)
@@ -169,7 +161,6 @@ static func _controls(st: SurfaceTool) -> void:
 		for i in 10:
 			var z := 3.402 + (i - 4.5) * 0.024
 			_key(st, Vector3(0.472, row, z), Vector3.BACK * 0.008, Vector3.DOWN * 0.010)
-	_grille(st)
 	_wall_block(st)
 
 # Единый выступающий блок на левой стенке. Оси вдоль борта и вниз.
@@ -184,7 +175,7 @@ static func _wall_block(st: SurfaceTool) -> void:
 		var inset := Vector3.RIGHT * 0.018
 		_quad(st, a, b, b+inset, a+inset, Color("101113"))
 		_rivet(st, center + corners[i] * 0.89, Vector3.BACK, Vector3.DOWN, Vector3.LEFT)
-	_quad(st, center-u-v, center+u-v, center+u+v, center-u+v, Color("303236"))
+	_quad(st, center-u-v, center+u-v, center+u+v, center-u+v, Color("364c58"))
 	for i in 10:
 		var mount := center + Vector3.BACK * (i - 4.5) * 0.024
 		var lamp := mount + Vector3.UP * 0.026 + Vector3.LEFT * 0.001
@@ -263,15 +254,31 @@ static func _wall_plate(st: SurfaceTool, center: Vector3, width: float, height: 
 	var v := Vector3.DOWN * height * 0.0005
 	var corners := [-u-v, u-v, u+v, v-u]
 	var depth := Vector3.RIGHT * (rear_x - center.x)
+	var large := width > 40 and height > 40
 	for i in 4:
 		var a: Vector3 = center + corners[i]
 		var b: Vector3 = center + corners[(i + 1) % 4]
-		_quad(st, a, b, b + depth, a + depth, Color("424449") if i == 0 else Color("111215"))
-	_quad(st, center-u-v, center+u-v, center+u+v, center-u+v, Color("27292c"))
-	if width > 40 and height > 40:
+		_quad(st, a, b, b + depth, a + depth, Color("6c8087") if i == 0 else Color("111215"))
+	if not large:
+		_quad(st, center-u-v, center+u-v, center+u+v, center-u+v, Color("3a5059"))
+	else:
+		# Окрашенная фаска и лёгкая тень под верхним рядом тумблеров.
+		var du := u.normalized() * 0.002
+		var dv := v.normalized() * 0.002
+		var inner := [du+dv, dv-du, -du-dv, du-dv]
+		for i in 4:
+			var a: Vector3 = center + corners[i]
+			var b: Vector3 = center + corners[(i + 1) % 4]
+			_quad(st, a + Vector3.RIGHT * 0.001, b + Vector3.RIGHT * 0.001,
+				b + inner[(i + 1) % 4], a + inner[i], Color("728992") if i == 0 else Color("23313b"))
+		var x := u - du
+		var y := v - dv
+		for point: Vector3 in [-x-y, x-y, x+y, -x-y, x+y, y-x]:
+			st.set_color(Color("435d69") if point.y > 0 else Color("2e414c"))
+			st.add_vertex(center + point)
 		for sign_at_corner in [-1, 1]:
 			var screw: Vector3 = center + (u + v - (Vector3.BACK + Vector3.DOWN) * 0.009) * sign_at_corner
-			_wall_mark(st, screw, 6, 6, Color("62605a"))
+			_rivet(st, screw, Vector3.BACK, Vector3.DOWN, Vector3.LEFT)
 
 static func _wall_mark(st: SurfaceTool, p: Vector3, width: float, height: float, color: Color) -> void:
 	var u := Vector3.BACK * width * 0.0005
@@ -281,11 +288,11 @@ static func _wall_mark(st: SurfaceTool, p: Vector3, width: float, height: float,
 
 static func _wall_knob(st: SurfaceTool, mount: Vector3, radius: float) -> void:
 	var tip := mount + Vector3.LEFT * (0.009 + radius * 0.4)
-	for i in 8:
-		var a := Vector3.UP.rotated(Vector3.RIGHT, TAU * i / 8) * radius
-		var b := a.rotated(Vector3.RIGHT, TAU / 8)
-		_quad(st, mount+a, mount+b, tip+b*0.84, tip+a*0.84, Color("202226") * (1.0 + 0.64 * a.y / radius))
-		st.set_color(Color("37393b"))
+	for i in 20:
+		var a := Vector3.UP.rotated(Vector3.RIGHT, TAU * i / 20) * radius
+		var b := a.rotated(Vector3.RIGHT, TAU / 20)
+		_quad(st, mount+a, mount+b, tip+b*0.84, tip+a*0.84, Color("313942") * (0.96 + 0.44 * a.y / radius) * (0.65 if i % 2 else 1.0))
+		st.set_color(Color("454c51"))
 		st.add_vertex(tip)
 		st.add_vertex(tip+a*0.84)
 		st.add_vertex(tip+b*0.84)
@@ -293,6 +300,13 @@ static func _wall_knob(st: SurfaceTool, mount: Vector3, radius: float) -> void:
 
 static func _wall_toggle(st: SurfaceTool, mount: Vector3, down: bool) -> void:
 	_rivet(st, mount, Vector3.BACK, Vector3.DOWN, Vector3.LEFT)
+	# Плоская шайба под осью.
+	for i in 12:
+		var u := Vector3.UP.rotated(Vector3.RIGHT, TAU*i/12.0)
+		var v := u.rotated(Vector3.RIGHT, TAU/12.0)
+		var ring := mount + Vector3.LEFT * 0.00035
+		_quad(st, ring+u*0.0075, ring+v*0.0075, ring+v*0.004, ring+u*0.004,
+			Color("171e25") * (1.1 - 0.5 * u.y))
 	var tip := mount + Vector3(-0.021, -0.009 if down else 0.009, 0)
 	for k in 6:
 		var angle := TAU * k / 6
@@ -315,7 +329,7 @@ static func _windscreen(st: SurfaceTool) -> void:
 	# Профиль планки от внутренней кромки к наружной. Высота над рамой в мм.
 	var profile := [Vector2(-11, -2), Vector2(-10, 3), Vector2(-8, 4),
 		Vector2(8, 4), Vector2(10, 3), Vector2(11, -2)]
-	var tones := [Color("17181a"), Color("515357"), Color("303236"), Color("202225"), Color("121315")]
+	var tones := [Color("17181a"), Color("566b71"), Color("364c58"), Color("202225"), Color("121315")]
 	var previous := PackedVector3Array()
 	for i in 81:
 		# Оставляем вырезы под крепления по обеим сторонам окна.
@@ -346,10 +360,10 @@ static func _rivet(st: SurfaceTool, center: Vector3, u: Vector3, v: Vector3, nor
 		var angle := TAU * i / 10
 		var a := u * cos(angle) + v * sin(angle)
 		var b := u * cos(angle + TAU / 10) + v * sin(angle + TAU / 10)
-		var shade := 0.28 + 0.13 * a.y
+		var shade := 0.37 + 0.18 * a.y
 		_quad(st, center + a * 0.005, center + b * 0.005, top + b * 0.0035,
 			top + a * 0.0035, Color(shade, shade, shade))
-		st.set_color(Color("535456"))
+		st.set_color(Color("667177"))
 		st.add_vertex(top)
 		st.add_vertex(top + a * 0.0035)
 		st.add_vertex(top + b * 0.0035)
@@ -357,117 +371,3 @@ static func _rivet(st: SurfaceTool, center: Vector3, u: Vector3, v: Vector3, nor
 	u *= 0.0027
 	v *= 0.0006
 	_quad(st, top-u-v, top+u-v, top+u+v, top-u+v, Color("17181a"))
-
-# Единый корпус перекрывает выступ снизу консоли. Все рёбра в одной плоскости.
-static func _grille(st: SurfaceTool) -> void:
-	var center := _bridge_point(82.5, 332) + BRIDGE_NORMAL * 0.003
-	var u := BRIDGE_RIGHT * 0.044
-	var v := BRIDGE_DOWN * 0.013
-	var depth := -BRIDGE_NORMAL * 0.005
-	var corners := [-u-v, u-v, u+v, v-u]
-	for i in 4:
-		var a: Vector3 = center + corners[i]
-		var b: Vector3 = center + corners[(i+1)%4]
-		_quad(st, a, b, b+depth, a+depth, Color("18191b"))
-		_quad(st, a, b, center+corners[(i+1)%4]*0.91-depth*0.22,
-			center+corners[i]*0.91-depth*0.22, Color("393b3f"))
-	_quad(st, center-u-v, center+u-v, center+u+v, center-u+v, Color("111214"))
-	for i in 13:
-		var p := center + u * ((i - 6) * 0.136) - depth * 0.192
-		var w := u * 0.034
-		var h := v * 0.79
-		_quad(st, p-w-h, p+w-h, p+w+h, p-w+h, Color("393b3e"))
-
-# Поворачиваем прямоугольник на 45° в плане, затем наклоняем вокруг верхней кромки.
-# В осях модели низ идёт к креслу поровну по X и Z. Сдвиг только по Z даёт перекос.
-const BRIDGE_PITCH := deg_to_rad(35.0)
-const BRIDGE_RIGHT := Vector3(-1, 0, 1) / sqrt(2.0)
-const TO_SEAT := Vector3(-1, 0, -1) / sqrt(2.0)
-const BRIDGE_DOWN := Vector3.DOWN * cos(BRIDGE_PITCH) + TO_SEAT * sin(BRIDGE_PITCH)
-const BRIDGE_NORMAL := TO_SEAT * cos(BRIDGE_PITCH) + Vector3.UP * sin(BRIDGE_PITCH)
-const BRIDGE_SIZE := Vector2(165, 378)
-const BRIDGE_TOP := Vector3(0.483, -0.28261, 3.710)
-
-# Положение кнопок и рисунка задаётся в одной системе координат исходного SVG.
-static func _bridge_point(px: float, py: float) -> Vector3:
-	var dx := px / BRIDGE_SIZE.x * 0.100 * sqrt(2.0)
-	var dy := py / BRIDGE_SIZE.y * 0.182 / cos(BRIDGE_PITCH)
-	return BRIDGE_TOP + BRIDGE_RIGHT * dx + BRIDGE_DOWN * dy
-
-static func _bridge(body: MeshInstance3D, st: SurfaceTool) -> void:
-	var panel := SurfaceTool.new()
-	panel.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var a := BRIDGE_TOP
-	var b := _bridge_point(BRIDGE_SIZE.x, 0)
-	var c := _bridge_point(BRIDGE_SIZE.x, BRIDGE_SIZE.y)
-	var d := _bridge_point(0, BRIDGE_SIZE.y)
-	var corners := [a, b, c, d]
-	var coords := [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN]
-	for index in [0, 1, 2, 0, 2, 3]:
-		var uv: Vector2 = Vector2(1.286, 0.015) + BRIDGE_SIZE * coords[index] * 0.00075
-		panel.set_uv(uv / Vector2(1.472, 0.6))
-		panel.add_vertex(corners[index])
-	# Цельный кант с фаской. Соседние полоски сходятся в общей вершине на углу.
-	var normal := BRIDGE_NORMAL
-	var center := (a + c) * 0.5
-	var lip := normal * 0.0015
-	for i in 4:
-		var start: Vector3 = corners[i]
-		var end: Vector3 = corners[(i + 1) % 4]
-		var bevel := Color("444547") if i in [0, 3] else Color("252628")
-		var s := start.lerp(center, 0.018) + lip
-		var e := end.lerp(center, 0.018) + lip
-		_quad(st, start, end, e, s, bevel)
-		_quad(st, s, e, end.lerp(center, 0.041) + lip, start.lerp(center, 0.041) + lip, Color("161719"))
-		_rivet(st, start.lerp(center, 0.115), BRIDGE_RIGHT, -BRIDGE_DOWN, normal)
-	# Торцы сходятся у боковой стенки и края центрального щитка.
-	var top := Vector3(b.x, -0.354, 3.856)
-	var back := b + Vector3.BACK * 0.039
-	var seam := Vector3(0.31948, -0.47269, 3.836)
-	var foot := Vector3(0.303, -0.548, 3.740)
-	var base := Vector3(0.486, -0.548, 3.575)
-	var wall := Vector3(0.486, d.y, 3.575)
-	_quad(st, a, d, wall, Vector3(wall.x, a.y, 3.64), Color("191a1d"))
-	for point in [d, base, wall]:
-		st.add_vertex(point)
-	_quad(st, c, b, back, top, Color("191a1d"))
-	st.set_color(Color("191a1d"))
-	for p in [c, top, seam]:
-		st.add_vertex(p)
-	_quad(st, c, seam, foot, base, Color("202225"))
-	st.set_color(Color("202225"))
-	for p in [c, base, d]:
-		st.add_vertex(p)
-	_quad(st, a, b, back, a + Vector3.BACK * 0.058, Color("25272a"))
-	var mat := StandardMaterial3D.new()
-	mat.albedo_texture = load("res://assets/mi-35m/front_panel.svg")
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var face := MeshInstance3D.new()
-	face.name = "Bridge"
-	face.mesh = panel.commit()
-	face.material_override = mat
-	face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	body.add_child(face)
-	_bridge_knobs(st)
-
-static func _bridge_knobs(st: SurfaceTool) -> void:
-	for x in [62, 108]:
-		var center := _bridge_point(x, 144)
-		var normal := BRIDGE_NORMAL
-		var u := BRIDGE_RIGHT
-		var v := -BRIDGE_DOWN
-		var tip := center + normal * 0.012
-		for i in 32:
-			var a := u.rotated(normal, TAU*i/32) * 0.012
-			var b := a.rotated(normal, TAU/32)
-			_quad(st, center+a, center+b, tip+b*0.88, tip+a*0.88, Color("252629") * (1.0 + a.y*40) * (0.68 if i % 2 else 1.0))
-			var cap := tip + normal*0.001
-			_quad(st, tip+a*0.88, tip+b*0.88, cap+b*0.79, cap+a*0.79, Color("404244")*(1.0+a.y*55))
-			st.set_color(Color("303235"))
-			for p in [cap, cap+a*0.79, cap+b*0.79]:
-				st.add_vertex(p)
-		var line := v.rotated(normal, 0.18 if x < 100 else 0.7) * 0.010
-		var w := normal.cross(line)*0.1
-		tip += normal*0.0017
-		_quad(st, tip-w, tip+w, tip+w+line, tip-w+line, Color("c5baa0"))

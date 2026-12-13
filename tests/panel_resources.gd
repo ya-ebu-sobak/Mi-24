@@ -26,7 +26,7 @@ func _initialize() -> void:
 	if enabled:
 		var texture := load(cockpit.PANEL_FINISH) as Texture2D
 		var image := texture.get_image()
-		assert(image.get_size() == Vector2i(2944, 1200))
+		assert(image.get_size() == Vector2i(2560, 1200))
 		# У каждой шкалы справа видна светлая риска над тёмной ступицей.
 		for hub: Vector2i in [Vector2i(1042, 109), Vector2i(998, 212), Vector2i(1087, 213),
 				Vector2i(999, 300), Vector2i(1087, 300)]:
