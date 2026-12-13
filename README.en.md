@@ -4,6 +4,14 @@
 
 Download the [Windows build](https://github.com/ya-ebu-sobak/Mi-24/releases/tag/windows) or open `project.godot` in Godot 4.7 and press **F5**.
 
+## Keyboard navigation
+
+Use **Tab** and **Shift+Tab** to move between controls. **Enter** selects an item and **Esc** goes back. If a deletion is pending, **Esc** cancels it first. Closing the map or journal returns you to the [same save](docs/menus/slot-en.jpg). Scroll the journal with **Page Up** and **Page Down**, or jump to the top or bottom with **Home** and **End**.
+
+To join a co-op game, enter the host address and a port from **1** to **65535**. The game [highlights an invalid entry](docs/menus/port-en.jpg) and waits for a correction.
+
+The Windows build includes a precomputed height grid for faster startup. When running from source, the game generates the grid as needed. To prepare it in advance, run `godot --headless -s res://tools/bake_heights.gd` after import.
+
 ## Explore the Balkans
 
 Choose **Balkans · 3D view** in the main menu to start above the [Bay of Kotor](docs/balkans/kotor-en.jpg). Press **M** and click a spot on the [map](docs/balkans/atlas-en.jpg). Keys **1–8** take you to eight views, including [Split](docs/balkans/split.jpg) and the [Alps](docs/balkans/alps.jpg).

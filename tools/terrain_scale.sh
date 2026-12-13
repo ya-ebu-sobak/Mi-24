@@ -6,7 +6,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 export HOME="$tmp" XDG_DATA_HOME="$tmp/data" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache"
 echo 'config_version=5' > "$tmp/project.godot"
-cp scenery.gd tests/terrain_scale.gd "$tmp/"
+cp scenery.gd landscape.gdshader height_grid.gd tests/terrain_scale.gd "$tmp/"
 for factor in 1 2 4; do
     # Одинаковый шаг сетки и размер участка при любом масштабе.
     sed -E "s/^const SIZE := 24000.0 /const SIZE := $((24000 * factor)).0 /;s/^const GRID_N := 420 /const GRID_N := $((420 * factor)) /" terrain.gd > "$tmp/terrain.gd"

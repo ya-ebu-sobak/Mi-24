@@ -132,7 +132,7 @@ func _on_mode_selected(mode: int, hard: bool, save: String) -> void:
 		menu.Mode.CAMPAIGN_LOAD:
 			var c := Campaign.new()
 			if not c.load_save(save):
-				menu.set_status(tr("Не удалось загрузить: ") + save)
+				menu.set_status("Не удалось загрузить: ", save)
 				return
 			if not c.war_over().is_empty():
 				# война окончена (этап 6): экран итога — карта/журнал из меню, вылетов больше нет

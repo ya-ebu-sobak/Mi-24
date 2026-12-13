@@ -61,6 +61,14 @@ func _run() -> void:
 	var local = guest.campaign
 	var slot: String = local.save_name()
 	hud.toggle_menu()
+	# Опечатка не должна превращаться в другой порт или завершать вылет.
+	hud.port_edit.text = "777q7"
+	hud._on_net_host()
+	hud._on_net_join()
+	assert(not dialog.visible and guest.net.is_solo() and guest.started)
+	assert(hud.port_edit.has_focus() and hud.port_edit.text == "777q7")
+	await process_frame
+	assert(hud.net_status.text.contains("65535"))
 	hud.port_edit.text = str(port)
 	hud._on_net_join()
 	assert(dialog.visible and guest.net.is_solo() and guest.started)
