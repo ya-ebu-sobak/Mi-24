@@ -1,0 +1,22 @@
+config_version=5
+
+[application]
+config/name="Фургон • 1980-е"
+run/main_scene="res://viewer.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+anti_aliasing/quality/msaa_3d=2
+
+[importer_defaults]
+scene={
+"gltf/embedded_image_handling": 3,
+"meshes/generate_lods": false
+}

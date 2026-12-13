@@ -6,6 +6,18 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 export HOME="$tmp" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache"
 
+# Изолированные просмотры не импортируются при сборке основной игры.
+for config in studies/*/project.godot; do
+    [ -f "$config" ] || continue
+    dir=${config%/*}
+    echo "Проверка $dir"
+    export XDG_DATA_HOME="$tmp/studies"
+    timeout 90 godot --headless --path "$dir" --import >"$tmp/study" 2>&1 || { cat "$tmp/study"; exit 1; }
+    timeout 45 godot --headless --path "$dir" --quit-after 300 -s res://check.gd >>"$tmp/study" 2>&1 || { cat "$tmp/study"; exit 1; }
+    if grep -q 'ERROR:' "$tmp/study" || ! grep -qx STUDY_OK "$tmp/study"; then cat "$tmp/study"; exit 1; fi
+    grep -E '^(STUDY_OK|Модель )' "$tmp/study"
+done
+
 # Каждый тест получает пустой каталог сохранений, даже если предыдущий оставил файлы.
 run_check() {
     local test_name=$1 marker=$2
