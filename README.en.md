@@ -1,6 +1,6 @@
 # Mi-35M cockpit simulator
 
-[Русский](README.md)
+[Русский](README.md) · [Design archive](docs/reviews/README.md)
 
 Download the [Windows build](https://github.com/ya-ebu-sobak/Mi-24/releases/tag/windows) or open `project.godot` in Godot 4.7 and press **F5**.
 
