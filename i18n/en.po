@@ -853,3 +853,129 @@ msgstr "Above"
 
 msgid "Сзади"
 msgstr "Rear"
+
+msgid "Вена"
+msgstr "Vienna"
+
+msgid "Будапешт"
+msgstr "Budapest"
+
+msgid "Загреб"
+msgstr "Zagreb"
+
+msgid "Белград"
+msgstr "Belgrade"
+
+msgid "Бухарест"
+msgstr "Bucharest"
+
+msgid "Сараево"
+msgstr "Sarajevo"
+
+msgid "Сплит"
+msgstr "Split"
+
+msgid "София"
+msgstr "Sofia"
+
+msgid "Тирана"
+msgstr "Tirana"
+
+msgid "Стамбул"
+msgstr "Istanbul"
+
+msgid "Афины"
+msgstr "Athens"
+
+msgid "Адриатика"
+msgstr "Adriatic Sea"
+
+msgid "Чёрное море"
+msgstr "Black Sea"
+
+msgid "Ионическое море"
+msgstr "Ionian Sea"
+
+msgid "Эгейское море"
+msgstr "Aegean Sea"
+
+msgid "Средиземное море"
+msgstr "Mediterranean Sea"
+
+msgid "Альпы"
+msgstr "Alps"
+
+msgid "Карпаты"
+msgstr "Carpathians"
+
+msgid "Которский залив"
+msgstr "Bay of Kotor"
+
+msgid "Корнаты"
+msgstr "Kornati Islands"
+
+msgid "Долина Дравы"
+msgstr "Drava Valley"
+
+msgid "Австрийские Альпы"
+msgstr "Austrian Alps"
+
+msgid "Горы Рила"
+msgstr "Rila Mountains"
+
+msgid "Санторини"
+msgstr "Santorini"
+
+msgid "Свободный обзор"
+msgstr "Free view"
+
+msgid "Карта  [M]"
+msgstr "Map  [M]"
+
+msgid "Пролёт  [Пробел]"
+msgstr "Fly over  [Space]"
+
+msgid "Пауза  [Пробел]"
+msgstr "Pause  [Space]"
+
+msgid "Мышь или стрелки · обзор     WASD · движение     Колесо · высота     Shift · быстрее     H · скрыть"
+msgstr "Mouse or arrows · look     WASD · move     Wheel · height     Shift · faster     H · hide"
+
+msgid "Балканы"
+msgstr "Balkans"
+
+msgid "Выберите точку на карте или один из видов"
+msgstr "Pick a spot on the map or choose a view"
+
+msgid "Высоты и глубины · NOAA ETOPO 2022"
+msgstr "Elevation and depth · NOAA ETOPO 2022"
+
+msgid "Камера останавливается в 37,5 км от края карты"
+msgstr "The camera stops 37.5 km from the map edge"
+
+msgid "К пейзажу  [Esc]"
+msgstr "Back to the view  [Esc]"
+
+msgid "Детали рельефа · низкие"
+msgstr "Terrain detail · low"
+
+msgid "Детали рельефа · обычные"
+msgstr "Terrain detail · standard"
+
+msgid "%.3f° с. ш.    %.3f° в. д.    ·    %03d°"
+msgstr "%.3f° N    %.3f° E    ·    %03d°"
+
+msgid "%.0f м над землёй    ·    %.1f км пути"
+msgstr "%.0f m above ground    ·    %.1f km traveled"
+
+msgid "Открываем рельеф…"
+msgstr "Loading terrain…"
+
+msgid "Собираем пейзаж…"
+msgstr "Drawing landscape…"
+
+msgid "Не удалось загрузить рельеф"
+msgstr "Could not load terrain"
+
+msgid "Балканы · Обзор в 3D"
+msgstr "Balkans · 3D view"

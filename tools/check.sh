@@ -29,7 +29,7 @@ run_check() {
     local frames=300
     # Число кадров без графики меняется, пока ждём загрузку или ответ второго участника.
     case "$test_name" in
-        showroom|coop_lobby) frames=4000 ;;
+        showroom|coop_lobby|scenic|atlas_menu) frames=4000 ;;
     esac
     timeout 90 godot --headless --quit-after "$frames" -s "res://tests/$test_name.gd" -- "$@" >"$tmp/log" 2>&1 || { cat "$tmp/log"; exit 1; }
     cat "$tmp/log"
@@ -45,6 +45,11 @@ run_check training_flights TRAINING_OK
 run_check training_flights TRAINING_OK --training-flights
 run_check training_traffic TRAFFIC_OK
 run_check showroom SHOWROOM_OK
+run_check relief RELIEF_OK
+run_check overview OVERVIEW_OK
+run_check balkans BALKANS_OK
+run_check scenic SCENIC_OK
+run_check atlas_menu ATLAS_MENU_OK
 run_check planning_clock PLANNING_OK --training-flights
 run_check planning_return PLANNING_RETURN_OK
 run_check snapshot_transport SNAPSHOT_OK
