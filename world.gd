@@ -19,6 +19,7 @@ var rng := RandomNumberGenerator.new()
 var terrain := Terrain.new()
 # AABB построек (центр + половинные размеры) — отдаётся weapons.gd для попаданий
 var building_boxes: Array = []
+var _return_cell := Vector2i(-1, -1)
 var _chunks := {}                # Vector2i → MeshInstance3D (чанки рельефа)
 var _chunk_queue: Array = []     # недостающие чанки, ближайшие первыми
 var _stream_cell := Vector2i(-1, -1)  # последняя ячейка стриминга
@@ -39,6 +40,8 @@ func stream(p: Vector2) -> void:
 	_stream_cell = ci
 	for key: Vector2i in _chunks.keys():
 		var delta := (key - ci).abs()
+		if _return_cell.x >= 0 and _return_cell.distance_squared_to(key) <= 2:
+			continue
 		if maxi(delta.x, delta.y) > STREAM_RADIUS + 1:
 			_chunks[key].queue_free()
 			_chunks.erase(key)
@@ -55,9 +58,22 @@ func stream(p: Vector2) -> void:
 		return Vector2(a).distance_to(Vector2(ci)) < Vector2(b).distance_to(Vector2(ci)))
 	_chunk_queue = want
 
-# При перемотке сначала загружаем участок под камерой.
+# Пока камера летает с учебным рейсом, оставляем у игрока загруженными
+# его участок и ближайших соседей. Вылет сразу после Esc остаётся возможным.
+func begin_preview() -> void:
+	_return_cell = _stream_cell
+
+func end_preview() -> void:
+	if _return_cell.x < 0:
+		return
+	var cell := Terrain.SIZE / float(CHUNKS)
+	var point := (Vector2(_return_cell) + Vector2.ONE * 0.5) * cell - Vector2.ONE * Terrain.SIZE * 0.5
+	_return_cell = Vector2i(-1, -1)
+	stream(point)
+
 func has_view_ground() -> bool:
-	return _chunks.has(_stream_cell)
+	# Очередь отсортирована по расстоянию. Ждём только центральные 3×3.
+	return _chunks.has(_stream_cell) and (_chunk_queue.is_empty() or _stream_cell.distance_squared_to(_chunk_queue[0]) > 2)
 
 # Проверяем бюджет между рядами, а не только между целыми чанками.
 const CHUNK_BUDGET_US := 5500

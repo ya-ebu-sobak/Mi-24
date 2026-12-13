@@ -40,7 +40,8 @@ func _run() -> void:
 	var dialog = guest.join_dialog
 	guest.net.world_ready.connect(func(_structures, _hard): worlds += 1)
 	host.menu._create_campaign()
-	host.campaign.state.war_clock = 600.125
+	host.campaign.fast_forward(10)
+	host.campaign.war_tick(0.125, 0.125)
 	host.menu.training_toggle.button_pressed = true
 	menu.training_toggle.button_pressed = true
 	host.menu.plan_launch.emit(false)

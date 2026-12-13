@@ -147,6 +147,9 @@ func draw_routes(chart: Control, scale_px: float, offset: Vector2) -> void:
 			var t: float = flight.seconds / Route.FLIGHT
 			var before := Route.point(flight.start, flight.end, t - 0.001)
 			var after := Route.point(flight.start, flight.end, t + 0.001)
+			var other := flights[1 - i]
+			if other.flying and flight.position.distance_to(other.position) * scale_px < 18.0:
+				p.y += -9.0 if i == 0 else 9.0
 			_plane(chart, p, before.direction_to(after) * Vector2(1, -1), COLORS[i])
 		else:
 			p += Vector2(-10 if i == 0 else 10, 0)

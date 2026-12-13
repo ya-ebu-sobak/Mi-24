@@ -102,6 +102,12 @@ func _run() -> void:
 	assert(not ResourceLoader.has_cached(Traffic.NEAR) and not ResourceLoader.has_cached(Traffic.FAR))
 	_check_routes()
 	_check_traffic(game)
+	var home: Vector2i = game.world._stream_cell
+	for step in 500:
+		if game.world.has_view_ground():
+			break
+		game.world._process(0.0)
+	assert(game.world.has_view_ground())
 	menu.training_toggle.button_pressed = true
 	for i in 4:
 		TranslationServer.set_locale("ru" if i % 2 == 0 else "en")
@@ -117,6 +123,7 @@ func _run() -> void:
 		assert(menu.plan_open and menu.ff_mult == 1 and not menu.visible)
 		assert(watch.seconds == Route.flight_at(i % 2, seconds).seconds)
 		assert(not game.sim.targets.visible)
+		assert(game.world._chunks.has(home))
 		var old: WeakRef = weakref(watch)
 		_key(KEY_SPACE)
 		assert(not watch.playing)
@@ -145,13 +152,21 @@ func _run() -> void:
 		assert(game.campaign.state == before)
 		_key(KEY_ESCAPE)
 		assert(game.watch == null and menu.visible and menu.plan_open)
+		assert(game.world._stream_cell == home and game.world.has_view_ground())
 		assert(root.disable_3d and game.view.cam.current and game.sim.targets.visible)
 		await process_frame
 		await process_frame
 		assert(old.get_ref() == null and game.campaign.state == before)
 	# Обычный вылет и выход в меню после нескольких просмотров.
 	game.campaign.state.war_clock = 600.0
+	menu.set_plan_data(game.campaign.state, "")
+	# Переносим камеру на другой край карты и сразу выходим, не дожидаясь
+	# подгрузки. Между Esc и вылетом нет ни одного кадра.
+	menu.training._cards[1].watch.pressed.emit()
+	assert(game.watch != null and game.world._stream_cell != home)
+	_key(KEY_ESCAPE)
 	menu.plan_launch.emit(false)
+	assert(game.watch == null and game.view.cam.current and game.world.has_view_ground())
 	game.set_physics_process(false)
 	game.view.set_seat(game.Roles.Seat.OBSERVER)
 	game.view.obs_pos = Route.location(0, 0, 1, 0.5) + Vector3.BACK * 25.0

@@ -3,6 +3,7 @@ extends CanvasLayer
 # Просмотр одного учебного рейса в уже загруженном мире. Локальные часы
 # можно крутить в обе стороны. Состояние кампании остаётся за пределами сцены.
 signal closed
+const Terrain = preload("res://terrain.gd")
 const Route = preload("res://training_route.gd")
 const Traffic = preload("res://training_traffic.gd")
 const RATES := [1, 4, 12]
@@ -38,6 +39,7 @@ func open(index: int, menu, world, previous: Camera3D, hidden: Array) -> void:
 	layer = 20
 	_menu = menu
 	_world = world
+	_world.begin_preview()
 	_previous = previous
 	pilot = index
 	flight = Route.flight_at(index, menu.plan_map.state.get("war_clock", 0.0))
@@ -70,8 +72,7 @@ func close() -> void:
 	set_process_input(false)
 	set_process_unhandled_input(false)
 	_previous.make_current()
-	var p := _previous.global_position
-	_world.stream(Vector2(p.x, p.z))
+	_world.end_preview()
 	for node in _hidden:
 		if is_instance_valid(node):
 			node.show()
@@ -164,7 +165,7 @@ func _build(tint: Color) -> void:
 	_loading.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_loading.color = Color("101f2b")
 	var caption := _label(_loading, "Загрузка рельефа…", 20, tint)
-	caption.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	caption.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
 
 func _time(t: float) -> String:
 	return "%02d:%02d" % [int(t) / 60, int(t) % 60]
@@ -200,8 +201,10 @@ func _draw_flight() -> void:
 	var flat := Vector3(axis.x, 0.0, axis.z).normalized().rotated(Vector3.UP, deg_to_rad(_angle.x))
 	var tilt := deg_to_rad(_angle.y)
 	camera.global_position = target + (flat * cos(tilt) + Vector3.UP * sin(tilt)) * _distance
-	camera.look_at(target)
 	var p := camera.global_position
+	p.y = maxf(p.y, Terrain.surface(p.x, p.z) + 4.0)
+	camera.global_position = p
+	camera.look_at(target)
 	_world.stream(Vector2(p.x, p.z))
 	_loading.visible = not _world.has_view_ground()
 	_seek.set_value_no_signal(seconds)
