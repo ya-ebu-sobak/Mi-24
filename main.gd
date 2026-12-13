@@ -118,10 +118,20 @@ func _on_mode_selected(mode: int, hard: bool, save: String) -> void:
 
 # Меню планирования (этап 7): план_экран поверх игры или до её начала —
 # без звука и приборов, курсор виден
+func _normal_time() -> void:
+	time_k = 1.0
+	Engine.time_scale = time_k
+	view.hud.time_k = time_k
+
 func _planning_ui(on: bool) -> void:
-	# Закрываем F1 вместе с картой. Пока открыто планирование, ввод принадлежит меню.
 	if on:
+		_normal_time()
+		if view.hud.menu_open:
+			view.hud.toggle_menu()
 		view.hud.open_start()
+		menu._ff_reset()
+		_ff_acc = 0.0
+		_crash_t = 0.0
 	else:
 		view.hud.close_start()
 	menu.visible = on
@@ -449,7 +459,7 @@ func _unhandled_input(e: InputEvent) -> void:
 func _physics_process(dt: float) -> void:
 	# в соло меню ставит игру на паузу; меню хоста в коопе паузит всех (снапшоты стоят,
 	# клиент замирает); своё меню клиента игру не останавливает — гасится только его локальный ввод
-	if not started or view.hud.start_open or (view.hud.menu_open and not net.is_client()):
+	if not started or menu.plan_open or (view.hud.menu_open and not net.is_client()):
 		return
 	if view.cockpit:
 		view.cockpit.set_gun_pose(sim.weapons.gun_yaw, sim.weapons.gun_pitch)   # до step: пуля летит из дула текущей наводки

@@ -24,6 +24,8 @@ func _run() -> void:
 	menu._create_campaign()
 	menu.plan_launch.emit(false)
 	for cycle in 2:
+		_press(game, KEY_R)
+		assert(Engine.time_scale == 2.0 and hud.time_k == 2.0)
 		_press(game, KEY_F1)
 		hud.toggle_map()
 		game._menu_ui_tick(1.0)
@@ -31,6 +33,7 @@ func _run() -> void:
 		hud.plan_btn.pressed.emit()
 		hud.plan_btn.pressed.emit()
 		assert(menu.plan_open and hud.start_open and not hud.menu_open)
+		assert(Engine.time_scale == 1.0 and game.time_k == 1.0 and hud.time_k == 1.0)
 		assert(not hud.map_overlay.visible and not hud.center.visible)
 		var seat: int = game.view.seat
 		var position: Vector3 = game.sim.heli.pos
