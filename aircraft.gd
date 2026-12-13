@@ -20,21 +20,20 @@ const REGISTRY := {
 		"seats": 2,                       # пилот + стрелок (кооп на одном борту)
 		"models": ["res://assets/mi-35m/source/Mi-35M.obj"],
 		"ready": true,
-		"hint": "",
 	},
 	Id.SU25: {
+		"preview_title": "Су-25СМ3 (в разработке)",
 		"title": "Су-25СМ3 (одноместный)",
 		"seats": 1,                       # только пилот, кооп-место стрелка нет
 		"models": ["res://assets/su-25/source/Su-25SM3.obj"],
 		"ready": false,                   # ждёт распаковки модели и полётной модели
-		"hint": "Модель лежит в assets/su-25/source архивом — распаковать рядом и доработать полётную модель.",
 	},
 	Id.SU30: {
+		"preview_title": "Су-30 (в разработке)",
 		"title": "Су-30 (двухместный, кооп)",
 		"seats": 2,                       # пилот + оператор (кооп)
 		"models": ["res://assets/su-30/source/what.glb"],
 		"ready": false,
-		"hint": "Модель assets/su-30/source/what.glb на ветке main — подтянется при слиянии; нужна полётная модель.",
 	},
 }
 
@@ -53,7 +52,7 @@ static func is_ready(id: int = -1) -> bool:
 	return bool(info(id).get("ready", false))
 
 static func select(id: int) -> void:
-	if REGISTRY.has(id):
+	if REGISTRY.has(id) and is_ready(id):
 		current = id
 
 # Список для меню: только названия (порядок = enum)

@@ -189,6 +189,11 @@ func gun_sens() -> float:
 	return GUN_SENS * (cam.fov / FOV_PILOT)
 
 
+func _look_down_limit() -> float:
+	if seat == Roles.Seat.PILOT and cockpit and cockpit.knee and cockpit.knee.visible:
+		return 1.28
+	return HEAD_DOWN
+
 func apply_look(rel: Vector2) -> void:
 	hat_active = false
 	if seat == Roles.Seat.OBSERVER:
@@ -197,7 +202,7 @@ func apply_look(rel: Vector2) -> void:
 		head.y = clampf(head.y - rel.y * 0.0022, -1.55, 1.55)
 		return
 	head.x = clampf(head.x - rel.x * 0.0022, -HEAD_YAW, HEAD_YAW)
-	head.y = clampf(head.y - rel.y * 0.0022, -HEAD_DOWN, HEAD_UP)
+	head.y = clampf(head.y - rel.y * 0.0022, -_look_down_limit(), HEAD_UP)
 
 func handle_button(e: InputEventMouseButton) -> void:
 	if e.button_index == MOUSE_BUTTON_RIGHT and not hud.menu_open:
@@ -237,11 +242,22 @@ func toggle_observer() -> void:
 
 # Смена места без сброса накопленного обзора (кооп: seat = net.role)
 func set_seat(s: int) -> void:
+	if seat != s and cockpit and cockpit.knee and cockpit.knee.visible:
+		cockpit.toggle_knee()
 	seat = s
 	rmb_zoom = false
 	gun_cam_on = false
 	_reticle_smooth = PackedVector2Array()
 	_rot_init = false
+
+# Возврат из меню не должен переносить наблюдателя и раскрытую карту в другой сеанс.
+func start_session(new_seat: int) -> void:
+	set_seat(new_seat)
+	reset_view()
+	free_look = false
+	hat_active = false
+	hud.map_open = false
+	hud.free_look = false
 
 func reset_view() -> void:
 	head = Vector2.ZERO
@@ -301,11 +317,13 @@ func update(d: float) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	var vib: float = 0.0 if heli.is_crashed or seat == Roles.Seat.OBSERVER else (0.003 * heli.i_col + 0.00004 * heli.vel.length()) * SHAKE
 	# голова: ограниченный поворот вокруг шеи (мышь, хэт джойстика)
+	if seat != Roles.Seat.OBSERVER and head.y < -_look_down_limit():
+		head.y = move_toward(head.y, -_look_down_limit(), 3.0 * d)
 	var hv: Vector2 = ctl.hat()
 	if hv != Vector2.ZERO:
 		hat_active = true
 		head.x = move_toward(head.x, -hv.x * HEAD_YAW * 0.85, 4.0 * d)
-		head.y = move_toward(head.y, hv.y * (HEAD_UP if hv.y > 0.0 else HEAD_DOWN), 3.0 * d)
+		head.y = move_toward(head.y, hv.y * (HEAD_UP if hv.y > 0.0 else _look_down_limit()), 3.0 * d)
 	elif hat_active:
 		head = head.move_toward(Vector2.ZERO, 3.0 * d)
 		if head.length() < 0.01:
@@ -384,6 +402,13 @@ func update(d: float) -> void:
 	hud.vs = heli.vel.y
 	hud.hdg = heli.heading_deg()
 	hud.col = heli.i_col
+	if seat == Roles.Seat.PILOT and cockpit and cockpit.flight_display and hud.game_ui and not hud.menu_open:
+		var location := Vector2(pos.x, pos.z)
+		cockpit.flight_display.refresh(hud, location)
+		if cockpit.flight_display.map_open:
+			cockpit.right_display.refresh(hud)
+		if cockpit.knee and cockpit.knee.visible:
+			cockpit.knee_map.refresh(hud, location)
 	hud.ammo = weapons.ammo_total()
 	hud.ammo_max = weapons.capacity()
 	hud.seat = seat

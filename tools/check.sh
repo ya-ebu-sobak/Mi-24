@@ -6,6 +6,18 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 export HOME="$tmp" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache"
 
+# Изолированные просмотры не импортируются при сборке основной игры.
+for config in studies/*/project.godot; do
+    [ -f "$config" ] || continue
+    dir=${config%/*}
+    echo "Проверка $dir"
+    export XDG_DATA_HOME="$tmp/studies"
+    timeout 90 godot --headless --path "$dir" --import >"$tmp/study" 2>&1 || { cat "$tmp/study"; exit 1; }
+    timeout 45 godot --headless --path "$dir" --quit-after 300 -s res://check.gd >>"$tmp/study" 2>&1 || { cat "$tmp/study"; exit 1; }
+    if grep -q 'ERROR:' "$tmp/study" || ! grep -qx STUDY_OK "$tmp/study"; then cat "$tmp/study"; exit 1; fi
+    grep -E '^(STUDY_OK|Модель )' "$tmp/study"
+done
+
 # Каждый тест получает пустой каталог сохранений, даже если предыдущий оставил файлы.
 run_check() {
     local test_name=$1 marker=$2
@@ -27,9 +39,15 @@ run_check terrain_interrupt INTERRUPT_OK
 run_check observer_stream OBSERVER_OK
 run_check panel_surface SURFACE_OK
 run_check panel_resources RESOURCES_OK
-run_check panel_resources RESOURCES_OK --original-panel
+run_check panel_resources RESOURCES_OK --flight-display
+run_check cockpit_map COCKPIT_MAP_OK --flight-display
+run_check controller CONTROLLER_OK
+run_check planning_input PLANNING_INPUT_OK --flight-display
+run_check panel_resources RESOURCES_OK --original-panel --flight-display
 run_check bezels BEZELS_OK
 run_check bezels BEZELS_OK --original-panel
+run_check scenery SCENERY_OK --original-panel --flight-display
 run_check scenery SCENERY_OK
+run_check scenery SCENERY_OK --flight-display
 run_check scenery SCENERY_OK --no-clouds --simple-water --original-panel
 run_check session SESSION_OK 2

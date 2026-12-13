@@ -118,7 +118,22 @@ func _on_mode_selected(mode: int, hard: bool, save: String) -> void:
 
 # Меню планирования (этап 7): план_экран поверх игры или до её начала —
 # без звука и приборов, курсор виден
+func _normal_time() -> void:
+	time_k = 1.0
+	Engine.time_scale = time_k
+	view.hud.time_k = time_k
+
 func _planning_ui(on: bool) -> void:
+	if on:
+		_normal_time()
+		if view.hud.menu_open:
+			view.hud.toggle_menu()
+		view.hud.open_start()
+		menu._ff_reset()
+		_ff_acc = 0.0
+		_crash_t = 0.0
+	else:
+		view.hud.close_start()
 	menu.visible = on
 	view.set_audio(not on)
 	view.hud.show_game_ui(not on)
@@ -200,6 +215,15 @@ func _leave_campaign() -> void:
 	world.spawn_structures([])
 
 func _begin(hard: bool) -> void:
+	view.start_session(Roles.Seat.PILOT if net.is_solo() else net.role)
+	if view.cockpit and view.cockpit.flight_display:
+		if view.cockpit.flight_display.map_open:
+			view.cockpit.toggle_panel_map()
+		view.cockpit.flight_display.reset_page()
+		if view.cockpit.knee:
+			view.cockpit.knee.hide()
+			view.cockpit.knee_map.reset_page()
+			view.cockpit.knee_map.toggle_page()
 	started = true
 	hardcore = hard
 	sim.heli.set_hardcore(hard)
@@ -357,9 +381,9 @@ func _input(e: InputEvent) -> void:
 	if e is InputEventKey and roles.bindings.feed(e):
 		get_viewport().set_input_as_handled()
 		return
-	if view.hud.start_open:
+	if view.hud.start_open or view.hud.menu_open:
 		return
-	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not view.hud.menu_open:
+	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		# у стрелка мышью водит пушку только при зажатой ПКМ (камера из пушки); в свободном обзоре — голова;
 		# у пилота мышь по умолчанию управляет вертолётом (виртуальная ручка)
 		if view.is_gun_sight():
@@ -377,7 +401,7 @@ func _input(e: InputEvent) -> void:
 		if e.keycode == KEY_ALT and int(e.location) != 2:
 			view.toggle_free_look()
 			get_viewport().set_input_as_handled()
-		elif e.keycode == KEY_TAB and not view.hud.menu_open and net.is_solo():
+		elif e.keycode == KEY_TAB and net.is_solo():
 			view.cycle_seat()
 			get_viewport().set_input_as_handled()
 
@@ -385,6 +409,26 @@ func _unhandled_input(e: InputEvent) -> void:
 	if view.hud.start_open:
 		return
 	if e is InputEventKey and e.pressed and not e.echo:
+		if view.hud.menu_open:
+			if e.keycode == KEY_ESCAPE or (e.keycode == KEY_F1 and not get_viewport().gui_get_focus_owner() is LineEdit):
+				view.hud.toggle_menu()
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			return
+		if started and view.seat == Roles.Seat.PILOT \
+				and view.cockpit and view.cockpit.flight_display and roles.bindings.keys.find_key(e.keycode) == null:
+			var display = view.cockpit.flight_display
+			match e.keycode:
+				KEY_F6:
+					if view.cockpit.knee and view.cockpit.knee.visible:
+						view.cockpit.toggle_knee()
+					view.cockpit.toggle_panel_map()
+				KEY_F7:
+					if view.cockpit.knee and view.cockpit.knee.visible:
+						view.cockpit.knee_map.zoom_map()
+					elif display.map_open:
+						display.zoom_map()
+				KEY_F8:
+					view.cockpit.toggle_knee()
 		if e.keycode == KEY_R and not net.is_client():
 			# ускорение времени ×2 (весь мир: вертолёт, техника, снаряды, эффекты).
 			# Респавн переехал в меню F1; клиенту ускорение приходит со снапшотами.
@@ -415,7 +459,7 @@ func _unhandled_input(e: InputEvent) -> void:
 func _physics_process(dt: float) -> void:
 	# в соло меню ставит игру на паузу; меню хоста в коопе паузит всех (снапшоты стоят,
 	# клиент замирает); своё меню клиента игру не останавливает — гасится только его локальный ввод
-	if not started or (view.hud.menu_open and not net.is_client()):
+	if not started or menu.plan_open or (view.hud.menu_open and not net.is_client()):
 		return
 	if view.cockpit:
 		view.cockpit.set_gun_pose(sim.weapons.gun_yaw, sim.weapons.gun_pitch)   # до step: пуля летит из дула текущей наводки

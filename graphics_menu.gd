@@ -35,6 +35,15 @@ func _ready() -> void:
 		box.toggled.connect(func(_on): _custom())
 		details[key] = box
 		add_child(box)
+	var display := CheckBox.new()
+	display.text = "Экран полёта и карты"
+	var saved_display = cfg.get_value("scenery", "flight_display", false)
+	display.button_pressed = saved_display is bool and saved_display
+	display.toggled.connect(func(_on): _custom())
+	details["flight_display"] = display
+	add_child(display)
+	details.panel.toggled.connect(_update_display)
+	_update_display(details.panel.button_pressed)
 	var hint := Label.new()
 	hint.text = "Если игра тормозит, выбери «Низкое».\nРазмер текста и меню останется прежним."
 	add_child(hint)
@@ -55,6 +64,19 @@ func _ready() -> void:
 	preset.item_selected.connect(_choose)
 	scale_choice.item_selected.connect(func(_index): _custom())
 	smoothing.toggled.connect(func(_on): _custom())
+
+func _update_display(panel_on: bool) -> void:
+	var display: CheckBox = details.flight_display
+	var forced := OS.get_cmdline_user_args().has("--flight-display")
+	display.disabled = not panel_on or forced
+	if forced:
+		display.set_pressed_no_signal(panel_on)
+	if not panel_on:
+		display.tooltip_text = "Сначала включите новую отделку кабины"
+	elif forced:
+		display.tooltip_text = "Включено при запуске игры"
+	else:
+		display.tooltip_text = ""
 
 func _option(title: String, box: OptionButton, items: Array) -> void:
 	var label := Label.new()

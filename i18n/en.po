@@ -228,14 +228,86 @@ msgstr "Mi-24 (Mi-35M)"
 msgid "Су-25СМ3 (одноместный)"
 msgstr "Su-25SM3 (single seat)"
 
-msgid "Модель лежит в assets/su-25/source архивом — распаковать рядом и доработать полётную модель."
-msgstr "Model archived in assets/su-25/source. Flight model incomplete."
+msgid "Су-25СМ3 (в разработке)"
+msgstr "Su-25SM3 (in development)"
 
 msgid "Су-30 (двухместный, кооп)"
 msgstr "Su-30 (two seats, co-op)"
 
-msgid "Модель assets/su-30/source/what.glb на ветке main — подтянется при слиянии; нужна полётная модель."
-msgstr "Flight model incomplete."
+msgid "Су-30 (в разработке)"
+msgstr "Su-30 (in development)"
+
+msgid "ось %d"
+msgstr "axis %d"
+
+msgid "крен"
+msgstr "roll"
+
+msgid "тангаж"
+msgstr "pitch"
+
+msgid "педали"
+msgstr "pedals"
+
+msgid "шаг"
+msgstr "collective"
+
+msgid "Скорость, км/ч"
+msgstr "Speed, km/h"
+
+msgid "Высота, м"
+msgstr "Altitude, m"
+
+msgid "Верт. скорость, м/с"
+msgstr "Climb rate, m/s"
+
+msgid "Курс, °"
+msgstr "Heading, °"
+
+msgid "СВОБОДНЫЙ ОБЗОР"
+msgstr "FREE LOOK"
+
+msgid "УСКОРЕНИЕ ВРЕМЕНИ ×2 (R)"
+msgstr "TIME ×2 (R)"
+
+msgid "Пинг: %d мс"
+msgstr "Ping: %d ms"
+
+msgid "Пинг: …"
+msgstr "Ping: …"
+
+msgid "Джойстик не найден — работает клавиатура"
+msgstr "No joystick detected. Keyboard active."
+
+msgid "Авария"
+msgstr "Crash"
+
+msgid "Респавн — меню (F1) или кнопка 1 на джойстике"
+msgstr "Restart from the menu (F1) or use joystick button 1"
+
+msgid "АВ"
+msgstr "AF"
+
+msgid "БАЗА"
+msgstr "BASE"
+
+msgid "КАРТА · M — закрыть"
+msgstr "MAP · M to close"
+
+msgid "ОТКАЗ: "
+msgstr "FAILURE: "
+
+msgid "Цели: %d / %d"
+msgstr "Targets: %d / %d"
+
+msgid "Сбито: %d"
+msgstr "Score: %d"
+
+msgid "Сбито: пилот %d · стрелок %d"
+msgstr "Pilot %d · Gunner %d"
+
+msgid "%s уничтожен · %s"
+msgstr "%s lost · %s"
 
 msgid "Настройка джойстика"
 msgstr "Joystick settings"
@@ -500,6 +572,15 @@ msgstr "Water ripples"
 
 msgid "Новая отделка кабины"
 msgstr "New cockpit finish"
+
+msgid "Экран полёта и карты"
+msgstr "Flight display and map"
+
+msgid "Сначала включите новую отделку кабины"
+msgstr "Enable the new cockpit finish first"
+
+msgid "Включено при запуске игры"
+msgstr "Enabled at launch"
 
 msgid "Отключено при запуске игры"
 msgstr "Disabled at launch"

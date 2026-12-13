@@ -473,14 +473,17 @@ func _ff_label_refresh() -> void:
 # Выбор машины (подготовка к Су-25СМ3/Су-30): список из aircraft.gd
 func _aircraft_option() -> OptionButton:
 	var ob := OptionButton.new()
-	for t in Aircraft.titles():
-		ob.add_item(t)
-	ob.selected = Aircraft.current
+	ob.name = "Aircraft"
+	for id in Aircraft.REGISTRY:
+		var ready := Aircraft.is_ready(id)
+		ob.add_item(Aircraft.title(id) if ready else Aircraft.info(id).preview_title, id)
+		ob.set_item_disabled(ob.item_count - 1, not ready)
+	ob.selected = ob.get_item_index(Aircraft.current)
 	ob.custom_minimum_size = Vector2(320, 40)
 	ob.item_selected.connect(func(idx: int):
-		Aircraft.select(idx)
-		var inf: Dictionary = Aircraft.info()
-		set_status(tr(Aircraft.title()) + ("" if bool(inf.get("ready", false)) else tr(" · подготовка: ") + tr(str(inf.get("hint", ""))))))
+		Aircraft.select(ob.get_item_id(idx))
+		ob.select(ob.get_item_index(Aircraft.current))
+		set_status(tr(Aircraft.title())))
 	return ob
 
 func _create_campaign() -> void:

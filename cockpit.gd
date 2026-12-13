@@ -59,6 +59,69 @@ var rotor_tail_blades: MeshInstance3D
 var rotor_speed := 0.0         # текущая угловая скорость (с инерцией раскрутки)
 var rotor_angle := 0.0         # накопленная фаза, рад
 
+const Display = preload("res://assets/mi-35m/flight_display.gd")
+var flight_display: Display
+var right_display: Display
+var _panel_finish: ShaderMaterial
+var knee: MeshInstance3D
+var knee_map: Display
+
+func _make_display() -> Display:
+	var screen := SubViewport.new()
+	screen.size = Vector2i(448, 336)
+	screen.disable_3d = true
+	screen.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(screen)
+	var display := Display.new()
+	display.size = screen.size
+	screen.add_child(display)
+	return display
+
+# При открытой карте оставляем данные полёта на соседнем экране.
+func toggle_panel_map() -> void:
+	flight_display.toggle_page()
+	if flight_display.map_open:
+		if right_display == null:
+			right_display = _make_display()
+			_panel_finish.set_shader_parameter("right_flight", right_display.get_parent().get_texture())
+		right_display.reset_page()
+	_panel_finish.set_shader_parameter("show_right", flight_display.map_open)
+
+func toggle_knee() -> void:
+	if knee == null:
+		knee_map = _make_display()
+		knee_map.toggle_page()
+		knee = MeshInstance3D.new()
+		var page := QuadMesh.new()
+		page.size = Vector2(0.20, 0.15)
+		var paper := StandardMaterial3D.new()
+		paper.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		paper.albedo_texture = knee_map.get_parent().get_texture()
+		page.material = paper
+		knee.mesh = page
+		knee.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		knee.position = Vector3(-0.233, 0.045, -3.546)
+		knee.rotation = Vector3(-1.23, 0.68, 0)
+		var frame := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(0.216, 0.166, 0.012)
+		var trim := StandardMaterial3D.new()
+		trim.albedo_color = Color("34383c")
+		box.material = trim
+		frame.mesh = box
+		frame.position.z = -0.007
+		frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		knee.add_child(frame)
+		add_child(knee)
+	else:
+		knee.visible = not knee.visible
+	if knee.visible:
+		knee_map.set_map_state(flight_display.zoom_index, flight_display._chart)
+		if flight_display.map_open:
+			toggle_panel_map()
+	else:
+		flight_display.set_map_state(knee_map.zoom_index, knee_map._chart)
+
 func build() -> bool:
 	var res = null
 	for p in MODELS:
@@ -279,6 +342,7 @@ func _panel_surface(mesh: Mesh) -> int:
 func _fix(n: Node) -> void:
 	if n is MeshInstance3D and n.mesh != null:
 		var panel := _panel_surface(n.mesh)
+		var use_finish := panel >= 0 and Scenery.enabled("panel")
 		for i in n.mesh.get_surface_count():
 			var src: Material = n.mesh.surface_get_material(i)
 			var m: StandardMaterial3D
@@ -294,13 +358,22 @@ func _fix(n: Node) -> void:
 				m.albedo_texture = null
 				m.albedo_color = Color(0.72, 0.86, 0.95, 0.13)
 				m.roughness = 0.05
-			if i == panel \
-					and not OS.get_cmdline_user_args().has("--original-panel"):
-				if not Scenery.preference("panel"):
-					continue
+			if use_finish and src != null and src.resource_name == "vibe_black":
+				# Вставка слева над лобовым стеклом в исходной модели почти чёрная.
+				m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				m.albedo_color = Color("1b1a19")
+			if use_finish and i == panel:
 				var finish := ShaderMaterial.new()
 				finish.shader = load(PANEL_SHADER)
 				finish.set_shader_parameter("finish", load(PANEL_FINISH))
+				var cfg := ConfigFile.new()
+				cfg.load(Scenery.PATH)
+				var saved_display = cfg.get_value("scenery", "flight_display", false)
+				if OS.get_cmdline_user_args().has("--flight-display") or (saved_display is bool and saved_display):
+					_panel_finish = finish
+					flight_display = _make_display()
+					finish.set_shader_parameter("flight", flight_display.get_parent().get_texture())
+					finish.set_shader_parameter("show_flight", true)
 				m.next_pass = finish
 	for c in n.get_children():
 		_fix(c)
