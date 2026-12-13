@@ -89,6 +89,7 @@ var font: Font
 var ip_edit: LineEdit
 var port_edit: LineEdit
 var net_status: Label
+var _lobby := preload("res://lobby_fields.gd").new()
 
 var terrain                     # terrain.gd — для карты (дороги, константы)
 var thermal_rect: ColorRect
@@ -386,6 +387,8 @@ func build_menu() -> void:
 		port_edit.text = "%d" % game.net.DEFAULT_PORT
 		port_edit.custom_minimum_size.x = 70
 		nh.add_child(port_edit)
+		_lobby.watch(ip_edit)
+		_lobby.watch(port_edit)
 		var hb := Button.new()
 		hb.text = "Хост (текущее место)"
 		hb.pressed.connect(_on_net_host)
@@ -448,24 +451,26 @@ func _on_dz(v: float) -> void:
 	ctl.dead = v
 	ctl.save_cfg()
 
-func _net_port() -> int:
-	var p := port_edit.text.strip_edges().to_int()
-	return clampi(p, 1, 65535) if p > 0 else game.net.DEFAULT_PORT
-
 func _on_net_host() -> void:
 	if game == null or game.net == null or game.net.is_client():
 		return
 	# хост сохраняет своё текущее место: пилот остаётся пилотом, стрелок — стрелком
 	var seat: int = Roles.Seat.GUNNER if game.seat == 1 else Roles.Seat.PILOT
-	game.net.host_game(_net_port(), seat)
+	var port := _lobby.port(port_edit, net_status)
+	if port:
+		game.net.host_game(port, seat)
 
 func _on_net_join() -> void:
 	if game == null or game.net == null:
 		return
-	if main_ref != null:
-		main_ref.join_coop(ip_edit.text.strip_edges(), _net_port())
+	var address := _lobby.address(ip_edit, net_status)
+	if main_ref != null and not address.is_empty():
+		var port := _lobby.port(port_edit, net_status)
+		if port:
+			main_ref.join_coop(address, port)
 
 func _on_net_leave() -> void:
+	_lobby.clear()
 	if game == null or game.net == null:
 		return
 	if main_ref != null and game.net.is_client():
@@ -612,6 +617,7 @@ func set_map_data(st: Dictionary, info: String, hc := false, spotted := [], live
 				plan_btn.visible = war_goes and can_plan_ret and host_of_war
 
 func toggle_menu() -> void:
+	_lobby.clear()
 	menu_open = not menu_open
 	center.visible = menu_open
 	if map_overlay != null:
@@ -774,10 +780,14 @@ func _process(_d: float) -> void:
 		menu_scroll.custom_minimum_size.y = minf(need, max_h)
 		ctl.update_bind()
 		dev_btn.text = tr("Устройство: ") + ctl.device_name() + tr("  (нажми, чтобы сменить)")
+		var missing: bool = ctl.device() < 0
 		for a in Ctl.ORDER:
-			bind_btns[a].disabled = ctl.device() < 0
+			if missing and bind_btns[a].has_focus():
+				dev_btn.grab_focus()
+			bind_btns[a].disabled = missing
+			bind_btns[a].focus_mode = Control.FOCUS_NONE if missing else Control.FOCUS_ALL
 			bind_btns[a].text = tr("Двигайте ось…") if ctl.binding == a else tr("Назначить (ось %d)") % ctl.map[a].axis
-		if net_status != null and game != null and game.net != null:
+		if net_status != null and game != null and game.net != null and not _lobby.problem:
 			net_status.text = game.net.status_text()
 			if game.net.ping_ms >= 0:
 				net_status.text += tr("  ·  пинг %d мс") % game.net.ping_ms

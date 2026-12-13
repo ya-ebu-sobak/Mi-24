@@ -45,6 +45,7 @@ func _ready() -> void:
 		box.button_pressed = Scenery.saved(cfg, key)
 		box.disabled = OS.get_cmdline_user_args().has(Scenery.OPTIONS[key][1])
 		if box.disabled:
+			box.focus_mode = Control.FOCUS_NONE
 			box.button_pressed = false
 			box.tooltip_text = "Отключено при запуске игры"
 		box.toggled.connect(func(_on): _custom())
@@ -78,7 +79,10 @@ func _ready() -> void:
 func _update_display(panel_on: bool) -> void:
 	var display: CheckBox = details.flight_display
 	var forced := OS.get_cmdline_user_args().has("--flight-display")
+	if display.has_focus() and (not panel_on or forced):
+		preset.grab_focus()
 	display.disabled = not panel_on or forced
+	display.focus_mode = Control.FOCUS_NONE if display.disabled else Control.FOCUS_ALL
 	if forced:
 		display.set_pressed_no_signal(panel_on)
 	if not panel_on:

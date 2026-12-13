@@ -53,8 +53,11 @@ run_check atlas_menu ATLAS_MENU_OK
 run_check planning_clock PLANNING_OK --training-flights
 run_check planning_return PLANNING_RETURN_OK
 run_check snapshot_transport SNAPSHOT_OK
+run_check menu_navigation NAVIGATION_OK
+run_check lobby_fields LOBBY_FIELDS_OK
 run_check coop_lobby LOBBY_OK
 run_check delete_campaign DELETE_OK
+run_check height_grid GRID_OK --expect-grid
 run_check terrain_interrupt INTERRUPT_OK
 run_check split_loading SPLIT_LOADING_OK
 run_check split_preview SPLIT_PREVIEW_OK --split-preview=user://missing.hgt

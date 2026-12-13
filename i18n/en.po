@@ -979,3 +979,9 @@ msgstr "Could not load terrain"
 
 msgid "Балканы · Обзор в 3D"
 msgstr "Balkans · 3D view"
+
+msgid "Введите номер порта от 1 до 65535."
+msgstr "Enter a port number from 1 to 65535."
+
+msgid "Введите адрес хоста."
+msgstr "Enter the host address."

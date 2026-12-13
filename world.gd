@@ -6,6 +6,7 @@ const Scenery = preload("res://scenery.gd")
 # чтобы в мультиплеере у всех клиентов мир был одинаковый.
 
 const Terrain = preload("res://terrain.gd")
+const Heights = preload("res://height_grid.gd")
 
 const ROAD_HALF := 5.0
 const DECK_HALF := 6.5
@@ -272,12 +273,7 @@ func build(world_seed: int) -> void:
 	sun.light_color = Color("ffefd4")
 	sun.light_energy = 1.35
 	add_child(sun)
-	# рельеф
-	var n := Terrain.GRID_N
-	var hs := PackedFloat32Array()
-	hs.resize((n + 1) * (n + 1))
-	for i in n + 1:
-		Terrain.fill_grid_column(hs, i)
+	var hs := Heights.read()
 	# Сетка высот — источник истины для Terrain.surface() (юниты, дороги, мосты)
 	Terrain.set_grid(hs)
 	# кэш для чанков: Terrain.height дорог, чанки читают готовые высоты отсюда

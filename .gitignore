@@ -3,3 +3,6 @@
 
 # Godot editor crash snapshots
 *.tmp
+
+# Высоты для экспорта. Собираются в tools/import.sh
+/initial_heights.res

@@ -42,6 +42,10 @@ var _previous: Button
 var balkans
 var _balkans_button := Button.new()
 var _pages := {}
+var _navigation := preload("res://menu_navigation.gd").new()
+var _lobby := preload("res://lobby_fields.gd").new()
+var _status_key := ""
+var _status_name := ""
 var _bind_btns := {}
 var _save_list: VBoxContainer
 var _save_btn: Button
@@ -101,6 +105,7 @@ func _ready() -> void:
 	var panel := PanelContainer.new()
 	center.add_child(panel)
 	var root := VBoxContainer.new()
+	root.theme = _navigation.theme()
 	root.add_theme_constant_override("separation", 12)
 	panel.add_child(root)
 	root.add_child(_build_main())
@@ -114,7 +119,7 @@ func _ready() -> void:
 	root.add_child(_build_controls())
 	var graphics := preload("res://graphics_menu.gd").new()
 	_pages["graphics"] = graphics
-	graphics.back.connect(func(): _show("main"))
+	graphics.back.connect(_back)
 	root.add_child(graphics)
 	add_child(showroom)
 	showroom.closed.connect(func():
@@ -124,6 +129,7 @@ func _ready() -> void:
 	showroom.visibility_changed.connect(func():
 		if showroom.visible:
 			center.hide())
+	visibility_changed.connect(_navigation.enter.bind(_pages), CONNECT_DEFERRED)
 	_show("main")
 
 func _build_main() -> VBoxContainer:
@@ -197,6 +203,11 @@ func _open_region(center: Control) -> void:
 func _change_language(index: int) -> void:
 	var locale := "en" if index == 1 else "ru"
 	TranslationServer.set_locale(locale)
+	if not _status_key.is_empty():
+		_status.text = tr(_status_key) + _status_name
+	elif _status.visible:
+		# Остальные сводки относятся к предыдущему посещению страницы.
+		_status.text = ""
 	_ff_label_refresh()
 	if training:
 		training.update_clock(float(plan_map.state.get("war_clock", 0.0)))
@@ -253,22 +264,22 @@ func _build_coop() -> VBoxContainer:
 	_coop_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_coop_status.custom_minimum_size = Vector2(460, 0)
 	v.add_child(_coop_status)
-	_coop_back = btn("Назад", func():
-		if _join_btn.disabled:
-			cancel_join.emit()
-		else:
-			_show("main"))
+	for field in [_host_port, _join_port, _join_ip]:
+		_lobby.watch(field)
+	_coop_back = btn("Назад", _back)
 	v.add_child(_coop_back)
 	return v
 
 func show_lobby(waiting: bool, message: String) -> void:
+	_lobby.clear()
 	_show("coop")
 	visible = true
-	_host_btn.disabled = waiting
-	_join_btn.disabled = waiting
-	_host_role.disabled = waiting
+	for button in [_host_btn, _join_btn, _host_role]:
+		button.disabled = waiting
+		button.focus_mode = Control.FOCUS_NONE if waiting else Control.FOCUS_ALL
 	for field in [_join_ip, _join_port, _host_port]:
 		field.editable = not waiting
+		field.focus_mode = Control.FOCUS_NONE if waiting else Control.FOCUS_ALL
 	_coop_back.text = "Отменить подключение" if waiting else "Назад"
 	set_coop_status(message)
 	if waiting:
@@ -277,16 +288,19 @@ func show_lobby(waiting: bool, message: String) -> void:
 		_join_btn.grab_focus()
 
 func _host_coop() -> void:
-	var p := _host_port.text.strip_edges().to_int()
-	var port := clampi(p, 1, 65535) if p > 0 else 7777
-	host_requested.emit(port, _host_role.selected, _hard.button_pressed)
+	var port := _lobby.port(_host_port, _coop_status)
+	if port:
+		host_requested.emit(port, _host_role.selected, _hard.button_pressed)
 
 func _join_coop() -> void:
-	var p := _join_port.text.strip_edges().to_int()
-	join_requested.emit(_join_ip.text.strip_edges(), clampi(p, 1, 65535) if p > 0 else 7777)
+	var address := _lobby.address(_join_ip, _coop_status)
+	if not address.is_empty():
+		var port := _lobby.port(_join_port, _coop_status)
+		if port:
+			join_requested.emit(address, port)
 
 func set_coop_status(t: String) -> void:
-	if _coop_status != null:
+	if _coop_status != null and not _lobby.problem:
 		_coop_status.text = t
 
 func _build_campaign() -> VBoxContainer:
@@ -299,6 +313,7 @@ func _build_campaign() -> VBoxContainer:
 	_save_list = VBoxContainer.new()
 	_save_list.add_theme_constant_override("separation", 4)
 	var scroll := ScrollContainer.new()
+	_navigation.saves = scroll
 	scroll.follow_focus = true
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
@@ -314,7 +329,7 @@ func _build_campaign() -> VBoxContainer:
 	_del_btn = btn("Удалить все кампании", _delete_all)
 	_del_btn.custom_minimum_size = Vector2(320, 40)
 	v.add_child(_del_btn)
-	v.add_child(btn("Назад", func(): _show("main")))
+	v.add_child(btn("Назад", _back))
 	return v
 
 # Удаление всех кампаний с подтверждением вторым нажатием
@@ -328,7 +343,7 @@ func _delete_all() -> void:
 	var n: int = Campaign.delete_all_saves()
 	saves_deleted.emit()
 	_save_btn.visible = campaign_active
-	_status.text = tr("Удалено кампаний: %d.") % n if n > 0 else "Сохранений не было."
+	set_status(tr("Удалено кампаний: %d.") % n if n > 0 else "Сохранений не было.")
 	_refresh_saves()
 
 func _build_controls() -> VBoxContainer:
@@ -356,7 +371,7 @@ func _build_controls() -> VBoxContainer:
 	_comfort_row(v, "Общая громкость", _volume, cfg.get_value("comfort", "volume", 100))
 	_comfort_row(v, "Вибрация камеры", _vibration, cfg.get_value("comfort", "vibration", 100))
 	_apply_comfort(false)
-	v.add_child(btn("Назад", _controls_back))
+	v.add_child(btn("Назад", _back))
 	return v
 
 func _comfort_row(v: VBoxContainer, title: String, box: OptionButton, saved: Variant) -> void:
@@ -387,12 +402,23 @@ func _begin_bind(a: String) -> void:
 	if bindings != null:
 		bindings.begin_bind(a)
 
-func _controls_back() -> void:
-	if bindings != null:
+# Кнопка и Escape идут одним путём, в том числе при ожидании напарника.
+func _back() -> void:
+	var page := _navigation.page
+	if page == "coop":
+		if _join_btn.disabled:
+			cancel_join.emit()
+			return
+		_lobby.clear()
+	elif page == "ctr" and bindings:
 		bindings.cancel_bind()
-	_show("main")
+	elif page == "plan":
+		plan_back.emit()
+	if _navigation.PARENT.has(page):
+		_show(_navigation.PARENT[page])
 
 func _show(which: String) -> void:
+	_navigation.change(which, get_viewport().gui_get_focus_owner(), _pages)
 	for k in _pages:
 		_pages[k].visible = k == which
 	plan_open = which == "plan"   # из меню планирования война получает паузу (этап 7)
@@ -406,6 +432,7 @@ func _show(which: String) -> void:
 			_del_btn.text = "Удалить все кампании"
 	if which == "map" and strat_map != null:
 		strat_map.queue_redraw()
+	_navigation.enter(_pages)
 
 # Главное меню с начала: сбрасывает страницу на выбор режима (после «Выйти в меню»)
 func show_main() -> void:
@@ -420,7 +447,11 @@ func _refresh_saves() -> void:
 		h.add_theme_constant_override("separation", 4)
 		_save_list.add_child(h)
 		var b := btn(sname.replace("campaign_", tr("Кампания ")), _load_save.bind(sname))
-		b.custom_minimum_size = Vector2(250, 40)
+		b.custom_minimum_size = Vector2(370, 40)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.clip_text = true
+		b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		b.tooltip_text = b.text
 		h.add_child(b)
 		var m := btn("Карта", _open_map.bind(sname))
 		m.custom_minimum_size = Vector2(110, 40)
@@ -428,6 +459,8 @@ func _refresh_saves() -> void:
 		var lg := btn("Журнал", _open_log.bind(sname))
 		lg.custom_minimum_size = Vector2(110, 40)
 		h.add_child(lg)
+		for action in [b, m, lg]:
+			action.set_meta("save_name", sname)
 	if _save_list.get_child_count() == 0:
 		_save_list.add_child(lbl("Пока нет сохранений.", 13))
 	# В длинном списке прокручиваются только строки. Кнопки снизу остаются на месте.
@@ -442,7 +475,7 @@ func _load_save(sname: String) -> void:
 func _open_map(sname: String) -> void:
 	var c = Campaign.new()
 	if not c.load_save(sname):
-		set_status(tr("Не удалось открыть: ") + sname)
+		set_status("Не удалось открыть: ", sname)
 		return
 	_map_info.text = tr("%s · вылетов: %d · %s") % [sname.replace("campaign_", tr("Кампания ")), int(c.state.get("sorties", 0)), c.summary(true)]
 	strat_map.set_state(c.state, "")
@@ -452,13 +485,14 @@ func _open_map(sname: String) -> void:
 func _open_log(sname: String) -> void:
 	var c = Campaign.new()
 	if not c.load_save(sname):
-		set_status(tr("Не удалось открыть: ") + sname)
+		set_status("Не удалось открыть: ", sname)
 		return
 	_log_sides.set_campaign(c.state)
 	_log_info.text = tr("%s · записей: %d") % [sname.replace("campaign_", tr("Кампания ")), int(c.state.get("log_n", 0))]
 	var over_txt: String = Campaign.war_over_text(c.state, true)
 	if over_txt != "":
 		_log_info.text += "\n" + over_txt
+	_navigation.journal.scroll_vertical = 0
 	var txt := c.log_text()
 	_log_box.text = txt if txt != "" else "Пока ничего не произошло."
 	_show("log")
@@ -473,13 +507,14 @@ func _build_log() -> VBoxContainer:
 	_log_info.custom_minimum_size = Vector2(700, 0)
 	v.add_child(_log_info)
 	var sc := ScrollContainer.new()
+	_navigation.journal = sc
 	sc.custom_minimum_size = Vector2(860, 440)
 	v.add_child(sc)
 	_log_box = lbl("", 13)
 	_log_box.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_log_box.custom_minimum_size = Vector2(820, 0)
 	sc.add_child(_log_box)
-	v.add_child(btn("Назад", func(): _show("camp")))
+	v.add_child(btn("Назад", _back))
 	return v
 
 func _build_map() -> VBoxContainer:
@@ -494,7 +529,7 @@ func _build_map() -> VBoxContainer:
 	v.add_child(_map_info)
 	strat_map.custom_minimum_size = Vector2(860, 520)
 	v.add_child(strat_map)
-	v.add_child(btn("Назад", func(): _show("camp")))
+	v.add_child(btn("Назад", _back))
 	return v
 
 func _select(mode: int, save: String) -> void:
@@ -565,9 +600,7 @@ func _build_plan() -> VBoxContainer:
 		primary.set_corner_radius_all(4)
 		plan_launch_button.add_theme_stylebox_override(key, primary)
 	v.add_child(plan_launch_button)
-	v.add_child(btn("Назад", func():
-		plan_back.emit()
-		_show("camp")))
+	v.add_child(btn("Назад", _back))
 	return v
 
 # Окно создания кампании (этап 8 плана §11): ползунки усиления −5…+5 —
@@ -593,7 +626,7 @@ func _build_newcamp() -> VBoxContainer:
 	_new_slider(v, "army", "Стартовые армии (резерв в тылу)")
 	_new_slider(v, "terr", "Территория (контроль узлов у фронта)")
 	v.add_child(btn("Создать и в планирование", _create_campaign))
-	v.add_child(btn("Назад", func(): _show("camp")))
+	v.add_child(btn("Назад", _back))
 	return v
 
 # Шаг ускорения войны: ×1 → ×2 → ×4 → ×8 → ×16 → ×32 → ×64 (дальше не растёт)
@@ -613,11 +646,24 @@ func _toggle_training(on: bool) -> void:
 	plan_map.queue_redraw()
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not plan_open or not is_visible_in_tree() or not event is InputEventKey:
+	if not is_visible_in_tree() or not event is InputEventKey:
 		return
 	if not event.pressed or event.echo or event.alt_pressed or event.ctrl_pressed or event.meta_pressed:
 		return
-	if event.keycode == KEY_T or event.physical_keycode == KEY_T:
+	if _navigation.scroll_log(event.keycode):
+		get_viewport().set_input_as_handled()
+		return
+	if event.keycode == KEY_ESCAPE or event.physical_keycode == KEY_ESCAPE:
+		if not _navigation.PARENT.has(_navigation.page) or not _pages[_navigation.page].is_visible_in_tree():
+			return
+		get_viewport().set_input_as_handled()
+		if _del_arm:
+			_del_arm = false
+			_del_btn.text = "Удалить все кампании"
+		else:
+			_back()
+		return
+	if plan_open and (event.keycode == KEY_T or event.physical_keycode == KEY_T):
 		training_toggle.button_pressed = not training_toggle.button_pressed
 		get_viewport().set_input_as_handled()
 
@@ -693,8 +739,11 @@ func show_plan(st: Dictionary, info := "") -> void:
 func set_plan_data(st: Dictionary, info: String) -> void:
 	if plan_open:
 		var ended: bool = not st.get("over", {}).is_empty()
-		plan_launch_button.disabled = ended
-		plan_speed_button.disabled = ended
+		if plan_launch_button.disabled != ended or plan_speed_button.disabled != ended:
+			for button in [plan_launch_button, plan_speed_button]:
+				button.disabled = ended
+				button.focus_mode = Control.FOCUS_NONE if ended else Control.FOCUS_ALL
+			_navigation.enter(_pages)
 		if plan_map.editable == ended:
 			plan_map.set_editable(not ended)
 		plan_map.set_state(st, "")
@@ -707,8 +756,10 @@ func close_plan() -> void:
 	plan_open = false
 	visible = false
 
-func set_status(t: String) -> void:
-	_status.text = t
+func set_status(t: String, save_name := "") -> void:
+	_status_key = t if not save_name.is_empty() else ""
+	_status_name = save_name
+	_status.text = tr(t) + save_name if not save_name.is_empty() else t
 
 func lbl(t: String, s: int) -> Label:
 	var l := Label.new()
