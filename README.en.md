@@ -8,6 +8,10 @@ Download the [Windows build](https://github.com/ya-ebu-sobak/Mi-24/releases/tag/
 
 `godot -- --training-flights` shows two civilian pilots on scheduled routes between fictional airfields in the planning menu. Hover over the row to see flight time and landings. The schedule follows the campaign clock across reloads. It creates no aircraft in the world.
 
+## Returning to planning
+
+Returning from a flight adds one entry to the log and pauses the campaign clock. Choose **Save and pause** to write progress to disk. **Back** opens the campaign list without saving. A helicopter crash still triggers an automatic save.
+
 ## First session
 
 On builds with a language selector, choose **English** at the bottom of the main menu. The game remembers your choice. Russian is the default, and some campaign log entries and in-flight messages are still in Russian.

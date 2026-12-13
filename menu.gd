@@ -16,6 +16,7 @@ var _vibration := OptionButton.new()
 signal join_requested(ip: String, port: int)
 signal host_requested(port: int, seat: int, hard: bool)   # seat: Roles.Seat.* (этап 12: + командир)
 signal plan_launch(hard: bool)
+signal plan_back()
 signal campaign_created(eco: int, army: int, terr: int)
 signal commander_order(uid: int, order: String, goal)
 signal supply_prio(uid: int)
@@ -456,7 +457,9 @@ func _build_plan() -> VBoxContainer:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hb.add_child(save)
 	v.add_child(btn("ВЫЛЕТ", func(): plan_launch.emit(_hard.button_pressed)))
-	v.add_child(btn("Назад", func(): _show("camp")))
+	v.add_child(btn("Назад", func():
+		plan_back.emit()
+		_show("camp")))
 	return v
 
 # Окно создания кампании (этап 8 плана §11): ползунки усиления −5…+5 —

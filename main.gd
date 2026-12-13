@@ -68,6 +68,7 @@ func _ready() -> void:
 	menu.save_requested.connect(_on_campaign_save)
 	menu.saves_deleted.connect(_on_saves_deleted)
 	menu.plan_launch.connect(_on_plan_launch)
+	menu.plan_back.connect(_on_plan_back)
 	menu.campaign_created.connect(_on_campaign_created)
 	menu.commander_order.connect(_on_commander_order)
 	menu.supply_prio.connect(_on_supply_prio)
@@ -176,10 +177,17 @@ func _on_depot_requested(node_idx: int) -> void:
 		menu.set_status(tr("Командир: ") + err)
 	_push_campaign()
 
+# После возврата с базы «Назад» завершает сеанс, но оставляет кампанию для записи.
+func _on_plan_back() -> void:
+	if started:
+		to_menu()
+
 # «ВЫЛЕТ» из меню планирования: мир стартует/пересобирается по состоянию кампании
 func _on_plan_launch(hard: bool) -> void:
 	if campaign == null:
 		return
+	menu._ff_reset()
+	_ff_acc = 0.0
 	campaign.sortie_pending = true
 	menu.close_plan()
 	if not started:
@@ -336,13 +344,16 @@ func _on_saves_deleted() -> void:
 	if world._structs_root != null:
 		world.spawn_structures([])
 
+func _finish_sortie() -> void:
+	if campaign.sortie_pending:
+		campaign.last_losses = campaign.record_outcome(sim.targets, sim.opfor.take_shots())
+		campaign.sortie_pending = false
+
 func _on_campaign_save() -> void:
 	if campaign == null or net.is_client():
 		menu.set_status(tr("Итог вылета записывает хост кампании."))
 		return
-	if campaign.sortie_pending:
-		campaign.last_losses = campaign.record_outcome(sim.targets, sim.opfor.take_shots())
-		campaign.sortie_pending = false
+	_finish_sortie()
 	var dead: int = campaign.last_losses
 	var ok: bool = campaign.save()
 	_push_campaign()
@@ -538,6 +549,8 @@ func campaign_surrender() -> void:
 # и на своей территории», перегон вертолёта на ближайшую дружественную базу без
 # симуляции полёта (war_clock идёт, такты пачкой), затем снова меню планирования
 func campaign_return_to_planning() -> void:
+	if not started or menu.plan_open:
+		return
 	if campaign == null or net.is_client() or not campaign.war_over().is_empty():
 		return
 	if sim.heli == null or sim.heli.is_crashed:
@@ -547,6 +560,8 @@ func campaign_return_to_planning() -> void:
 	if not campaign.can_plan(hp, _war_live_regs()):
 		menu.set_status(tr("Возврат недоступен: вражеская территория или по вертолёту ведут огонь"))
 		return
+	# Завершаем вылет в памяти до перегона. Запись на диск остаётся явной.
+	_finish_sortie()
 	var dest: Vector2 = campaign.transit_dest(hp)
 	for sp in campaign.transit_home(hp):
 		_spawn_convoy_spec(sp)
@@ -587,8 +602,7 @@ var _crash_t := 0.0             # секунды с момента крушен�
 func _lost_return() -> void:
 	if campaign == null or net.is_client():
 		return
-	campaign.last_losses = campaign.record_outcome(sim.targets, sim.opfor.take_shots())
-	campaign.sortie_pending = false
+	_finish_sortie()
 	campaign.save()
 	_war_over_note()
 	campaign.refresh_tasks()

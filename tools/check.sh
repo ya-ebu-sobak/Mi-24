@@ -25,6 +25,7 @@ run_check save_integrity SAVE_OK
 run_check training_flights TRAINING_OK
 run_check training_flights TRAINING_OK --training-flights
 run_check planning_clock PLANNING_OK --training-flights
+run_check planning_return PLANNING_RETURN_OK
 run_check delete_campaign DELETE_OK
 run_check terrain_interrupt INTERRUPT_OK
 run_check observer_stream OBSERVER_OK
