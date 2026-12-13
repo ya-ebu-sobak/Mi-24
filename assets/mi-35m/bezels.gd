@@ -149,8 +149,8 @@ static func _controls(st: SurfaceTool) -> void:
 	# Оси кнопок в плоскостях двух наклонных площадок.
 	for row in [57, 76, 210, 243]:
 		var upper: bool = row < 100
-		var u := Vector3(-1, 0, 1).normalized() * 0.0065
-		var v := BRIDGE_NORMAL.cross(u.normalized()) * (-0.0035 if upper else -0.005)
+		var u := BRIDGE_RIGHT * (0.004 if upper else 0.0065)
+		var v := BRIDGE_DOWN * (0.004 if upper else 0.005)
 		for i in (2 if upper else 5):
 			var px := 31 + 21*i if upper else 33 + 24*i
 			_key(st, _bridge_point(px, row), u, v, row == 210 and i == 2, upper)
@@ -361,9 +361,9 @@ static func _rivet(st: SurfaceTool, center: Vector3, u: Vector3, v: Vector3, nor
 # Единый корпус перекрывает выступ снизу консоли. Все рёбра в одной плоскости.
 static func _grille(st: SurfaceTool) -> void:
 	var center := _bridge_point(82.5, 332) + BRIDGE_NORMAL * 0.003
-	var u := Vector3(-0.031, 0, 0.031)
-	var v := BRIDGE_NORMAL.cross(u.normalized()) * -0.013
-	var depth := u.cross(v).normalized() * 0.005
+	var u := BRIDGE_RIGHT * 0.044
+	var v := BRIDGE_DOWN * 0.013
+	var depth := -BRIDGE_NORMAL * 0.005
 	var corners := [-u-v, u-v, u+v, v-u]
 	for i in 4:
 		var a: Vector3 = center + corners[i]
@@ -378,18 +378,21 @@ static func _grille(st: SurfaceTool) -> void:
 		var h := v * 0.79
 		_quad(st, p-w-h, p+w-h, p+w+h, p-w+h, Color("393b3e"))
 
-# В плане 45° к обеим стенкам. При наклоне на 35° верх дальше от пилота.
-const PITCH := 35.0
-const RISE := sqrt(2.0) * tan(deg_to_rad(PITCH))
-const BRIDGE_NORMAL := Vector3(-1, RISE, -1) / sqrt(2.0 + RISE * RISE)
+# Поворачиваем прямоугольник на 45° в плане, затем наклоняем вокруг верхней кромки.
+# В осях модели низ идёт к креслу поровну по X и Z. Сдвиг только по Z даёт перекос.
+const BRIDGE_PITCH := deg_to_rad(35.0)
+const BRIDGE_RIGHT := Vector3(-1, 0, 1) / sqrt(2.0)
+const TO_SEAT := Vector3(-1, 0, -1) / sqrt(2.0)
+const BRIDGE_DOWN := Vector3.DOWN * cos(BRIDGE_PITCH) + TO_SEAT * sin(BRIDGE_PITCH)
+const BRIDGE_NORMAL := TO_SEAT * cos(BRIDGE_PITCH) + Vector3.UP * sin(BRIDGE_PITCH)
 const BRIDGE_SIZE := Vector2(165, 378)
-const BRIDGE_TOP := Vector3(0.483, -0.28261, 3.751)
+const BRIDGE_TOP := Vector3(0.483, -0.28261, 3.710)
 
 # Положение кнопок и рисунка задаётся в одной системе координат исходного SVG.
 static func _bridge_point(px: float, py: float) -> Vector3:
-	var dx := px / BRIDGE_SIZE.x * 0.100
-	var dy := py / BRIDGE_SIZE.y * 0.182
-	return BRIDGE_TOP + Vector3(-dx, -dy, dx - RISE * dy)
+	var dx := px / BRIDGE_SIZE.x * 0.100 * sqrt(2.0)
+	var dy := py / BRIDGE_SIZE.y * 0.182 / cos(BRIDGE_PITCH)
+	return BRIDGE_TOP + BRIDGE_RIGHT * dx + BRIDGE_DOWN * dy
 
 static func _bridge(body: MeshInstance3D, st: SurfaceTool) -> void:
 	var panel := SurfaceTool.new()
@@ -404,23 +407,29 @@ static func _bridge(body: MeshInstance3D, st: SurfaceTool) -> void:
 		var uv: Vector2 = Vector2(1.286, 0.015) + BRIDGE_SIZE * coords[index] * 0.00075
 		panel.set_uv(uv / Vector2(1.472, 0.6))
 		panel.add_vertex(corners[index])
-	# Рамка и винты в той же плоскости, что и сама панель.
-	var u := (b - a).normalized()
+	# Цельный кант с фаской. Соседние полоски сходятся в общей вершине на углу.
 	var normal := BRIDGE_NORMAL
-	var v := normal.cross(u)
-	for edge in [[a, b], [b, c], [c, d], [d, a]]:
-		var start: Vector3 = edge[0] + normal * 0.001
-		var end: Vector3 = edge[1] + normal * 0.001
-		var width := (end - start).normalized().cross(normal) * 0.003
-		_quad(st, start-width, end-width, end+width, start+width, Color("161719"))
-		_rivet(st, start.lerp((a+c)*0.5, 0.085), u, v, normal)
-	# Боковина закрывает ручки прежней консоли до стыка с центральным щитком.
+	var center := (a + c) * 0.5
+	var lip := normal * 0.0015
+	for i in 4:
+		var start: Vector3 = corners[i]
+		var end: Vector3 = corners[(i + 1) % 4]
+		var bevel := Color("444547") if i in [0, 3] else Color("252628")
+		var s := start.lerp(center, 0.018) + lip
+		var e := end.lerp(center, 0.018) + lip
+		_quad(st, start, end, e, s, bevel)
+		_quad(st, s, e, end.lerp(center, 0.041) + lip, start.lerp(center, 0.041) + lip, Color("161719"))
+		_rivet(st, start.lerp(center, 0.115), BRIDGE_RIGHT, -BRIDGE_DOWN, normal)
+	# Торцы сходятся у боковой стенки и края центрального щитка.
 	var top := Vector3(b.x, -0.354, 3.856)
-	var back := b + Vector3.BACK * 0.025
+	var back := b + Vector3.BACK * 0.039
 	var seam := Vector3(0.31948, -0.47269, 3.836)
-	var foot := Vector3(0.303, -0.600, 3.740)
-	var base := Vector3(0.486, -0.600, 3.575)
-	_quad(st, a, d, d + Vector3.RIGHT * 0.008, a + Vector3.RIGHT * 0.008, Color("16171a"))
+	var foot := Vector3(0.303, -0.548, 3.740)
+	var base := Vector3(0.486, -0.548, 3.575)
+	var wall := Vector3(0.486, d.y, 3.575)
+	_quad(st, a, d, wall, Vector3(wall.x, a.y, 3.64), Color("191a1d"))
+	for point in [d, base, wall]:
+		st.add_vertex(point)
 	_quad(st, c, b, back, top, Color("191a1d"))
 	st.set_color(Color("191a1d"))
 	for p in [c, top, seam]:
@@ -429,7 +438,7 @@ static func _bridge(body: MeshInstance3D, st: SurfaceTool) -> void:
 	st.set_color(Color("202225"))
 	for p in [c, base, d]:
 		st.add_vertex(p)
-	_quad(st, a, b, back, a + Vector3.BACK * 0.106, Color("24262a"))
+	_quad(st, a, b, back, a + Vector3.BACK * 0.058, Color("25272a"))
 	var mat := StandardMaterial3D.new()
 	mat.albedo_texture = load("res://assets/mi-35m/front_panel.svg")
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -443,11 +452,11 @@ static func _bridge(body: MeshInstance3D, st: SurfaceTool) -> void:
 	_bridge_knobs(st)
 
 static func _bridge_knobs(st: SurfaceTool) -> void:
-	for x in [63, 115]:
+	for x in [62, 108]:
 		var center := _bridge_point(x, 144)
 		var normal := BRIDGE_NORMAL
-		var u := Vector3(-1,0,1).normalized()
-		var v := normal.cross(u)
+		var u := BRIDGE_RIGHT
+		var v := -BRIDGE_DOWN
 		var tip := center + normal * 0.012
 		for i in 32:
 			var a := u.rotated(normal, TAU*i/32) * 0.012
@@ -460,5 +469,5 @@ static func _bridge_knobs(st: SurfaceTool) -> void:
 				st.add_vertex(p)
 		var line := v.rotated(normal, 0.18 if x < 100 else 0.7) * 0.010
 		var w := normal.cross(line)*0.1
-		tip += normal*0.0013
+		tip += normal*0.0017
 		_quad(st, tip-w, tip+w, tip+w+line, tip-w+line, Color("c5baa0"))

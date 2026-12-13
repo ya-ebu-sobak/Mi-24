@@ -60,9 +60,6 @@ void fragment() {
 		uv = vec2(0.95, 0.18) + vec2(dot(delta, vec3(-0.9345, 0.0, -0.356)),
 			dot(delta, vec3(0.129, -0.932, -0.332)));
 	}
-	if (left_panel) {
-		uv = vec2(1.286, 0.015) + (vec2(0.4902, -0.28261) - p.xy) * vec2(1.16, 1.2) * 0.75;
-	}
 	uv /= vec2(1.472, 0.6);
 	vec3 paint = texture(finish, uv).rgb;
 	float grain = fract(52.982 * fract(dot(floor(p.xy * 2400.0), vec2(0.06711, 0.00584))));
@@ -71,20 +68,10 @@ void fragment() {
 		paint = graphite * 0.60;
 		grain = fract(dot(floor(p.yz * 2100.0), vec2(0.7549, 0.5698)));
 	}
-	if (left_panel && p.y < -0.594) {
+	// Рисунок левой консоли уже есть на отдельной накладке Bridge.
+	// На прежней поверхности за ней оставляем только тёмную подложку.
+	if (left_panel) {
 		paint = graphite * 0.58;
-	}
-	if (left_panel && p.y > -0.44 && p.y < -0.39 && gap < -0.005) {
-		// Центры верхних граней двух восьмигранных ручек в исходной сетке.
-		vec3 d = p - (p.x > 0.41 ? vec3(0.43015, -0.41265, 3.79553)
-			: vec3(0.38954, -0.41816, 3.81846));
-		if (length(d) < 0.02) {
-			float stripe = abs(d.x + (p.x > 0.41 ? -0.18 : 0.42) * d.y);
-			paint = mix(graphite * 2.0, graphite * 0.42, smoothstep(0.011, 0.016, length(d)));
-			if (d.y > -0.002 && stripe < 0.0014) {
-				paint = vec3(0.73, 0.68, 0.57);
-			}
-		}
 	}
 	if (floor_plate) {
 		vec2 mat = abs(vec2(abs(p.x) - 0.126, p.z - 3.82));

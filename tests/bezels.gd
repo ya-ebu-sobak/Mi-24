@@ -32,18 +32,8 @@ func _initialize() -> void:
 		var surface := TriangleMesh.new()
 		var bridge: PackedVector3Array = body.get_node("Bridge").mesh.get_faces()
 		assert(bridge.size() == 6)
-		# В плане обе стороны под 45°, боковые края не уходят вправо.
-		for pair in [[0, 1], [5, 2]]:
-			var span := bridge[pair[1]] - bridge[pair[0]]
-			assert(absf(span.y) < 0.00011 and absf(span.x + span.z) < 0.00011 and span.x < -0.095)
-		for pair in [[0, 5], [1, 2]]:
-			var edge := bridge[pair[1]] - bridge[pair[0]]
-			assert(absf(edge.x) < 0.00011 and edge.y < -0.17 and edge.z < -0.17)
-		# Наклон измеряем по нормали: проекция только на YZ завышает угол.
-		var plane := Plane(bridge[0], bridge[1], bridge[2])
-		assert(absf(rad_to_deg(asin(absf(plane.normal.y))) - 35.0) < 0.1)
-		assert(absf(plane.distance_to(bridge[5])) < 0.0001)
-		_check_bridge_clearance(body.mesh, bridge)
+		_check_bridge_shape(bridge)
+		_check_bridge_clearance(body.mesh, bridge, faces.slice(front))
 		assert(surface.create_from_faces(bridge))
 		_check_grille(surface, faces, end_keys)
 		for key in 47:
@@ -108,16 +98,46 @@ func _check_grille(surface: TriangleMesh, faces: PackedVector3Array, start: int)
 			assert(absf(absf(plane.distance_to(point)) - 0.00096) < 0.00015)
 			assert(surface.intersect_segment(point, point+normal*0.008).is_empty())
 
-# Из штатного положения глаз при взгляде влево и вниз исходная сетка
-# не должна заслонять углы, кромки и середину новой панели.
-func _check_bridge_clearance(mesh: Mesh, bridge: PackedVector3Array) -> void:
+# Глаза в осях модели при повороте головы на 0,9 рад влево и 0,55 рад вниз.
+const PILOT_EYE := Vector3(0.14905, 0.13253, 3.42627)
+
+func _check_bridge_shape(bridge: PackedVector3Array) -> void:
+	var across := bridge[1] - bridge[0]
+	var down := bridge[5] - bridge[0]
+	assert(across.is_equal_approx(bridge[2] - bridge[5]))
+	assert(absf(across.y) < 0.0001 and absf(across.x + across.z) < 0.0001 and across.x < -0.095)
+	assert(down.y < -0.17 and down.z < 0)
+	# При правильной нормали сама панель всё ещё может быть косым параллелограммом.
+	assert(absf(across.normalized().dot(down.normalized())) < 0.001, "Перекос левой панели")
+	assert(absf(rad_to_deg(down.angle_to(Vector3.DOWN)) - 35.0) < 0.1)
+	# Проверяем обе кромки с перспективой. Угол не зависит от масштаба изображения.
+	var view := (Basis(Vector3.UP, PI) * Basis.from_euler(Vector3(-0.55, 0.9, 0))).transposed()
+	for i in [0, 1]:
+		var a := view * (bridge[i] - PILOT_EYE)
+		var b := view * (bridge[i] + down - PILOT_EYE)
+		assert(a.z < 0 and b.z < 0)
+		var edge := Vector2(b.x, b.y) / -b.z - Vector2(a.x, a.y) / -a.z
+		assert(absf(rad_to_deg(edge.angle_to(Vector2.UP))) < 5.0, "Боковой наклон из кресла")
+
+# Проверяем обзор при стандартном, центральном, поднятом и боковом положении глаз.
+func _check_bridge_clearance(mesh: Mesh, bridge: PackedVector3Array, trim: PackedVector3Array) -> void:
 	var surface := TriangleMesh.new()
 	assert(surface.create_from_faces(mesh.get_faces()))
-	# Поворот головы на 0,9 рад влево, вниз до штатного упора (0,55 рад).
-	var eye := Vector3(0.14905, 0.13253, 3.42627)
+	var eyes := [PILOT_EYE, Vector3(0.028, 0.21, 3.45), Vector3(0.024, 0.235, 3.355), Vector3(0.249, 0.118, 3.38)]
 	for i in 11:
 		var top := bridge[0].lerp(bridge[1], i / 10.0)
 		var bottom := bridge[5].lerp(bridge[2], i / 10.0)
 		for j in 19:
 			var p := top.lerp(bottom, j / 18.0)
-			assert(surface.intersect_segment(eye, p + eye.direction_to(p) * 0.002).is_empty(), "Заслонена панель %s" % p)
+			for eye: Vector3 in eyes:
+				var end := p + eye.direction_to(p) * 0.002
+				assert(surface.intersect_segment(eye, end).is_empty(), "Заслонена панель %s" % p)
+	# Консоль может заслонять деления даже без пересечения сеток.
+	const Bezels = preload("res://assets/mi-35m/bezels.gd")
+	var cover := TriangleMesh.new()
+	assert(cover.create_from_faces(bridge + trim))
+	for dial: Vector3 in Bezels.PLATES + Bezels.DIALS:
+		for tick in 48:
+			var p := Bezels._point(dial, Vector2.from_angle(TAU * tick / 48) * 36.9, 5.0)
+			for eye: Vector3 in eyes:
+				assert(cover.intersect_segment(eye, p).is_empty(), "Заслонена шкала %s" % dial)

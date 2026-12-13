@@ -95,6 +95,13 @@
   <path d="M-34 0H34M0 -34V-10M0 10V34" stroke="#e9debd" stroke-width="1.5"/>
   <circle r="4" fill="#191a1c" stroke="#e9debd"/>
  </g>
+ <g id="knob-scale" transform="scale(1 1.46)">
+  <circle cy="1.5" r="15.6" fill="#101114"/>
+  <circle r="14.7" stroke="#535454" stroke-width=".7" fill="#242528"/>
+  <path d="M-14.72 8.5A17 17 0 1 1 14.72 8.5" fill="none" stroke="#c2beaf" stroke-width="1.9" stroke-dasharray="1 3.4"/>
+  <path d="M-17 9l3 -1.6M-17 -9l3 1.6M0 -20v4M17 -9l-3 1.6M17 9l-3 -1.6" stroke="#d5cfb6" stroke-width="1.5"/>
+  <path d="M-12 15h5m14 0h5m-2.5 -2.5v5" stroke="#bbb7a8" stroke-width="1.2"/>
+ </g>
  <use xlink:href="#dial" transform="translate(152 500) scale(.76)"/><use xlink:href="#hand" transform="translate(152 500) rotate(-10)"/>
  <use xlink:href="#dial" x="239" y="465"/><use xlink:href="#hand" transform="translate(239 465) rotate(45)"/>
  <use xlink:href="#dial" transform="translate(347 507) scale(.9)"/><use xlink:href="#sector" transform="translate(347 507) scale(.9)"/><use xlink:href="#hand" transform="translate(347 507) rotate(25)"/>
@@ -163,13 +170,26 @@
  </g>
  <!-- Левая консоль. Масштаб меньше, чем у шкал на основной панели. -->
  <g transform="translate(1286 15) scale(.75)">
-  <rect x="-8" y="-20" width="256" height="390" fill="url(#paint)"/>
+  <rect x="-8" y="-20" width="256" height="410" fill="url(#paint)"/>
   <g>
    <rect x="16" y="43" width="51" height="46" rx="6" fill="#191a1e" stroke="#636467"/>
+   <path d="M41.5 46V86M19 66.5H64" stroke="#555658" stroke-width=".9"/>
+   <!-- Табличка и деления нанесены по тем же координатам, что и объёмные детали. -->
+   <rect x="81" y="44" width="65" height="43" rx="3" fill="#202124" stroke="#545557"/>
+   <path d="M91 53H136M91 77H136" stroke="#86877d" stroke-width=".8"/>
+   <path transform="translate(5 0)" d="M99 61H94V70H99 M102 61V70H107V66H102M102 61H107V66 M115 61H110V70H115M110 65H114 M117 61H124M120.5 61V70" fill="none" stroke="#d2cebd" stroke-width="1.25"/>
+   <path d="M24 32h34M24 97h34M90 95h45" stroke="#c8c2af" stroke-width="2" stroke-dasharray="1 2 6 3 3 3"/>
    <path d="M35 110H112Q116 110 118 112.74L143 146.97Q145 149.71 145.5 153L148.22 170.99Q149.28 178 142 178H35Q28 178 28 171V117Q28 110 35 110Z" fill="#191a1e" stroke="#636467"/>
+   <use xlink:href="#knob-scale" x="62" y="144"/>
+   <use xlink:href="#knob-scale" x="108" y="144"/>
    <rect x="18" y="191" width="130" height="84" rx="6" fill="#424448" stroke="#141517" stroke-width="2"/>
+   <path d="M24 227h114" stroke="#c5c3b7" stroke-width="2" stroke-dasharray="3 2 2 1.5 5 2 2.5 6"/>
    <path d="M32 264h100" stroke="#151617" stroke-width="7" stroke-dasharray="3 3"/>
-   <use xlink:href="#bolt" x="13" y="284"/><use xlink:href="#bolt" x="145" y="285"/>
+   <path d="M30 299h105" stroke="#676860" stroke-width="1.4"/>
+   <path d="M32 300h103" stroke="#141518" stroke-width="2"/>
+   <path d="M7 80v18m0 2v4m121 -94h8m3 0h4m15 187v13M32 366h15m3 0h5" stroke="#87816f" stroke-width=".8"/>
+   <use xlink:href="#bolt" transform="translate(20 288) scale(.79 1.15)"/>
+   <use xlink:href="#bolt" transform="translate(145 288) scale(.79 1.15)"/>
   </g>
  </g>
 </svg>
