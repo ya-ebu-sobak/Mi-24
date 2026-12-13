@@ -171,11 +171,11 @@ func _build_main() -> VBoxContainer:
 	_balkans_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	worlds.add_child(_balkans_button)
 	v.add_child(worlds)
-	v.add_child(btn("Присоединиться к кооп игре…", func(): _show("coop")))
+	v.add_child(btn("Совместная игра…", func(): _show("coop")))
 	v.add_child(btn("Настройки управления…", func(): _show("ctr")))
 	v.add_child(btn("Графика…", func(): _show("graphics")))
 	v.add_child(btn("Выход", func(): get_tree().quit()))
-	var hint := lbl("Случайная битва — полигон с несколькими своими и вражескими полками.\nВ коопе мир задаёт хост: клиент выбирает любой режим, подключается через F1\nи получает полки/кампанию от хоста.", 13)
+	var hint := lbl("На Ми-35М можно летать, а Су-25СМ3 и Су-30 — осмотреть на стоянке.\nСоздать игру или подключиться можно в «Совместной игре» или по F1 в полёте.\nTab и стрелки · выбор      Enter · открыть      Esc · назад", 13)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(hint)
 	var language := OptionButton.new()
@@ -220,7 +220,7 @@ func _build_coop() -> VBoxContainer:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	_pages["coop"] = v
-	v.add_child(lbl("Кооп игра", 26))
+	v.add_child(lbl("Совместная игра", 26))
 	# --- хост: создаёт игру и выбирает своё место в кабине
 	v.add_child(lbl("Создать игру (хост)", 18))
 	v.add_child(lbl("Хост задаёт мир и выбирает место: пилот или стрелок.", 14))

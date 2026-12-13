@@ -2,6 +2,7 @@ extends Control
 
 # Географическая карта без границ. Долгота идёт вправо, широта — вверх.
 signal picked(lonlat: Vector2)
+signal resume
 
 var _background: Texture2D
 const BOUNDS := preload("res://balkans/relief.gd").BOUNDS
@@ -36,20 +37,29 @@ const RANGES := {
 var _location := BOUNDS.get_center()
 var _heading := 0.0
 var _marker: Node2D
+var cursor := preload("res://balkans/pin.gd").new()
 var _layout_at := Vector2(-100, -100)
 
 func _ready() -> void:
+	focus_mode = FOCUS_ALL
+	focus_entered.connect(queue_redraw)
+	focus_exited.connect(func():
+		cursor.reset(_location)
+		queue_redraw())
 	mouse_default_cursor_shape = CURSOR_CROSS
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_marker = Node2D.new()
 	add_child(_marker)
 	_marker.draw.connect(_draw_marker)
+	add_child(cursor)
+	cursor.reset(_location)
 	resized.connect(_place_marker)
 	_place_marker()
 
 func set_view(lonlat: Vector2, heading_degrees: float) -> void:
 	_location = lonlat.clamp(BOUNDS.position, BOUNDS.end)
 	_heading = heading_degrees
+	cursor.reset(_location)
 	_place_marker()
 
 func map_rect() -> Rect2:
@@ -75,6 +85,21 @@ func _has_point(point: Vector2) -> bool:
 func _gui_input(event: InputEvent) -> void:
 	if event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
+	if event is InputEventKey and event.pressed and has_focus():
+		var key: Key = event.physical_keycode if event.physical_keycode else event.keycode
+		if cursor.move_key(event, BOUNDS):
+			_place_cursor()
+		elif key == KEY_HOME:
+			cursor.reset(_location)
+		elif key in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE] and not event.echo:
+			if cursor.visible:
+				picked.emit(cursor.point)
+			else:
+				resume.emit()
+		else:
+			return
+		accept_event()
+		return
 	var point: Vector2
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 		point = event.position
@@ -87,9 +112,15 @@ func _gui_input(event: InputEvent) -> void:
 		picked.emit(_location)
 		accept_event()
 
+func _place_cursor() -> void:
+	cursor.position = point_for(cursor.point)
+	cursor.queue_redraw()
+
 func _place_marker() -> void:
 	if not _marker:
 		return
+	if cursor.visible:
+		_place_cursor()
 	_marker.position = point_for(_location)
 	_marker.rotation_degrees = _heading
 	_marker.scale = Vector2.ONE * clampf(map_rect().size.x / 720.0, 0.84, 1.26)
@@ -113,6 +144,8 @@ func _draw() -> void:
 	if not _background:
 		_background = load("res://balkans/data/overview.png")
 	draw_texture_rect(_background, rect, false)
+	if has_focus():
+		draw_rect(rect.grow(3.0), Color("8fe5de"), false, 2.0)
 	var pt := clampi(roundi(rect.size.x * 0.020), 13, 19)
 	_grid(rect, maxi(10, pt - 4))
 	_names(SEAS, pt - 2, Color("e6fcf6"), Color("1039529e"))

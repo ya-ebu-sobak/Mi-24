@@ -74,8 +74,10 @@ func _run() -> void:
 	assert(initial == root.gui_get_focus_owner())
 	var selector := menu.find_child("Language", true, false) as OptionButton
 	for english in [false, true]:
-		for route in [["Графика…", "graphics"], ["Настройки управления…", "ctr"], ["Присоединиться к кооп игре…", "coop"]]:
+		for route in [["Графика…", "graphics"], ["Настройки управления…", "ctr"], ["Совместная игра…", "coop"]]:
 			var button := _button(route[0])
+			if route[1] == "coop":
+				assert(button.tr(button.text) == ("Co-op…" if english else "Совместная игра…"))
 			button.grab_focus()
 			await _key(KEY_ENTER)
 			_expect(route[1])
