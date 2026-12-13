@@ -37,6 +37,8 @@ var campaign_active := false    # хост ведёт кампанию — по�
 var _hard: CheckBox
 var showroom := preload("res://showroom/showroom.gd").new()
 var _inspect := Button.new()
+var _inspect_30 := Button.new()
+var _previous: Button
 var _pages := {}
 var _bind_btns := {}
 var _save_list: VBoxContainer
@@ -114,7 +116,8 @@ func _ready() -> void:
 	add_child(showroom)
 	showroom.closed.connect(func():
 		center.show()
-		_inspect.grab_focus())
+		if _previous:
+			_previous.grab_focus())
 	showroom.visibility_changed.connect(func():
 		if showroom.visible:
 			center.hide())
@@ -135,6 +138,7 @@ func _build_main() -> VBoxContainer:
 	v.add_child(_hard)
 	v.add_child(lbl("Машина:", 14))
 	var aircraft_row := HBoxContainer.new()
+	aircraft_row.custom_minimum_size.x = 680
 	aircraft_row.add_theme_constant_override("separation", 10)
 	aircraft_row.add_child(_aircraft_option())
 	_inspect.name = "InspectAircraft"
@@ -142,6 +146,11 @@ func _build_main() -> VBoxContainer:
 	_inspect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_inspect.pressed.connect(_inspect_aircraft.bind(Aircraft.Id.SU25))
 	aircraft_row.add_child(_inspect)
+	_inspect_30.name = "InspectExterior"
+	_inspect_30.text = "Осмотреть Су-30"
+	_inspect_30.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_inspect_30.pressed.connect(_inspect_aircraft.bind(Aircraft.Id.SU30))
+	aircraft_row.add_child(_inspect_30)
 	v.add_child(aircraft_row)
 	v.add_child(btn("Случайная битва", func(): _select(Mode.BATTLE, "")))
 	v.add_child(btn("Кампания…", func(): _show("camp")))
@@ -604,6 +613,7 @@ func _ff_label_refresh() -> void:
 func _inspect_aircraft(id: int) -> void:
 	var path: String = Aircraft.info(id).get("showroom", "")
 	if not path.is_empty() and _pages.main.is_visible_in_tree():
+		_previous = _inspect_30 if id == Aircraft.Id.SU30 else _inspect
 		showroom.open(path)
 
 func _aircraft_option() -> OptionButton:
@@ -614,7 +624,7 @@ func _aircraft_option() -> OptionButton:
 		ob.add_item(Aircraft.title(id) if ready else Aircraft.info(id).preview_title, id)
 		ob.set_item_disabled(ob.item_count - 1, not ready and not Aircraft.info(id).has("showroom"))
 	ob.selected = ob.get_item_index(Aircraft.current)
-	ob.custom_minimum_size = Vector2(320, 40)
+	ob.custom_minimum_size = Vector2(264, 40)
 	ob.item_selected.connect(func(idx: int):
 		var id := ob.get_item_id(idx)
 		if not Aircraft.is_ready(id):
