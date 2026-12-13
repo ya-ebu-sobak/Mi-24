@@ -4,6 +4,16 @@
 
 Download the [Windows build](https://github.com/ya-ebu-sobak/Mi-24/releases/tag/windows) or open `project.godot` in Godot 4.7 and press **F5**.
 
+## Explore the Balkans
+
+Choose **Balkans · 3D view** in the main menu to start above the [Bay of Kotor](docs/balkans/kotor-en.jpg). Press **M** and click a spot on the [map](docs/balkans/atlas-en.jpg). Keys **1–8** take you to eight views, including [Split](docs/balkans/split.jpg) and the [Alps](docs/balkans/alps.jpg).
+
+- Drag with the left mouse button or use the arrows to look around. Move with **WASD** and hold **Shift** to move faster. Adjust height with the wheel or **Q** and **E**.
+- Press **Space** to start or pause a flyover. **H** hides the controls. **Esc** closes the map, then returns to the main menu.
+- For slower computers, open the map and click **Terrain detail**. Low detail shortens the view distance while keeping text sharp.
+
+The build includes [NOAA terrain](tools/relief/SOURCES.md) and loads it only when you open the viewer. Local distances and heights use a 1∶1 scale. Grid points are roughly 300–460 m apart. Shorelines are approximate, fields and forests are illustrative, and some small islands, lakes and rivers are missing. The camera stops 37.5 km from the grid boundary. This separate landscape has no cities or traffic. Campaigns and saves stay unchanged.
+
 ## Inspect the Su-30
 
 Choose **Inspect Su-30** next to the aircraft list. Press **1–4** for the [overview](studies/su30/overview-en.jpg), [side](studies/su30/side.jpg), [top](studies/su30/above.jpg) and [rear](studies/su30/rear.jpg) views. Drag or use the arrow keys to orbit and scroll to zoom. **H** hides the controls, **R** resets the view and **Esc** returns to the menu.

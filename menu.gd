@@ -39,6 +39,8 @@ var showroom := preload("res://showroom/showroom.gd").new()
 var _inspect := Button.new()
 var _inspect_30 := Button.new()
 var _previous: Button
+var balkans
+var _balkans_button := Button.new()
 var _pages := {}
 var _bind_btns := {}
 var _save_list: VBoxContainer
@@ -102,6 +104,7 @@ func _ready() -> void:
 	root.add_theme_constant_override("separation", 12)
 	panel.add_child(root)
 	root.add_child(_build_main())
+	_balkans_button.pressed.connect(_open_region.bind(center))
 	root.add_child(_build_coop())
 	root.add_child(_build_campaign())
 	root.add_child(_build_map())
@@ -153,7 +156,15 @@ func _build_main() -> VBoxContainer:
 	aircraft_row.add_child(_inspect_30)
 	v.add_child(aircraft_row)
 	v.add_child(btn("Случайная битва", func(): _select(Mode.BATTLE, "")))
-	v.add_child(btn("Кампания…", func(): _show("camp")))
+	var worlds := HBoxContainer.new()
+	worlds.add_theme_constant_override("separation", 10)
+	var campaign := btn("Кампания…", func(): _show("camp"))
+	campaign.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	worlds.add_child(campaign)
+	_balkans_button.text = "Балканы · Обзор в 3D"
+	_balkans_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	worlds.add_child(_balkans_button)
+	v.add_child(worlds)
 	v.add_child(btn("Присоединиться к кооп игре…", func(): _show("coop")))
 	v.add_child(btn("Настройки управления…", func(): _show("ctr")))
 	v.add_child(btn("Графика…", func(): _show("graphics")))
@@ -169,6 +180,19 @@ func _build_main() -> VBoxContainer:
 	language.item_selected.connect(_change_language)
 	v.add_child(language)
 	return v
+
+# Не загружаем карту, шейдеры и рельеф при обычном запуске игры.
+func _open_region(center: Control) -> void:
+	if balkans or not _pages.main.is_visible_in_tree():
+		return
+	balkans = load("res://balkans/atlas.gd").new()
+	balkans.closed.connect(func():
+		balkans = null
+		center.show()
+		if _pages.main.is_visible_in_tree():
+			_balkans_button.grab_focus())
+	center.hide()
+	add_child(balkans)
 
 func _change_language(index: int) -> void:
 	var locale := "en" if index == 1 else "ru"
