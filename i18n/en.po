@@ -616,3 +616,24 @@ msgstr "Lakeside"
 
 msgid "%s · посадок %d · налёт %d мин"
 msgstr "%s · landings %d · flight time %d min"
+
+msgid "Кампания не сохранена"
+msgstr "Unsaved campaign"
+
+msgid "Сохранить и подключиться"
+msgstr "Save and Join"
+
+msgid "Отмена"
+msgstr "Cancel"
+
+msgid "Сохранить кампанию перед подключением к другой игре?"
+msgstr "Save your campaign before joining another game?"
+
+msgid "Запись не удалась. Повторите попытку или отмените подключение."
+msgstr "Save failed. Try again or cancel joining."
+
+msgid "Отменить подключение"
+msgstr "Cancel connection"
+
+msgid "Кооп: хост не прислал мир вовремя"
+msgstr "Co-op: timed out waiting for the host's world"

@@ -18,6 +18,7 @@ var sim
 var world
 var roles
 var net
+var join_dialog
 var view
 var menu                           # menu.gd — главное меню (стартовый экран)
 var campaign:
@@ -46,6 +47,8 @@ func _ready() -> void:
 	view = View.new()
 	add_child(view)
 	net = Net.new()
+	net.name = "Net"
+	net.sim = sim
 	add_child(net)
 	view.net = net
 	net.view = view
@@ -63,7 +66,11 @@ func _ready() -> void:
 	menu.retry_save.reparent(view.hud, false)
 	menu.retry_save.pressed.connect(_retry_save)
 	menu.mode_selected.connect(_on_mode_selected)
-	menu.join_requested.connect(_on_menu_join)
+	join_dialog = preload("res://coop_join.gd").new()
+	add_child(join_dialog)
+	join_dialog.join_requested.connect(_connect_to_host)
+	menu.join_requested.connect(join_coop)
+	menu.cancel_join.connect(leave_coop)
 	menu.host_requested.connect(_on_menu_host)
 	menu.save_requested.connect(_on_campaign_save)
 	menu.saves_deleted.connect(_on_saves_deleted)
@@ -77,7 +84,9 @@ func _ready() -> void:
 	_update_world_info()
 	sim.heli.crashed.connect(func(m: String): view.hud.crash_msg = m)
 	sim.heli.reset_done.connect(func(): view.hud.crash_msg = "")
-	net.state_changed.connect(func(): view.set_seat(net.role))
+	net.state_changed.connect(_on_net_state)
+	net.world_ready.connect(_on_world_ready)
+	net.connection_ended.connect(_open_lobby)
 	net.crash_msg_changed.connect(func(m: String): view.hud.crash_msg = m)
 	# карта войны клиенту (этап 12): дельты "cm" + приказы клиента-наблюдателя хосту
 	net.order_cb = _on_remote_order
@@ -233,20 +242,51 @@ func _begin(hard: bool) -> void:
 	menu.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
-# Присоединение к кооп-игре со стартового экрана: место (пилот/стрелок) назначит хост
+# Пока не пришёл мир, местная кампания остаётся на паузе. При отказе
+# или отмене её по-прежнему можно сохранить из меню кампании.
 func join_coop(ip: String, port: int) -> void:
-	if started:
+	if net.is_client():
 		return
+	join_dialog.request(ip, port, campaign != null and campaign.has_unsaved_changes())
+
+func _connect_to_host(ip: String, port: int, save_first: bool) -> void:
+	if save_first and campaign != null:
+		_finish_sortie()
+		if not campaign.save():
+			join_dialog.save_failed()
+			return
+	join_dialog.hide()
+	if started:
+		to_menu()
+	menu._join_ip.text = ip
+	menu._join_port.text = str(port)
 	net.join_game(ip, port)
-	if not net.is_client():
+	menu.show_lobby(net.is_client(), net.status_text())
+
+func _on_net_state() -> void:
+	if net.state == Net.State.CONNECTING:
 		menu.set_coop_status(net.status_text())
 		return
-	_leave_campaign()
-	_begin(false)
+	view.set_seat(net.role)
+	if net.mode == Net.Mode.HOST and net.state == Net.State.IN_GAME:
+		_push_campaign()
 
-# Кнопка «Присоединиться к кооп игре» в главном меню (menu.gd)
-func _on_menu_join(ip: String, port: int) -> void:
-	join_coop(ip, port)
+func _on_world_ready(structures: Array, hard: bool) -> void:
+	_leave_campaign()
+	world.spawn_structures(structures)
+	view.hud.crash_msg = ""
+	if not started:
+		menu.show_lobby(false, net.status_text())
+		_begin(hard)
+
+func leave_coop() -> void:
+	net.leave()
+	_open_lobby()
+
+func _open_lobby() -> void:
+	if started:
+		to_menu()
+	menu.show_lobby(false, net.status_text())
 
 # Создание кооп-игры из главного меню (menu.gd): хост выбирает место — пилот,
 # стрелок или командир-наблюдатель (этап 12: без вертолёта, командует с карты)
@@ -258,12 +298,14 @@ func _on_menu_host(port: int, seat: int, hard: bool) -> void:
 		return
 	# Порт уже открыт. Готовим мир до обработки сетевых событий следующего кадра.
 	_leave_campaign()
-	_apply_world(sim.targets.battle_specs(WORLD_SEED), {})
 	_begin(hard)
+	_apply_world(sim.targets.battle_specs(WORLD_SEED), {})
 	menu.set_coop_status(net.status_text())
 
 # «Выйти в меню» из меню в игре: разорвать кооп и вернуться на стартовый экран
 func to_menu() -> void:
+	if campaign == null:
+		world.spawn_structures([])
 	net.leave()
 	started = false
 	_crash_t = 0.0
@@ -323,6 +365,9 @@ func _apply_world(specs: Array, factors: Dictionary = {}) -> void:
 	sim.opfor.ammo_factor = factors
 	sim.opfor.shots = {}
 	_update_world_info()
+	net.resend_world()
+	if net.mode == Net.Mode.HOST:
+		_push_campaign()
 	# постройки структур войны в мире (депо/заводы/аэродромы у обеих сторон):
 	# раньше они были только отметками на карте, у врага на базе не было ничего
 	if campaign != null and world != null:
@@ -340,7 +385,8 @@ func _update_world_info() -> void:
 				"order": str(sp.get("order", ""))})
 			if sp.has("goal"):
 				specs[-1]["goal"] = sp["goal"]
-	net.world_info = JSON.stringify({"seed": int(sim.targets.seed_used), "specs": specs})
+	net.world_info = JSON.stringify({"seed": int(sim.targets.seed_used), "specs": specs,
+		"structures": campaign.state.get("structures", []) if campaign != null else [], "hard": hardcore})
 
 func _spec_xy(c) -> Array:
 	if c is Vector2:
@@ -470,7 +516,7 @@ func _physics_process(dt: float) -> void:
 # Этапы 2–3: в такт уходят живые позиции полков и позиция игрока — стыки вдали
 # от игрока решаются упрощённо, узлы дорог захватываются по живым позициям.
 func _war_ticks(dt: float) -> void:
-	if campaign == null or net.is_client():
+	if campaign == null or net.is_client() or not campaign.war_over().is_empty():
 		return
 	if menu != null and menu.plan_open:
 		return   # меню планирования (этап 7): война на паузе — такты даёт кнопка ускорения
@@ -478,18 +524,18 @@ func _war_ticks(dt: float) -> void:
 		_spawn_convoy_spec(sp)
 	# война кончилась на такте (этап 6): сейв и статус — один раз, дальше такты стоят
 	_war_over_note()
-	_push_campaign()
+	_push_campaign(_war_over_seen)
 
 # Дельта карты войны клиенту (этап 12): вызывается после любого изменения
 # состояния кампании — такты, приказы, конвои, итоги. Тяжёлого нет: net сам
 # отбирает только изменившиеся ключи (push_campaign).
-func _push_campaign() -> void:
+func _push_campaign(immediate := true) -> void:
 	if campaign == null or net.is_client():
 		return
 	# Обновляем сводку по изменению кампании, не затираем брифинг на паузе.
 	if menu != null and menu.plan_open:
 		menu.set_plan_data(campaign.state, campaign.summary(true))
-	net.push_campaign(campaign.map_view)
+	net.push_campaign(campaign.map_view, immediate)
 
 # Клиент: применена дельта карты войны — обновить открытое планирование
 func _on_campaign_changed() -> void:
@@ -646,13 +692,13 @@ func _plan_tick(d: float) -> void:
 			for sp in campaign.fast_forward(ticks):
 				_spawn_convoy_spec(sp)
 			_war_over_note()
-			_push_campaign()
+			_push_campaign(_war_over_seen)
 
 # Живая карта войны в меню F1 (шаг 5): хост читает campaign.state,
 # клиент-наблюдатель — вид карты от хоста (этап 12)
 func _menu_ui_tick(d: float) -> void:
 	_menu_t -= d
-	if view.hud.menu_open and _menu_t > 0.0:
+	if _menu_t > 0.0:
 		return
 	_menu_t = 0.2
 	# статус коопа на странице коопа главного меню

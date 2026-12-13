@@ -14,6 +14,7 @@ const COMFORT_PATH := "user://comfort.cfg"
 var _volume := OptionButton.new()
 var _vibration := OptionButton.new()
 signal join_requested(ip: String, port: int)
+signal cancel_join()
 signal host_requested(port: int, seat: int, hard: bool)   # seat: Roles.Seat.* (этап 12: + командир)
 signal plan_launch(hard: bool)
 signal plan_back()
@@ -46,6 +47,9 @@ var _join_port: LineEdit
 var _host_port: LineEdit
 var _host_role: OptionButton
 var _coop_status: Label
+var _join_btn: Button
+var _host_btn: Button
+var _coop_back: Button
 var _map_info: Label
 var _log_info: Label
 var _log_box: Label
@@ -164,8 +168,8 @@ func _build_coop() -> VBoxContainer:
 	_host_port.custom_minimum_size = Vector2(90, 40)
 	hr.add_child(_host_port)
 	v.add_child(hr)
-	var hb := btn("Создать игру и ждать напарника", _host_coop)
-	v.add_child(hb)
+	_host_btn = btn("Создать игру и ждать напарника", _host_coop)
+	v.add_child(_host_btn)
 	v.add_child(HSeparator.new())
 	# --- клиент: подключение к хосту
 	v.add_child(lbl("Подключиться к игре", 18))
@@ -183,13 +187,34 @@ func _build_coop() -> VBoxContainer:
 	_join_port.custom_minimum_size = Vector2(90, 40)
 	h.add_child(_join_port)
 	v.add_child(h)
-	v.add_child(btn("Подключиться", _join_coop))
+	_join_btn = btn("Подключиться", _join_coop)
+	v.add_child(_join_btn)
 	_coop_status = lbl("", 13)
 	_coop_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_coop_status.custom_minimum_size = Vector2(460, 0)
 	v.add_child(_coop_status)
-	v.add_child(btn("Назад", func(): _show("main")))
+	_coop_back = btn("Назад", func():
+		if _join_btn.disabled:
+			cancel_join.emit()
+		else:
+			_show("main"))
+	v.add_child(_coop_back)
 	return v
+
+func show_lobby(waiting: bool, message: String) -> void:
+	_show("coop")
+	visible = true
+	_host_btn.disabled = waiting
+	_join_btn.disabled = waiting
+	_host_role.disabled = waiting
+	for field in [_join_ip, _join_port, _host_port]:
+		field.editable = not waiting
+	_coop_back.text = "Отменить подключение" if waiting else "Назад"
+	set_coop_status(message)
+	if waiting:
+		_coop_back.grab_focus()
+	else:
+		_join_btn.grab_focus()
 
 func _host_coop() -> void:
 	var p := _host_port.text.strip_edges().to_int()

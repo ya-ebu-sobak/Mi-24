@@ -440,7 +440,7 @@ func _net_port() -> int:
 	return clampi(p, 1, 65535) if p > 0 else game.net.DEFAULT_PORT
 
 func _on_net_host() -> void:
-	if game == null or game.net == null:
+	if game == null or game.net == null or game.net.is_client():
 		return
 	# хост сохраняет своё текущее место: пилот остаётся пилотом, стрелок — стрелком
 	var seat: int = Roles.Seat.GUNNER if game.seat == 1 else Roles.Seat.PILOT
@@ -449,12 +449,16 @@ func _on_net_host() -> void:
 func _on_net_join() -> void:
 	if game == null or game.net == null:
 		return
-	game.net.join_game(ip_edit.text.strip_edges(), _net_port())
+	if main_ref != null:
+		main_ref.join_coop(ip_edit.text.strip_edges(), _net_port())
 
 func _on_net_leave() -> void:
 	if game == null or game.net == null:
 		return
-	game.net.leave()
+	if main_ref != null and game.net.is_client():
+		main_ref.leave_coop()
+	else:
+		game.net.leave()
 
 # Живая карта войны (шаг 5): данные пушит main.gd каждый кадр открытого меню F1 —
 # только хост кампании; всем остальным map.gd рисует сообщение о недоступности.
