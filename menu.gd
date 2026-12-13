@@ -62,6 +62,7 @@ var plan_info: Label
 var plan_launch_button: Button
 var plan_speed_button: Button
 const Training = preload("res://training_flights.gd")
+signal preview_requested(pilot: int)
 var training: Training
 var training_toggle: CheckButton
 var _chart_row: HBoxContainer
@@ -536,6 +537,7 @@ func _build_newcamp() -> VBoxContainer:
 func _toggle_training(on: bool) -> void:
 	if on and training == null:
 		training = Training.new()
+		training.preview_requested.connect(preview_requested.emit)
 		_chart_row.add_child(training)
 		if training.is_node_ready():
 			training.update_clock(float(plan_map.state.get("war_clock", 0.0)))

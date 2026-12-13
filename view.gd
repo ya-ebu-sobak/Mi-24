@@ -114,6 +114,30 @@ var _ccip_sol := {}
 var _ccip_pos := Vector3.ZERO     # сглаженная 3D-точка падения
 var _ccip_has := false
 
+# Непрозрачное меню закрывает весь мир. Окна F1 полупрозрачны,
+# поэтому их показ на рендер мира не влияет.
+var _paused_render := false
+
+func bind_menu(menu: Control) -> void:
+	menu.visibility_changed.connect(_menu_visibility.bind(menu))
+	_menu_visibility(menu)
+
+func _menu_visibility(menu: Control) -> void:
+	if not is_inside_tree():
+		return
+	var viewport := get_viewport()
+	if menu.is_visible_in_tree() and not viewport.disable_3d:
+		viewport.disable_3d = true
+		_paused_render = true
+	elif not menu.is_visible_in_tree() and _paused_render:
+		viewport.disable_3d = false
+		_paused_render = false
+
+func _exit_tree() -> void:
+	if _paused_render:
+		get_viewport().disable_3d = false
+		_paused_render = false
+
 func setup(sim_ref, ctl_ref) -> void:
 	sim = sim_ref
 	ctl = ctl_ref

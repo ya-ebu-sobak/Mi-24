@@ -21,7 +21,13 @@ func _run() -> void:
 		quit(2)
 		return
 	var cfg := ConfigFile.new()
+	# На старом профиле низкого качества дополнительный материал не включается сам.
+	cfg.set_value("graphics", "choice", Vector2i.ZERO)
+	assert(not Scenery.saved(cfg, "ground"))
+	cfg.set_value("graphics", "choice", "bad")
+	assert(Scenery.saved(cfg, "ground"))
 	cfg.set_value("graphics", "choice", Vector2i(1, 1))
+	cfg.set_value("scenery", "ground", true)
 	assert(cfg.save(Scenery.PATH) == OK)
 	var menu := Graphics.new()
 	root.add_child(menu)
@@ -65,6 +71,18 @@ func _run() -> void:
 		if not forced:
 			menu.details.flight_display.button_pressed = false
 			_check_display(false)
+	assert(Scenery.land_material() is StandardMaterial3D)
+	menu._choose(2)
+	assert(menu.details.ground.button_pressed == not menu.details.ground.disabled)
+	if not menu.details.ground.disabled:
+		var material := Scenery.land_material() as ShaderMaterial
+		assert(material and material.shader and material.get_shader_parameter("grain") is NoiseTexture2D)
+		menu.details.ground.button_pressed = false
+		assert(menu.preset.selected == 3)
+		menu._choose(1)
+		assert(menu.preset.selected == 1 and menu.details.ground.button_pressed)
+	else:
+		assert(Scenery.land_material() is StandardMaterial3D)
 	menu.free()
 	print("SCENERY_OK")
 	quit()

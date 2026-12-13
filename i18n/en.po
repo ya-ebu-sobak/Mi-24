@@ -742,3 +742,45 @@ msgstr "Flight %d min · Landings %d"
 
 msgid "Разведка: свои полки — только позиция; противник — только там, где его видят союзники."
 msgstr "Recon: friendly positions only. Opponents appear where allies can see them."
+
+msgid "Посмотреть в 3D"
+msgstr "Watch in 3D"
+
+msgid "Просмотр рейса без изменения времени кампании"
+msgstr "Watch this flight without advancing campaign time"
+
+msgid "Ветер-07"
+msgstr "Wind-07"
+
+msgid "К планированию  [Esc]"
+msgstr "Back to planning  [Esc]"
+
+msgid "Просмотр  ·  Кампания на паузе"
+msgstr "Preview  ·  Campaign paused"
+
+msgid "Мышь — обзор  ·  Колесо — масштаб  ·  H — скрыть панель"
+msgstr "Drag to orbit  ·  Scroll to zoom  ·  H to hide controls"
+
+msgid "Пауза"
+msgstr "Pause"
+
+msgid "Сначала"
+msgstr "Replay"
+
+msgid "Продолжить"
+msgstr "Resume"
+
+msgid "Время рейса"
+msgstr "Flight time"
+
+msgid "Сменить ракурс"
+msgstr "Change view"
+
+msgid "Загрузка рельефа…"
+msgstr "Loading terrain…"
+
+msgid "Высота %d м  ·  Рейс %d%%"
+msgstr "Altitude %d m  ·  Flight %d%%"
+
+msgid "Детали рельефа"
+msgstr "Terrain detail"

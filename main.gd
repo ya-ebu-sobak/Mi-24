@@ -19,6 +19,8 @@ var world
 var roles
 var net
 var join_dialog
+var traffic := preload("res://training_traffic.gd").new()
+var watch
 var view
 var menu                           # menu.gd — главное меню (стартовый экран)
 var campaign:
@@ -75,6 +77,10 @@ func _ready() -> void:
 	menu.bindings = roles.bindings
 	menu.comfort_changed.connect(view.set_comfort)
 	view.hud.add_child(menu)
+	view.bind_menu(menu)
+	add_child(traffic)
+	menu.visibility_changed.connect(traffic.clear)
+	menu.preview_requested.connect(_watch_flight)
 	menu.retry_save.reparent(view.hud, false)
 	menu.retry_save.pressed.connect(_retry_save)
 	menu.mode_selected.connect(_on_mode_selected)
@@ -682,8 +688,22 @@ func campaign_return_to_planning() -> void:
 var _menu_t := 0.0                 # накопитель: карта/журнал в меню обновляются 5 раз/с
 var _ff_acc := 0.0                 # накопитель ускорения войны (этап 7): 64 такта/с реального времени
 
+func _watch_flight(i: int) -> void:
+	if watch != null or not menu.plan_open or not menu.training or not menu.visible:
+		return
+	watch = preload("res://training_watch.gd").new()
+	add_child(watch)
+	watch.closed.connect(func(): watch = null)
+	watch.open(i, menu, world, view.cam, [view.cockpit, sim.targets, world._structs_root])
+
 func _process(d: float) -> void:
-	view.update(d)
+	if watch != null:
+		return
+	if not menu.visible:
+		view.update(d)
+		if menu.training:
+			var state: Dictionary = net.campaign_view if net.is_client() else (campaign.state if campaign else {})
+			traffic.follow(state, view.cam, net.is_client(), d)
 	# стриминг рельефа (этап 11): чанки строятся/выгружаются вокруг игрока
 	if world != null and sim != null and sim.heli != null:
 		var center: Vector3 = view.obs_pos if view.seat == Roles.Seat.OBSERVER else sim.heli.pos

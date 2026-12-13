@@ -4,13 +4,17 @@ extends RefCounted
 const PATH := "user://graphics.cfg"
 const OPTIONS := {
 	"clouds": ["Облака", "--no-clouds"],
+	"ground": ["Детали рельефа", "--simple-ground"],
 	"water": ["Рябь на воде", "--simple-water"],
 	"panel": ["Новая отделка кабины", "--original-panel"],
 }
 
 static func saved(cfg: ConfigFile, key: String) -> bool:
-	var value = cfg.get_value("scenery", key, true)
-	return value if value is bool else true
+	var choice = cfg.get_value("graphics", "choice", Vector2i(2, 0))
+	var low: bool = choice is Vector2i and choice == Vector2i.ZERO
+	var fallback := not (key == "ground" and low)
+	var value = cfg.get_value("scenery", key, fallback)
+	return value if value is bool else fallback
 
 static func enabled(key: String) -> bool:
 	return not OS.get_cmdline_user_args().has(OPTIONS[key][1]) and preference(key)
@@ -18,6 +22,31 @@ static func enabled(key: String) -> bool:
 static func preference(key: String) -> bool:
 	var cfg := ConfigFile.new()
 	return cfg.load(PATH) != OK or saved(cfg, key)
+
+# Одна карта шума на весь мир. Простая раскраска вершин остаётся
+# доступна на слабых машинах, в том числе через --simple-ground.
+static func land_material() -> Material:
+	if not enabled("ground"):
+		var plain := StandardMaterial3D.new()
+		plain.vertex_color_use_as_albedo = true
+		plain.vertex_color_is_srgb = true
+		plain.roughness = 1.0
+		plain.cull_mode = BaseMaterial3D.CULL_DISABLED
+		return plain
+	var noise := FastNoiseLite.new()
+	noise.seed = 472
+	noise.frequency = 0.038
+	noise.fractal_octaves = 4
+	var grain := NoiseTexture2D.new()
+	grain.width = 256
+	grain.height = 256
+	grain.seamless = true
+	grain.generate_mipmaps = true
+	grain.noise = noise
+	var ground := ShaderMaterial.new()
+	ground.shader = load("res://landscape.gdshader")
+	ground.set_shader_parameter("grain", grain)
+	return ground
 
 # Одна сетка для всей рощи. Основание и верхушка совпадают с прежним конусом.
 static func conifer(height: float, radius: float) -> ArrayMesh:

@@ -19,10 +19,11 @@ var rng := RandomNumberGenerator.new()
 var terrain := Terrain.new()
 # AABB построек (центр + половинные размеры) — отдаётся weapons.gd для попаданий
 var building_boxes: Array = []
+var _return_cell := Vector2i(-1, -1)
 var _chunks := {}                # Vector2i → MeshInstance3D (чанки рельефа)
 var _chunk_queue: Array = []     # недостающие чанки, ближайшие первыми
 var _stream_cell := Vector2i(-1, -1)  # последняя ячейка стриминга
-var _tm: StandardMaterial3D      # общий материал чанков рельефа
+var _tm: Material      # общий материал чанков рельефа
 var _hs := PackedFloat32Array()  # кэш сетки высот (Тем.high дорог — берём отсюда)
 var _structs_root: Node3D        # контейнер построек структур (депо/заводы/аэродромы)
 
@@ -39,6 +40,8 @@ func stream(p: Vector2) -> void:
 	_stream_cell = ci
 	for key: Vector2i in _chunks.keys():
 		var delta := (key - ci).abs()
+		if _return_cell.x >= 0 and _return_cell.distance_squared_to(key) <= 2:
+			continue
 		if maxi(delta.x, delta.y) > STREAM_RADIUS + 1:
 			_chunks[key].queue_free()
 			_chunks.erase(key)
@@ -54,6 +57,23 @@ func stream(p: Vector2) -> void:
 	want.sort_custom(func(a, b):
 		return Vector2(a).distance_to(Vector2(ci)) < Vector2(b).distance_to(Vector2(ci)))
 	_chunk_queue = want
+
+# Пока камера летает с учебным рейсом, оставляем у игрока загруженными
+# его участок и ближайших соседей. Вылет сразу после Esc остаётся возможным.
+func begin_preview() -> void:
+	_return_cell = _stream_cell
+
+func end_preview() -> void:
+	if _return_cell.x < 0:
+		return
+	var cell := Terrain.SIZE / float(CHUNKS)
+	var point := (Vector2(_return_cell) + Vector2.ONE * 0.5) * cell - Vector2.ONE * Terrain.SIZE * 0.5
+	_return_cell = Vector2i(-1, -1)
+	stream(point)
+
+func has_view_ground() -> bool:
+	# Очередь отсортирована по расстоянию. Ждём только центральные 3×3.
+	return _chunks.has(_stream_cell) and (_chunk_queue.is_empty() or _stream_cell.distance_squared_to(_chunk_queue[0]) > 2)
 
 # Проверяем бюджет между рядами, а не только между целыми чанками.
 const CHUNK_BUDGET_US := 5500
@@ -103,7 +123,12 @@ func _build_chunk(cx: int, cz: int, deadline: int) -> bool:
 				dz *= 2
 			var idx := i * (cells + 1) + j
 			_normals[idx] = Vector3(-dx, 2 * step, -dz).normalized()
-			_colors[idx] = tcol(h)
+			# Отмечаем также низкий сухой берег. Высоты и треугольники не меняем.
+			var wet := h < Terrain.WATER_LEVEL
+			if not wet and h < 6.0 and x > 0 and x < n and z > 0 and z < n:
+				var k := x * stride + z
+				wet = minf(minf(hs[k - stride], hs[k + stride]), minf(hs[k - 1], hs[k + 1])) < Terrain.WATER_LEVEL
+			_colors[idx] = Color(tcol(h), 0.0 if wet else 1.0)
 			_vertices[idx] = Vector3(x0 + i * step, h, z0 + j * step)
 		if i > 0 and _indices.size() < i * cells * 6:
 			# Та же диагональ, что в Terrain.surface(). Добавляем по одному ряду.
@@ -211,9 +236,11 @@ func build(world_seed: int) -> void:
 	var sky := Sky.new()
 	var daylight := ProceduralSkyMaterial.new()
 	daylight.sky_top_color = Color("074b99")
-	daylight.sky_horizon_color = Color("c6d3d7")
+	daylight.sky_horizon_color = Color("b5cddd")
 	daylight.ground_horizon_color = daylight.sky_horizon_color
-	daylight.ground_bottom_color = Color("807e68")
+	# Нижняя часть панорамы продолжает дымку над водой за границей обзора.
+	daylight.ground_bottom_color = Color("67889d")
+	daylight.ground_curve = 0.125
 	daylight.sky_curve = 0.24
 	# Облака на встроенной панораме неба, без дополнительных мешей.
 	if Scenery.enabled("clouds"):
@@ -256,10 +283,7 @@ func build(world_seed: int) -> void:
 	# кэш для чанков: Terrain.height дорог, чанки читают готовые высоты отсюда
 	_hs = hs
 	# рельеф больше не единый меш: чанки строятся вокруг игрока (_build_chunk)
-	_tm = StandardMaterial3D.new()
-	_tm.vertex_color_use_as_albedo = true
-	_tm.roughness = 1.0
-	_tm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_tm = Scenery.land_material()
 	_stream_cell = Vector2i(-1, -1)
 	stream(Vector2(Terrain.BASE_X, Terrain.BASE_Z))
 	_build_water()
@@ -362,8 +386,8 @@ func _build_water() -> void:
 	var wm := PlaneMesh.new()
 	wm.size = Vector2(Terrain.SIZE * 2.4, Terrain.SIZE * 2.4)
 	var mat := StandardMaterial3D.new()
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(0.1, 0.25, 0.35, 0.82)
+	# Непрозрачная вода скрывает границы загруженного дна.
+	mat.albedo_color = Color(0.1, 0.25, 0.35)
 	mat.roughness = 0.15
 	# Мелкая рябь меняет только освещение. Уровень воды и берега прежние.
 	if Scenery.enabled("water"):
@@ -381,7 +405,7 @@ func _build_water() -> void:
 		mat.normal_texture = ripples
 		mat.normal_scale = 0.45
 		mat.uv1_scale = Vector3(wm.size.x / 270.0, wm.size.y / 95.0, 1.0)
-		mat.albedo_color = Color(0.10, 0.33, 0.38, 0.82)
+		mat.albedo_color = Color(0.10, 0.33, 0.38)
 	wm.material = mat
 	var water := MeshInstance3D.new()
 	water.mesh = wm

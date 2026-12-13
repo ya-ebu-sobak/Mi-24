@@ -21,18 +21,22 @@ func _run() -> void:
 	var hud = game.view.hud
 	var cockpit = game.view.cockpit
 	var menu = game.menu
+	assert(root.disable_3d)
 	menu._create_campaign()
+	assert(root.disable_3d)
 	menu.plan_launch.emit(false)
 	for cycle in 2:
+		assert(not root.disable_3d and game.view.cam.current)
 		_press(game, KEY_R)
 		assert(Engine.time_scale == 2.0 and hud.time_k == 2.0)
 		_press(game, KEY_F1)
+		assert(not root.disable_3d)
 		hud.toggle_map()
 		game._menu_ui_tick(1.0)
 		assert(hud.plan_btn.is_visible_in_tree())
 		hud.plan_btn.pressed.emit()
 		hud.plan_btn.pressed.emit()
-		assert(menu.plan_open and hud.start_open and not hud.menu_open)
+		assert(menu.plan_open and hud.start_open and not hud.menu_open and root.disable_3d)
 		assert(Engine.time_scale == 1.0 and game.time_k == 1.0 and hud.time_k == 1.0)
 		assert(not hud.map_overlay.visible and not hud.center.visible)
 		var seat: int = game.view.seat
@@ -55,6 +59,7 @@ func _run() -> void:
 	game.view.free_look = true
 	hud.map_open = true
 	game.to_menu()
+	assert(root.disable_3d)
 	game._on_mode_selected(menu.Mode.BATTLE, false, "")
 	assert(game.view.seat == game.Roles.Seat.PILOT)
 	assert(not game.view.free_look and not hud.map_open)
@@ -65,9 +70,13 @@ func _run() -> void:
 	_press(game, KEY_ESCAPE)
 	assert(not hud.menu_open)
 	game.to_menu()
+	assert(root.disable_3d)
 	game._on_menu_host(0, game.Roles.Seat.GUNNER, false)
 	assert(game.view.seat == game.Roles.Seat.GUNNER)
 	game.to_menu()
+	assert(root.disable_3d)
 	await create_timer(0.5).timeout
+	game.free()
+	assert(not root.disable_3d)
 	print("PLANNING_INPUT_OK")
 	quit()

@@ -40,6 +40,10 @@ func _run() -> void:
 	var dialog = guest.join_dialog
 	guest.net.world_ready.connect(func(_structures, _hard): worlds += 1)
 	host.menu._create_campaign()
+	host.campaign.fast_forward(10)
+	host.campaign.war_tick(0.125, 0.125)
+	host.menu.training_toggle.button_pressed = true
+	menu.training_toggle.button_pressed = true
 	host.menu.plan_launch.emit(false)
 	assert(host.net.host_game(0, host.Roles.Seat.GUNNER))
 	var port := (host.net.multiplayer.multiplayer_peer as ENetMultiplayerPeer).host.get_local_port()
@@ -93,6 +97,18 @@ func _run() -> void:
 	assert(await _wait(func(): return guest.started and not guest.net.campaign_view.is_empty()))
 	assert(guest.campaign == null and guest.net.role == host.Roles.Seat.PILOT and worlds == 1)
 	assert(not guest.sim.targets.authority and guest.sim.targets.seed_used == host.sim.targets.seed_used)
+	# Положение гражданского рейса восстанавливается на стороне гостя из уже
+	# переданных часов. Отдельная пересылка самолётов не нужна.
+	assert(guest.net.campaign_view.war_clock == host.campaign.state.war_clock)
+	var p := preload("res://training_route.gd").location(0, 0, 1, 0.5)
+	for game in [host, guest]:
+		game.view.set_seat(game.Roles.Seat.OBSERVER)
+		game.view.obs_pos = p + Vector3.BACK * 42
+		game.view.head = Vector2.ZERO
+		game._process(0.016)
+		assert(game.traffic.close_models[0].visible)
+		game.view.set_seat(game.net.role)
+	assert(guest.traffic.close_models[0].transform == host.traffic.close_models[0].transform)
 	# Хост возвращается в планирование, затем стартует без переподключения.
 	host._physics_process(1.0 / 60.0)
 	assert(await _wait(func(): return not guest.net._buf.is_empty()))
@@ -107,6 +123,7 @@ func _run() -> void:
 	assert(await _wait(func(): return guest.net.is_solo()))
 	assert(not guest.started and guest.sim.targets.authority and menu._pages.coop.is_visible_in_tree())
 	assert(not menu._join_btn.disabled and guest.net.campaign_view.is_empty() and not hud.menu_open)
+	assert(guest.traffic.get_child_count() == 0)
 	assert(guest.world._structs_root.get_child_count() == 0)
 	assert(disk.load_save(slot) and disk.state.sorties == 1 and disk.state.war_clock == 1.0)
 	host.to_menu()
