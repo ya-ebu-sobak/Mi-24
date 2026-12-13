@@ -37,6 +37,26 @@ func _geometry(model: Node3D) -> PackedVector3Array:
 	print("Модель %s, треугольников %d, поверхностей %d" % [model.name, faces.size() / 3, surfaces])
 	return faces
 
+func _check_exterior(viewer, faces: PackedVector3Array) -> bool:
+	# Все три колеса касаются покрытия. Проверяем каждое отдельно.
+	var bottom := Vector3(INF, INF, INF)
+	for point in faces:
+		var wheel := 0 if point.x < -0.5 else (2 if point.x > 0.5 else 1)
+		bottom[wheel] = minf(bottom[wheel], point.y)
+	for i in 3:
+		assert(absf(bottom[i]) < 0.005)
+	# В верхних ракурсах раньше обрезались хвост и законцовки крыла.
+	var camera: Camera3D = viewer.camera
+	var help_y: float = viewer.get_node("Controls").help.get_global_rect().position.y
+	for angle in [viewer.angles, Vector2(180, 34.4), Vector2(-110, 70), Vector2(0, 86)]:
+		viewer.angles = angle
+		viewer._update_camera()
+		for point in faces:
+			assert(camera.is_position_in_frustum(point))
+			assert(camera.unproject_position(point).y < help_y, "Хвост перекрыт подсказкой")
+	viewer.reset_view()
+	return true
+
 func _run() -> void:
 	var viewer = load("res://viewer.tscn").instantiate()
 	root.size = Vector2i(1280, 720)
@@ -45,20 +65,25 @@ func _run() -> void:
 	await process_frame
 	var ui = viewer.get_node("Controls")
 	var camera: Camera3D = viewer.camera
-	var exterior := _geometry(viewer.get_node("Exterior"))
+	var exterior := _geometry(viewer.get_node("Aircraft/Exterior"))
 	var cabin := TriangleMesh.new()
-	assert(cabin.create_from_faces(_geometry(viewer.get_node("Cabin"))))
-	var bottom := INF
-	for vertex in exterior:
-		bottom = minf(bottom, vertex.y)
-		assert(camera.is_position_in_frustum(vertex))
-	assert(absf(bottom) < 0.005)
+	assert(cabin.create_from_faces(_geometry(viewer.get_node("Aircraft/Cabin"))))
+	assert(_check_exterior(viewer, exterior))
 	for i in [1, 2, 3]:
 		_key([KEY_1, KEY_2, KEY_3, KEY_4][i])
 		assert(viewer.view == i and ui.buttons[i].button_pressed)
 		var eye := camera.global_position
 		var hit := cabin.intersect_segment(eye, eye - camera.global_basis.z * 1.2)
 		assert(not hit.is_empty() and eye.distance_to(hit.position) > 0.25)
+	# На нижнем пределе обзора кресла козырёк раньше заслонял середину кадра.
+	var seat_home := camera.transform
+	for i in 10:
+		_key(KEY_DOWN)
+	var seat_eye := camera.global_position
+	var seat_hit := cabin.intersect_segment(seat_eye, seat_eye - camera.global_basis.z * 1.5)
+	assert(not seat_hit.is_empty() and seat_eye.distance_to(seat_hit.position) > 0.45)
+	_key(KEY_R)
+	assert(camera.transform.is_equal_approx(seat_home))
 	_click(ui.buttons[0])
 	assert(viewer.view == 0 and ui.buttons[0].button_pressed)
 	var home := camera.transform
@@ -88,14 +113,22 @@ func _run() -> void:
 	assert(not ui.visible)
 	_key(KEY_H)
 	assert(ui.visible)
-	for size in [Vector2i(1024, 768), Vector2i(2560, 1080)]:
+	var sun: DirectionalLight3D = viewer.find_children("*", "DirectionalLight3D", true, false).front()
+	for size in [Vector2i(1024, 768), Vector2i(2560, 1080), Vector2i(720, 1280)]:
 		root.size = size
 		await process_frame
+		# Даже в вертикальном окне тень должна покрывать весь самолёт.
+		for vertex in exterior:
+			assert(camera.is_position_in_frustum(vertex))
+			assert(camera.position.distance_to(vertex) < sun.directional_shadow_max_distance)
 		var frame := root.get_visible_rect()
-		var previous := Rect2()
-		for button in [ui.title, ui.buttons[0], ui.buttons[1], ui.buttons[2], ui.buttons[3], ui.restore, ui.language, ui.help]:
-			var box: Rect2 = button.get_global_rect()
-			assert(frame.encloses(box) and not previous.intersects(box))
-			previous = box
+		for language in 2:
+			await process_frame
+			var previous := Rect2()
+			for button in [ui.title, ui.buttons[0], ui.buttons[1], ui.buttons[2], ui.buttons[3], ui.restore, ui.language, ui.help]:
+				var box: Rect2 = button.get_global_rect()
+				assert(frame.encloses(box) and not previous.intersects(box))
+				previous = box
+			_key(KEY_L)
 	print("STUDY_OK")
 	quit()

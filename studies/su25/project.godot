@@ -4,6 +4,7 @@ config_version=5
 
 config/name="Su-25SM3 Study"
 run/main_scene="res://viewer.tscn"
+run/low_processor_mode=true
 config/features=PackedStringArray("4.7", "GL Compatibility")
 
 [display]
@@ -25,4 +26,8 @@ lights_and_shadows/directional_shadow/size=2048
 scene={
 "gltf/embedded_image_handling": 2,
 "meshes/generate_lods": false
+}
+texture={
+"detect_3d/compress_to": 0,
+"mipmaps/generate": true
 }

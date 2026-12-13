@@ -8,9 +8,13 @@
 [node name="Study" type="Node3D"]
 script = ExtResource("1")
 
-[node name="Exterior" parent="." instance=ExtResource("3")]
+[node name="Aircraft" type="Node3D" parent="."]
+position = Vector3(0, 0.225, 0)
+rotation_degrees = Vector3(4.8, 0, 0)
 
-[node name="Cabin" parent="." instance=ExtResource("4")]
+[node name="Exterior" parent="Aircraft" instance=ExtResource("3")]
+
+[node name="Cabin" parent="Aircraft" instance=ExtResource("4")]
 
 [node name="Camera" type="Camera3D" parent="."]
 current = true

@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode specular_disabled;
 
+uniform sampler2D concrete : filter_linear_mipmap, repeat_enable;
 varying vec2 ground;
 
 void vertex() {
@@ -13,21 +14,36 @@ float grain(vec2 p) {
 	return fract((q.x + q.y) * q.z);
 }
 
+// Короткие мягкие тени остаются у пятен контакта даже в тени крыла.
+float contact(vec2 p) {
+	vec2 main = vec2(abs(p.x), p.y) - vec2(1.212, 1.331);
+	vec2 nose = p - vec2(0.025, -2.674);
+	float r = min(length(main * vec2(4.0, 3.2)), length(nose * vec2(5.5, 4.2)));
+	float under = length((p - vec2(0.0, 0.12)) * vec2(0.425, 0.156));
+	return (1.0 - 0.66 * exp(-r*r)) * (1.0 - 0.19 * exp(-under*under));
+}
+
 void fragment() {
-	vec2 p = ground + vec2(2.5, 1.75);
-	vec2 slab = mod(p, 5.0);
-	vec2 edge = min(slab, 5.0 - slab);
-	float dist = length(ground);
-	float aa = max(0.003, length(fwidth(ground)) * 0.45);
-	float seams = 1.0 - smoothstep(0.002, 0.013 + aa, min(edge.x, edge.y));
-	float base = 0.42 + 0.042 * grain(floor(p / 5.0));
-	float grit = grain(floor(ground * 60.0));
-	vec3 color = vec3(0.95, 0.98, 1.0) * base;
-	color *= 1.0 - 0.45 * seams * (1.0 - smoothstep(0.03, 0.13, aa));
-	float parking = min(abs(ground.x), abs(abs(ground.x) - 9.5));
-	float line = 1.0 - smoothstep(0.055, 0.064 + aa, parking);
-	color = mix(color, vec3(0.88, 0.52, 0.06), line * (0.71 + 0.18 * grit));
-	color *= 1.0 + 0.18 * (grit - 0.5) * (1.0 - smoothstep(0.0, 0.045, aa));
-	color = mix(color, vec3(0.37, 0.42, 0.32), smoothstep(65.0, 66.0, dist));
-	ALBEDO = mix(color, vec3(0.74, 0.78, 0.82), smoothstep(58.0, 310.0, dist));
+	vec2 p = ground + vec2(2.2, 1.75);
+	vec2 slab = vec2(3.0, 6.0);
+	vec2 edge = abs(mod(p, slab) - slab * 0.5);
+	vec2 gap = slab * 0.5 - edge;
+	float aa = max(0.002, length(fwidth(ground)) * 0.46);
+	float grainy = texture(concrete, p * 0.112).r;
+	float stain = texture(concrete, p * 0.043).r;
+	float joint = min(gap.x, gap.y) + (grainy - 0.5) * 0.085;
+	float seams = 1.0 - smoothstep(0.002, 0.014 + aa, joint);
+	float tone = 0.393 + 0.030 * grain(floor(p / slab)) + (grainy - 0.5) * 0.40 + (stain - 0.5) * 0.30;
+	float tracks = abs(abs(ground.x + 0.38 * (stain - 0.5)) - 1.23);
+	tone -= 0.045 * (1.0 - smoothstep(0.04, 0.28, tracks)) * smoothstep(0.38, 0.61, grainy);
+	vec3 color = vec3(1.0, 0.985, 0.945) * tone;
+	// Выцветшая разметка перрона.
+	float parking = min(abs(ground.x), abs(abs(ground.x) - 11.8));
+	float line = 1.0 - smoothstep(0.066, 0.074 + aa, parking + (grainy - 0.5) * 0.08);
+	color = mix(color, vec3(0.79, 0.53, 0.16), line * smoothstep(0.38, 0.56, grainy));
+	color *= 1.0 - (0.36 * seams + 0.08 * exp(-16.0 * abs(joint))) * (1.0 - smoothstep(0.03, 0.12, aa));
+	float field = texture(concrete, p * vec2(0.009, 0.025)).r;
+	vec3 grass = mix(vec3(0.304, 0.321, 0.18), vec3(0.395, 0.386, 0.25), smoothstep(0.39, 0.63, field));
+	float verge = smoothstep(54.5, 55.0, max(abs(p.x), abs(p.y)) + 2.1 * (grainy - 0.5));
+	ALBEDO = mix(color * contact(ground), grass * (0.51 + 0.98 * stain), verge);
 }

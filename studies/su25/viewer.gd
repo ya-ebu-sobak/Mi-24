@@ -2,14 +2,14 @@ extends Node3D
 
 # Демонстрация отделена от игры. Внешний вид и кабина используют одну систему координат.
 enum View { EXTERIOR, COCKPIT, PANEL, SEAT }
-const FOCUS := Vector3(0, 1.84, 0)
+const FOCUS := Vector3(0, 2.10, 0)
 const EYES := {
 	View.COCKPIT: Vector3(0, 2.48, -3.42),
-	View.PANEL: Vector3(0.018, 2.14, -3.54),
-	View.SEAT: Vector3(0, 2.487, -3.98),
+	View.PANEL: Vector3(0.012, 2.247, -3.54),
+	View.SEAT: Vector3(0.003, 2.385, -4.175),
 }
-const ANGLES := [Vector2(-40, 14), Vector2(0, -35), Vector2(1.7, -20), Vector2(0, -27)]
-const FOV := [32.0, 60.0, 42.0, 67.0]
+const ANGLES := [Vector2(-39, 9), Vector2(0, -35.2), Vector2(1.15, -23), Vector2(0, -18.5)]
+const FOV := [32.0, 58.0, 48.0, 70.0]
 
 @onready var camera: Camera3D = $Camera
 var view := View.EXTERIOR
@@ -18,11 +18,46 @@ var zoom := 1.0
 var dragging := false
 
 func _ready() -> void:
+	_prepare_materials()
 	preload("res://apron.gd").build(self)
 	$Controls.selected.connect(select_view)
 	$Controls.reset.connect(reset_view)
 	get_viewport().size_changed.connect(_update_camera)
 	reset_view()
+
+func _prepare_materials() -> void:
+	# В режиме совместимости Godot не всегда распознаёт программный драйвер.
+	var driver := RenderingServer.get_video_adapter_name().to_lower()
+	var cpu := RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_CPU
+	cpu = cpu or "llvmpipe" in driver or "softpipe" in driver or "swiftshader" in driver
+	var textures := {}
+	for node: MeshInstance3D in $Aircraft.find_children("*", "MeshInstance3D", true, false):
+		var mesh := node.mesh as ArrayMesh
+		if not mesh:
+			continue
+		for i in mesh.get_surface_count():
+			var mat := node.get_active_material(i) as StandardMaterial3D
+			if not mat:
+				continue
+			# В цвет вершин запечены тени в нишах и на стыках.
+			mat.vertex_color_use_as_albedo = (mesh.surface_get_format(i) & Mesh.ARRAY_FORMAT_COLOR) != 0
+			if cpu:
+				_unpack_textures(mat, textures)
+
+# На процессоре распаковываем текстуры один раз при запуске. Карта металла и
+# шероховатости общая. На видеокарте оставляем исходные сжатые текстуры.
+func _unpack_textures(mat: StandardMaterial3D, textures: Dictionary) -> void:
+	for slot in [BaseMaterial3D.TEXTURE_ALBEDO, BaseMaterial3D.TEXTURE_NORMAL,
+			BaseMaterial3D.TEXTURE_ROUGHNESS, BaseMaterial3D.TEXTURE_METALLIC]:
+		var tex := mat.get_texture(slot)
+		if not tex is PortableCompressedTexture2D:
+			continue
+		if not textures.has(tex):
+			var image := tex.get_image()
+			if not image or not image.is_compressed() or image.decompress() != OK:
+				continue
+			textures[tex] = ImageTexture.create_from_image(image)
+		mat.set_texture(slot, textures[tex])
 
 func select_view(index: int) -> void:
 	view = index as View
@@ -38,16 +73,24 @@ func reset_view() -> void:
 func _update_camera() -> void:
 	var yaw := deg_to_rad(angles.x)
 	var pitch := deg_to_rad(angles.y)
+	var size := get_viewport().get_visible_rect().size
+	# В узком окне открываем обзор по высоте. Так камера не уходит за границу теней.
+	camera.keep_aspect = Camera3D.KEEP_WIDTH if size.x < size.y else Camera3D.KEEP_HEIGHT
 	if view == View.EXTERIOR:
-		var size := get_viewport().get_visible_rect().size
-		var distance := 23.0 * maxf(1.0, 1.6 * size.y / maxf(size.x, 1.0))
+		# При взгляде сверху в кадр должны помещаться и крылья, и хвост.
+		var height_fit := 19.5 + 16.0 * smoothstep(ANGLES[View.EXTERIOR].y, 60.0, angles.y)
+		var distance := maxf(height_fit, 33.0 * minf(1.0, size.y / maxf(size.x, 1.0)))
 		camera.position = FOCUS + Vector3(sin(yaw)*cos(pitch), sin(pitch), -cos(yaw)*cos(pitch)) * distance
 		camera.look_at(FOCUS)
 	else:
-		camera.position = EYES[view]
+		var eye: Vector3 = EYES[view]
 		if view == View.SEAT:
 			yaw += PI
-		camera.rotation = Vector3(pitch, yaw, 0)
+			# При взгляде вниз подаёмся к креслу, чтобы козырёк не закрыл обзор.
+			eye.z += 0.19 * smoothstep(18.5, 54.0, -angles.y)
+		# Внутренние ракурсы следуют за наклоном самолёта на стоянке.
+		var look := Basis.from_euler(Vector3(pitch, yaw, 0))
+		camera.transform = $Aircraft.transform * Transform3D(look, eye)
 	camera.fov = FOV[view] / zoom
 
 func _drag(delta: Vector2) -> void:
