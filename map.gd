@@ -23,13 +23,23 @@ const COL_MORALE := Color(0.3, 0.85, 0.35)
 const COL_FATIG := Color(1.0, 0.55, 0.15)
 const REG_TAG := {"line": "Т", "arty": "А", "aa": "В"}
 
+# Буквы в легенде совпадают с обозначениями на карте на любом языке.
+const LEGEND := [
+	"Полк: Т — танковый, А — артиллерия, В — ПВО; крест — уничтожен, серый обод — сломлен (отступает).",
+	"Д — депо, З — завод, АВ — аэродром (заливка — склад); пунктир — маршрут конвоя/звена авиации.",
+	"Точка — узел дорог (цвет — владелец). Полосы под полком: б/к · дух · усталость.",
+]
+
 # Командирская карта (этап 10): в режиме редактирования клики отдают приказы —
 # сигналы уходит владельцу (menu.gd → main.gd → campaign.gd), карта состояние не меняет
 signal commander_order(uid: int, order: String, goal)
 signal supply_prio(uid: int)
 signal depot_requested(node_idx: int)
 
+const Training = preload("res://training_flights.gd")
 var state := {}
+var planning := false
+var training: Training
 var info := ""
 var hardcore := false            # режим разведки (шаг 6): свои — только позиция, враги — если видны
 var spotted: Array = []          # uid полков противника, видимых союзникам (main.gd, targets.spot_enemies)
@@ -99,7 +109,7 @@ func set_editable(on: bool) -> void:
 	queue_redraw()
 
 func _process(_d: float) -> void:
-	if state.is_empty():
+	if state.is_empty() or not is_visible_in_tree():
 		return
 	if _notice_t > 0.0:
 		_notice_t -= _d
@@ -125,18 +135,57 @@ func _px(w: Vector2, sc: float, off: Vector2) -> Vector2:
 func _legend_height() -> float:
 	return 72.0 if hardcore else 55.0
 
+# В старых записях названия объектов стоят в именительном падеже.
+const TASK_TITLES := {
+	"Ударить по склад противника": "Удар по складу противника",
+	"Ударить по завод противника": "Удар по заводу противника",
+	"Ударить по аэродром противника": "Удар по аэродрому противника",
+	"Ударить по объект противника": "Удар по объекту противника",
+}
+
+# Названия из старых сохранений и данные хоста остаются в исходном виде.
+# Номер подставляем после перевода, только если совпал весь стандартный текст.
+func _task_label(task: Dictionary) -> String:
+	var label := str(task.get("text", ""))
+	var number = task.get("target")
+	if task.get("kind") == "convoy" and (number is int or number is float):
+		if label == "Перехватить конвой %d" % int(number):
+			return tr("Перехватить конвой %d", "campaign_task") % int(number)
+	return tr(str(TASK_TITLES.get(label, label)), "campaign_task")
+
+# Отдельная строка задач над картой. При нехватке места переносим всю задачу.
+func _draw_tasks(f: Font, margin: float) -> float:
+	var x := margin
+	var y := 16.0
+	for task in state.get("tasks", []):
+		if bool(task.get("done", false)):
+			continue
+		var caption := tr("Задача: %s — награда %d") % [_task_label(task), roundi(float(task.get("reward", 0.0)))]
+		var width := f.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+		if x > margin and x + width > size.x - margin:
+			x = margin
+			y += 18.0
+		draw_string(f, Vector2(x, y), caption, HORIZONTAL_ALIGNMENT_LEFT, size.x - 2 * margin, 13, COL_AMMO)
+		x += width + 24.0
+	return y + 8.0 if x > margin else 6.0
+
 func _draw() -> void:
 	var f := ThemeDB.fallback_font
 	if state.is_empty() or not state.has("regiments"):
-		draw_string(f, Vector2(24, 44), "Карта войны недоступна: кампания не ведётся.", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, COL_TEXT)
+		draw_string(f, Vector2(24, 44), tr("Карта войны недоступна: кампания не ведётся."), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, COL_TEXT)
 		if info != "":
 			draw_string(f, Vector2(24, 68), info, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
 		return
 	var m := 26.0
 	var legend_h := _legend_height()
-	var avail := size - Vector2(m * 2.0, m * 2.0 + legend_h)
-	var sc := minf(avail.x / (2.0 * EXT_X), maxf(0.1, avail.y) / (2.0 * EXT_Y))
-	var off := Vector2(size.x / 2.0, (size.y - legend_h) / 2.0)
+	# Подписи, команды и легенда не должны перекрывать саму карту.
+	if planning:
+		draw_rect(Rect2(Vector2.ZERO, size), Color("171f22"))
+	var ended := not Campaign.war_over_text(state).is_empty()
+	var top := 58.0 if ended else _draw_tasks(f, m)
+	var bottom := size.y - legend_h - (62.0 if editable else 8.0)
+	var sc := minf((size.x - 2.0 * m) / (2.0 * EXT_X), maxf(0.1, bottom - top) / (2.0 * EXT_Y))
+	var off := Vector2(size.x / 2.0, (top + bottom) / 2.0)
 	_sc = sc
 	_off = off
 	# ландшафт (этап «карты»: море, реки, горы, снег — те же цвета, что в мире)
@@ -158,14 +207,6 @@ func _draw() -> void:
 	else:
 		draw_line(_px(Vector2(0, -EXT_Y), sc, off), _px(Vector2(0, EXT_Y), sc, off), COL_FRONT, 2.0)
 	# оперативные задачи штаба (этап 7): активные задачи с наградой из казны
-	var tasks_y := 18.0
-	for t in state.get("tasks", []):
-		if bool(t.get("done", false)):
-			continue
-		draw_string(f, Vector2(m, tasks_y + 14.0), "Задача: %s — награда %d" % [str(t.get("text", "")), roundi(float(t.get("reward", 0.0)))], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_AMMO)
-		tasks_y += 18.0
-	# узлы дорог (этап 2): цвет — владелец, пустой кружок — ничейный;
-	# столицы (этап 6): критические территории — узел в глубоком тылу, метка «СТ»
 	var owners: Array = state.get("nodes", [])
 	var kn: Dictionary = state.get("key_nodes", {})
 	var capitals: Array = [int(kn.get("opfor", -1)), int(kn.get("ally", -1))]
@@ -186,9 +227,15 @@ func _draw() -> void:
 			draw_string(f, np + Vector2(10.0, -8.0), "СТ", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.85))
 		elif cities_int.has(i):
 			draw_string(f, np + Vector2(8.0, -8.0), "Г", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.75))
-	draw_string(f, _px(Vector2(200, -EXT_Y + 260), sc, off), "ПРОТИВНИК", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, COL_OPFOR)
-	draw_string(f, _px(Vector2(-2300, -EXT_Y + 260), sc, off), "СОЮЗНИКИ", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, COL_ALLY)
-	# маршруты конвоев текущего вылета (state.convoys — план последнего build_specs)
+	for side in 2:
+		var name_key := "СОЮЗНИКИ" if side == 0 else "ПРОТИВНИК"
+		var caption := tr(name_key)
+		var width := f.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+		var x := 14.0 if side == 0 else size.x - width - 14.0
+		var pos := Vector2(x, bottom - 9.0)
+		draw_string_outline(f, pos, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 3, Color("11191e"))
+		draw_string(f, pos, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_ALLY if side == 0 else COL_OPFOR)
+
 	for cv in state.get("convoys", []):
 		if hardcore and int(cv["side"]) != Targets.Side.ALLY:
 			continue   # разведка: чужие конвои не рисуем
@@ -219,12 +266,13 @@ func _draw() -> void:
 		live_by_uid[int(lv["uid"])] = lv
 	for reg in state.get("regiments", []):
 		_draw_regiment(f, reg, sc, off, hardcore, spotted, live_by_uid.get(int(reg["uid"])))
+	if training != null:
+		training.draw_routes(self, sc, off)
 	var ly := size.y - legend_h + 16.0
-	draw_string(f, Vector2(m, ly), "Полк: Т — танковый, А — артиллерия, В — ПВО; крест — уничтожен, серый обод — сломлен (отступает).", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
-	draw_string(f, Vector2(m, ly + 17.0), "Д — депо, З — завод, АВ — аэродром (заливка — склад); пунктир — маршрут конвоя/звена авиации.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
-	draw_string(f, Vector2(m, ly + 34.0), "Точка — узел дорог (цвет — владелец). Полосы под полком: б/к · дух · усталость.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
+	for i in LEGEND.size():
+		draw_string(f, Vector2(m, ly + i * 17.0), tr(LEGEND[i]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
 	if hardcore:
-		draw_string(f, Vector2(m, ly + 51.0), "Разведка: свои полки — только позиция; противник — только там, где его видят союзники.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
+		draw_string(f, Vector2(m, ly + 51.0), tr("Разведка: свои полки — только позиция; противник — только там, где его видят союзники."), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
 	# командирская карта (этап 10): панель приказов над легендой
 	if editable:
 		_draw_commander(f)
@@ -432,32 +480,36 @@ func _draw_commander(f: Font) -> void:
 	var bx := 26.0
 	var by := size.y - _legend_height() - 34.0
 	for b in labels:
-		var w := f.get_string_size(str(b[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 18.0
+		var label := tr(str(b[1]))
+		var w := f.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 18.0
 		var r := Rect2(Vector2(bx, by), Vector2(w, 26.0))
 		var active: bool = str(b[0]) == _mode
 		draw_rect(r, Color(0.15, 0.35, 0.15, 0.7) if active else Color(0, 0, 0, 0.55))
 		draw_rect(r, Color(COL_ALLY, 0.9 if active else 0.45), false, 1.2)
-		draw_string(f, r.position + Vector2(9.0, 18.0), str(b[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
+		draw_string(f, r.position + Vector2(9.0, 18.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
 		_btns.append({"rect": r, "mode": str(b[0])})
 		bx += w + 8.0
-	var hint := "Выберите свой полк кликом"
+	var hint := tr(_notice) if _notice != "" else _commander_hint()
+	var tint := Color(1.0, 0.7, 0.2) if _notice != "" else Color("9bbcf1")
+	draw_string(f, Vector2(26.0, by - 9.0), hint, HORIZONTAL_ALIGNMENT_LEFT, size.x - 52.0, 13, tint)
+
+func _commander_hint() -> String:
+	var hint := tr("Выберите свой полк кликом")
 	if _sel >= 0:
 		var reg := _reg_by_uid(_sel)
 		if not reg.is_empty():
-			hint = "Полк %d (%s)" % [_sel, str(REG_TAG.get(str(reg["type"]), "?"))]
+			hint = tr("Полк %d (%s)") % [_sel, str(REG_TAG.get(str(reg["type"]), "?"))]
 			if bool(reg.get("player_order", false)):
-				hint += " · приказ командира"
+				hint += tr(" · приказ командира")
 			if bool(reg.get("supply_prio", false)):
-				hint += " · подвоз первым"
+				hint += tr(" · подвоз первым")
 	if _mode == "attack":
-		hint += " · клик по полку противника — атака"
+		hint += tr(" · клик по полку противника — атака")
 	elif _mode == "move":
-		hint += " · клик по карте — выдвижение и удержание"
+		hint += tr(" · клик по карте — выдвижение и удержание")
 	elif _mode == "depot":
-		hint += " · клик по своему узлу дорог — склад (%d)" % roundi(Campaign.NEW_DEPOT_COST)
-	draw_string(f, Vector2(26.0, by - 6.0), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_ALLY)
-	if _notice != "":
-		draw_string(f, Vector2(26.0, by - 24.0), _notice, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.7, 0.2))
+		hint += tr(" · клик по своему узлу дорог — склад (%d)") % roundi(Campaign.NEW_DEPOT_COST)
+	return hint
 
 func _gui_input(event: InputEvent) -> void:
 	if not editable or state.is_empty():

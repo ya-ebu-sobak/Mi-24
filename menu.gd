@@ -14,8 +14,10 @@ const COMFORT_PATH := "user://comfort.cfg"
 var _volume := OptionButton.new()
 var _vibration := OptionButton.new()
 signal join_requested(ip: String, port: int)
+signal cancel_join()
 signal host_requested(port: int, seat: int, hard: bool)   # seat: Roles.Seat.* (этап 12: + командир)
 signal plan_launch(hard: bool)
+signal plan_back()
 signal campaign_created(eco: int, army: int, terr: int)
 signal commander_order(uid: int, order: String, goal)
 signal supply_prio(uid: int)
@@ -45,6 +47,9 @@ var _join_port: LineEdit
 var _host_port: LineEdit
 var _host_role: OptionButton
 var _coop_status: Label
+var _join_btn: Button
+var _host_btn: Button
+var _coop_back: Button
 var _map_info: Label
 var _log_info: Label
 var _log_box: Label
@@ -54,6 +59,12 @@ var ff_mult := 1              # ускорение войны на карте п
 var ff_label: Label           # текущий множитель («＋ ускорить» шагает, «Сброс» возвращает ×1)
 var plan_map                  # map.gd — карта войны в планировании (страница "plan")
 var plan_info: Label
+var plan_launch_button: Button
+var plan_speed_button: Button
+const Training = preload("res://training_flights.gd")
+var training: Training
+var training_toggle: CheckButton
+var _chart_row: HBoxContainer
 var _new_sliders := {}        # ползунки усиления (этап 8): "eco"/"army"/"terr" → HSlider
 var _new_vals := {}           # подписи значений ползунков
 
@@ -131,6 +142,9 @@ func _build_main() -> VBoxContainer:
 func _change_language(index: int) -> void:
 	var locale := "en" if index == 1 else "ru"
 	TranslationServer.set_locale(locale)
+	_ff_label_refresh()
+	if training:
+		training.update_clock(float(plan_map.state.get("war_clock", 0.0)))
 	var cfg := ConfigFile.new()
 	cfg.set_value("ui", "locale", locale)
 	if cfg.save(LANGUAGE_PATH) != OK:
@@ -159,8 +173,8 @@ func _build_coop() -> VBoxContainer:
 	_host_port.custom_minimum_size = Vector2(90, 40)
 	hr.add_child(_host_port)
 	v.add_child(hr)
-	var hb := btn("Создать игру и ждать напарника", _host_coop)
-	v.add_child(hb)
+	_host_btn = btn("Создать игру и ждать напарника", _host_coop)
+	v.add_child(_host_btn)
 	v.add_child(HSeparator.new())
 	# --- клиент: подключение к хосту
 	v.add_child(lbl("Подключиться к игре", 18))
@@ -178,13 +192,34 @@ func _build_coop() -> VBoxContainer:
 	_join_port.custom_minimum_size = Vector2(90, 40)
 	h.add_child(_join_port)
 	v.add_child(h)
-	v.add_child(btn("Подключиться", _join_coop))
+	_join_btn = btn("Подключиться", _join_coop)
+	v.add_child(_join_btn)
 	_coop_status = lbl("", 13)
 	_coop_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_coop_status.custom_minimum_size = Vector2(460, 0)
 	v.add_child(_coop_status)
-	v.add_child(btn("Назад", func(): _show("main")))
+	_coop_back = btn("Назад", func():
+		if _join_btn.disabled:
+			cancel_join.emit()
+		else:
+			_show("main"))
+	v.add_child(_coop_back)
 	return v
+
+func show_lobby(waiting: bool, message: String) -> void:
+	_show("coop")
+	visible = true
+	_host_btn.disabled = waiting
+	_join_btn.disabled = waiting
+	_host_role.disabled = waiting
+	for field in [_join_ip, _join_port, _host_port]:
+		field.editable = not waiting
+	_coop_back.text = "Отменить подключение" if waiting else "Назад"
+	set_coop_status(message)
+	if waiting:
+		_coop_back.grab_focus()
+	else:
+		_join_btn.grab_focus()
 
 func _host_coop() -> void:
 	var p := _host_port.text.strip_edges().to_int()
@@ -416,29 +451,69 @@ func _build_plan() -> VBoxContainer:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	_pages["plan"] = v
-	v.add_child(lbl("Меню планирования", 26))
+	var header := HBoxContainer.new()
+	v.add_child(header)
+	var title := lbl("Меню планирования", 26)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	training_toggle = CheckButton.new()
+	training_toggle.name = "TrainingFlights"
+	training_toggle.text = "Учебные рейсы  [T]"
+	training_toggle.tooltip_text = "Показать маршруты, расписание и налёт двух пилотов"
+	training_toggle.focus_mode = Control.FOCUS_ALL
+	training_toggle.add_theme_color_override("button_checked_color", Color("65e1d1"))
+	training_toggle.add_theme_color_override("font_pressed_color", Color("8de6d6"))
+	training_toggle.toggled.connect(_toggle_training)
+	header.add_child(training_toggle)
 	plan_info = lbl("", 14)
 	plan_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	plan_info.custom_minimum_size = Vector2(700, 0)
 	v.add_child(plan_info)
 	plan_map = Map.new()
-	plan_map.custom_minimum_size = Vector2(860, 390)
+	plan_map.custom_minimum_size = Vector2(860, 416)
+	plan_map.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	plan_map.planning = true
 	plan_map.set_editable(true)   # командирская карта (этап 10): клики — приказы
 	plan_map.commander_order.connect(func(uid, order, goal): commander_order.emit(uid, order, goal))
 	plan_map.supply_prio.connect(func(uid): supply_prio.emit(uid))
 	plan_map.depot_requested.connect(func(idx): depot_requested.emit(idx))
-	v.add_child(plan_map)
-	ff_label = lbl("Война идёт в реальном времени (×1)", 14)
-	ff_label.custom_minimum_size = Vector2(320, 0)
-	v.add_child(ff_label)
+	_chart_row = HBoxContainer.new()
+	_chart_row.add_theme_constant_override("separation", 16)
+	_chart_row.custom_minimum_size.x = 920
+	_chart_row.add_child(plan_map)
+	v.add_child(_chart_row)
+	training_toggle.button_pressed = OS.get_cmdline_user_args().has("--training-flights")
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 8)
 	v.add_child(hb)
+	ff_label = lbl("", 15)
+	ff_label.add_theme_color_override("font_color", Color("b7d9d0"))
+	ff_label.custom_minimum_size.x = 250
+	ff_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ff_label_refresh()
+	hb.add_child(ff_label)
 	# ускорение войны на карте планирования: «+» шагает 2→4→8→16→32→64, «Сброс» → ×1
-	hb.add_child(btn("＋ ускорить", func(): _ff_step()))
+	plan_speed_button = btn("＋ ускорить", _ff_step)
+	hb.add_child(plan_speed_button)
 	hb.add_child(btn("Сброс", func(): _ff_reset()))
-	v.add_child(btn("ВЫЛЕТ", func(): plan_launch.emit(_hard.button_pressed)))
-	v.add_child(btn("Назад", func(): _show("camp")))
+	var save := btn("Сохранить и поставить на паузу", func():
+		_ff_reset()
+		save_requested.emit())
+	save.name = "SavePlan"
+	plan_speed_button.custom_minimum_size.x = 154
+	hb.get_child(2).custom_minimum_size.x = 118
+	save.custom_minimum_size.x = 344
+	hb.add_child(save)
+	plan_launch_button = btn("ВЫЛЕТ", func(): plan_launch.emit(_hard.button_pressed))
+	for key in ["normal", "hover", "pressed"]:
+		var primary := StyleBoxFlat.new()
+		primary.bg_color = {"normal": Color("26584f"), "hover": Color("337263"), "pressed": Color("18423a")}[key]
+		primary.set_corner_radius_all(4)
+		plan_launch_button.add_theme_stylebox_override(key, primary)
+	v.add_child(plan_launch_button)
+	v.add_child(btn("Назад", func():
+		plan_back.emit()
+		_show("camp")))
 	return v
 
 # Окно создания кампании (этап 8 плана §11): ползунки усиления −5…+5 —
@@ -458,6 +533,29 @@ func _build_newcamp() -> VBoxContainer:
 	return v
 
 # Шаг ускорения войны: ×1 → ×2 → ×4 → ×8 → ×16 → ×32 → ×64 (дальше не растёт)
+func _toggle_training(on: bool) -> void:
+	if on and training == null:
+		training = Training.new()
+		_chart_row.add_child(training)
+		if training.is_node_ready():
+			training.update_clock(float(plan_map.state.get("war_clock", 0.0)))
+	elif not on and training != null:
+		_chart_row.remove_child(training)
+		training.queue_free()
+		training = null
+	_chart_row.custom_minimum_size.x = 1140 if on else 920
+	plan_map.training = training
+	plan_map.queue_redraw()
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not plan_open or not is_visible_in_tree() or not event is InputEventKey:
+		return
+	if not event.pressed or event.echo or event.alt_pressed or event.ctrl_pressed or event.meta_pressed:
+		return
+	if event.keycode == KEY_T or event.physical_keycode == KEY_T:
+		training_toggle.button_pressed = not training_toggle.button_pressed
+		get_viewport().set_input_as_handled()
+
 func _ff_step() -> void:
 	ff_mult = mini(ff_mult * 2 if ff_mult > 0 else 2, 64)
 	_ff_label_refresh()
@@ -467,8 +565,8 @@ func _ff_reset() -> void:
 	_ff_label_refresh()
 
 func _ff_label_refresh() -> void:
-	ff_label.text = "Война идёт в реальном времени (×1)" if ff_mult <= 1 \
-		else tr("Ускорение войны: ×%d") % ff_mult
+	ff_label.text = tr("Время кампании на паузе") if ff_mult <= 1 \
+		else tr("%d мин кампании за секунду") % ff_mult
 
 # Выбор машины (подготовка к Су-25СМ3/Су-30): список из aircraft.gd
 func _aircraft_option() -> OptionButton:
@@ -511,15 +609,21 @@ func _new_slider(v: VBoxContainer, key: String, title: String) -> void:
 	_new_vals[key] = val
 
 func show_plan(st: Dictionary, info := "") -> void:
-	plan_map.set_state(st, "")
-	plan_info.text = info
 	_show("plan")
+	set_plan_data(st, info)
 
-# Обновление карты и сводки в открытом планировании (пушит main.gd, 5 раз/с)
+# Обновление карты и сводки в открытом планировании (при изменении кампании)
 func set_plan_data(st: Dictionary, info: String) -> void:
 	if plan_open:
+		var ended: bool = not st.get("over", {}).is_empty()
+		plan_launch_button.disabled = ended
+		plan_speed_button.disabled = ended
+		if plan_map.editable == ended:
+			plan_map.set_editable(not ended)
 		plan_map.set_state(st, "")
 		plan_info.text = info
+		if training:
+			training.update_clock(float(st.get("war_clock", 0.0)))
 
 # Закрыть планирование без старта страницы (main.gd — перед вылетом)
 func close_plan() -> void:

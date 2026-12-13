@@ -60,7 +60,12 @@ const STARVE_TIME := 0.12     # сколько секунд без свежих 
 const EXTRAP_MAX := 0.35      # максимум экстраполяции вперёд по скорости, с
 const PING_PERIOD := 0.5      # период замера пинга, с
 
+const JOIN_TIMEOUT_MS := 15000
+const MAP_INTERVAL_MS := 200
+
 signal state_changed()
+signal world_ready(structures: Array, hard: bool)
+signal connection_ended()
 signal crash_msg_changed(msg: String)
 signal campaign_changed()          # клиент: применена дельта карты войны ("cm")
 
@@ -89,6 +94,11 @@ var campaign_view := {}            # клиент: текущий вид кар�
 var order_cb: Callable             # хост: обработчик приказа клиента (main.gd)
 var _camp_sent := {}               # хост: последний отправленный вид карты (для дельт)
 
+var _join_deadline := 0
+var _world_after := -1.0
+var _next_map := 0
+var _pending_map: Callable
+
 func is_solo() -> bool:
 	return mode == Mode.SOLO
 
@@ -99,6 +109,7 @@ func status_text() -> String:
 	return tr(status)
 
 func _ready() -> void:
+	set_process(false)
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected)
@@ -108,7 +119,7 @@ func _ready() -> void:
 # ---------------------------------------------------------------- лобби
 
 func host_game(port: int, seat: int = Roles.Seat.PILOT) -> bool:
-	_close_peer()
+	leave()
 	var peer := ENetMultiplayerPeer.new()
 	if peer.create_server(port, MAX_CLIENTS) != OK:
 		status = tr("Кооп: не удалось открыть порт %d") % port
@@ -124,9 +135,9 @@ func host_game(port: int, seat: int = Roles.Seat.PILOT) -> bool:
 	return true
 
 func join_game(ip: String, port: int) -> void:
-	_close_peer()
+	leave()
 	var peer := ENetMultiplayerPeer.new()
-	if peer.create_client(ip, port) != OK:
+	if ip.is_empty() or peer.create_client(ip, port) != OK:
 		status = tr("Кооп: неверный адрес %s:%d") % [ip, port]
 		state_changed.emit()
 		return
@@ -134,6 +145,8 @@ func join_game(ip: String, port: int) -> void:
 	mode = Mode.CLIENT
 	role = Roles.Seat.GUNNER   # место назначит хост (событие "w") — хостит пилот или стрелок
 	state = State.CONNECTING
+	_join_deadline = Time.get_ticks_msec() + JOIN_TIMEOUT_MS
+	set_process(true)
 	status = tr("Кооп: подключение к %s:%d…") % [ip, port]
 	state_changed.emit()
 
@@ -153,15 +166,37 @@ func leave() -> void:
 	state = State.OFF
 	status = "Кооп: одиночная игра"
 	remote_actions = {}
-	_buf = []
-	_play_t = -1.0
+	_clear_playback()
+	_world_after = -1.0
+	_reset_map()
 	ping_ms = -1
-	_corr = Vector3.ZERO
-	campaign_view = {}
-	_camp_sent = {}
+	_ping_cd = 0.0
+	_join_deadline = 0
+	set_process(false)
 	Engine.time_scale = 1.0
 	_apply_role_flags()
 	state_changed.emit()
+
+func _clear_playback() -> void:
+	_buf.clear()
+	_play_t = -1.0
+	_corr = Vector3.ZERO
+	_since_newest = 100.0
+	_was_starved = false
+	_last_crashed = false
+	campaign_view = {}
+
+func _reset_map() -> void:
+	_camp_sent = {}
+	_pending_map = Callable()
+	_next_map = 0
+
+func _process(_delta: float) -> void:
+	var now := Time.get_ticks_msec()
+	if is_client() and state == State.CONNECTING and now >= _join_deadline:
+		_end_connection("Кооп: хост не прислал мир вовремя")
+	elif mode == Mode.HOST and _pending_map.is_valid() and now >= _next_map:
+		push_campaign(_pending_map)
 
 func _close_peer() -> void:
 	if multiplayer.multiplayer_peer != null and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
@@ -179,44 +214,60 @@ func _on_peer_connected(id: int) -> void:
 	status = tr("Кооп: %s на борту") % _seat_name(_remote_seat())
 	# мир (расстановка полков/кампания), место клиента и карта войны должны
 	# прийти до снапшотов: пары [hp, aux] по индексам, клиент должен знать свою роль
-	if world_info != "":
-		var info: String = world_info
-		var parsed = JSON.parse_string(info)
-		if typeof(parsed) == TYPE_DICTIONARY:
-			parsed["seat"] = _remote_seat()
-			info = JSON.stringify(parsed)
-		_rpc_event.rpc_id(id, "w", Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, 0, info)
-	# следующий пуш карты войны — полный (дельты считать не от чего)
-	_camp_sent = {}
+	_reset_map()
+	_send_world(id)
 	state_changed.emit()
+
+func _send_world(id: int) -> void:
+	if world_info.is_empty():
+		return
+	var data = JSON.parse_string(world_info)
+	if data is Dictionary:
+		data["seat"] = _remote_seat()
+		# Снимки идут ненадёжным каналом. Отсекаем опоздавшие из прошлого вылета.
+		data["after"] = PackedFloat32Array([_t])[0]
+		_rpc_event.rpc_id(id, "w", Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, 0, JSON.stringify(data))
+
+# При следующем вылете мир меняется и у уже подключённого напарника.
+func resend_world() -> void:
+	if mode != Mode.HOST:
+		return
+	remote_actions = {}
+	_reset_map()
+	for id in multiplayer.get_peers():
+		_send_world(id)
 
 func _on_peer_disconnected(_id: int) -> void:
 	if mode != Mode.HOST:
 		return
 	remote_actions = {}
+	_reset_map()
+	set_process(false)
 	state = State.HOSTING
 	status = tr("Кооп: хост (%s) — напарник отключился, ждём") % _seat_name(role)
 	state_changed.emit()
 
 func _on_connected() -> void:
-	if mode != Mode.CLIENT:
+	if not is_client() or state != State.CONNECTING:
 		return
-	state = State.IN_GAME
 	status = "Кооп: подключились, ждём мир и роль от хоста…"
-	_apply_role_flags()
 	state_changed.emit()
+
+func _end_connection(reason: String) -> void:
+	if not is_client():
+		return
+	leave()
+	status = reason
+	state_changed.emit()
+	connection_ended.emit()
 
 func _on_connect_failed() -> void:
-	leave()
-	status = "Кооп: не подключилось — проверь адрес и порт"
-	state_changed.emit()
+	_end_connection("Кооп: не подключилось — проверь адрес и порт")
 
 func _on_server_disconnected() -> void:
-	leave()
-	status = "Кооп: хост отключился"
-	state_changed.emit()
+	_end_connection("Кооп: хост отключился")
 
-# ---------------------------------------------------------------- шаг
+# ---------------------------------------------------------------- шаг сети
 
 func step(dt: float, actions: Dictionary, sim_ref) -> void:
 	sim = sim_ref
@@ -301,7 +352,7 @@ func _rpc_actions(a: Dictionary) -> void:
 
 @rpc("authority", "call_remote", "unreliable")
 func _rpc_snapshot(p: PackedFloat32Array) -> void:
-	if mode != Mode.CLIENT or p.size() < 17:
+	if mode != Mode.CLIENT or state != State.IN_GAME or p.size() < 17 or p[0] <= _world_after:
 		return
 	_buf.append(_decode_snapshot(p))
 	_since_newest = 0.0
@@ -321,7 +372,7 @@ func _rpc_pong(ms: int) -> void:
 @rpc("authority", "call_remote", "reliable")
 func _rpc_event(kind: String, pos: Vector3, vel: Vector3, dir: Vector3 = Vector3.ZERO,
 		inherit: Vector3 = Vector3.ZERO, shell: int = 0, data: String = "") -> void:
-	if mode != Mode.CLIENT:
+	if mode != Mode.CLIENT or (state != State.IN_GAME and kind != "w"):
 		return
 	match kind:
 		"r":
@@ -347,18 +398,24 @@ func _rpc_event(kind: String, pos: Vector3, vel: Vector3, dir: Vector3 = Vector3
 				rk.bound = 9000.0
 		"w":
 			var parsed = JSON.parse_string(data)
-			if typeof(parsed) == TYPE_DICTIONARY:
-				sim.targets.load_world(int(parsed.get("seed", 0)), parsed.get("specs", []))
-				# место в кабине назначает хост: хостить может и пилот, и стрелок
-				var s := int(parsed.get("seat", Roles.Seat.GUNNER))
-				if s != role:
-					role = s
-					_apply_role_flags()
-					status = tr("Кооп: %s на борту") % _seat_name(role)
-					state_changed.emit()
-				elif status != tr("Кооп: %s на борту") % _seat_name(role):
-					status = tr("Кооп: %s на борту") % _seat_name(role)
-					state_changed.emit()
+			if not parsed is Dictionary or not parsed.get("specs") is Array or sim == null:
+				return
+			if typeof(parsed.get("seed")) not in [TYPE_INT, TYPE_FLOAT] or typeof(parsed.get("seat")) not in [TYPE_INT, TYPE_FLOAT]:
+				return
+			if parsed.seat != Roles.Seat.PILOT and parsed.seat != Roles.Seat.GUNNER:
+				return
+			if not parsed.get("structures", []) is Array:
+				return
+			_clear_playback()
+			_world_after = float(parsed.get("after", -1.0))
+			role = int(parsed["seat"])
+			_apply_role_flags()
+			sim.targets.load_world(int(parsed.seed), parsed.specs)
+			state = State.IN_GAME
+			set_process(false)
+			status = tr("Кооп: %s на борту") % _seat_name(role)
+			state_changed.emit()
+			world_ready.emit(parsed.get("structures", []), bool(parsed.get("hard", false)))
 		"k":
 			# киллфид хоста: только убийства игроками (kind в data, кто убил в shell)
 			sim.kill_log.append({"kind": data, "killer": shell, "t": sim.targets.clock})
@@ -467,12 +524,22 @@ func send_convoy(spec: Dictionary) -> void:
 
 # ---------------------------------------------------------------- карта войны (этап 12)
 
-# Хост пушит дельту карты войны клиенту (reliable): view — campaign.map_view().
+# Хост пушит дельту карты войны клиенту (reliable): собираем карту только при наличии получателя.
 # Первый пуш после подключения уезжает целиком, дальше — только ключи,
 # значение которых изменилось (сравнение по JSON — значения разнородные).
-func push_campaign(view: Dictionary) -> void:
+func push_campaign(make_view: Callable, immediate := true) -> void:
 	if mode != Mode.HOST or multiplayer.get_peers().is_empty():
 		return
+	var now := Time.get_ticks_msec()
+	# Обычные такты объединяем. Даже после паузы дошлём последнее изменение.
+	if not immediate and now < _next_map:
+		_pending_map = make_view
+		set_process(true)
+		return
+	_pending_map = Callable()
+	set_process(false)
+	_next_map = now + MAP_INTERVAL_MS
+	var view: Dictionary = make_view.call()
 	var delta := {}
 	for key in view:
 		if not _camp_sent.has(key) or JSON.stringify(view[key]) != JSON.stringify(_camp_sent[key]):

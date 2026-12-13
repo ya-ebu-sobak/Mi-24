@@ -184,6 +184,7 @@ const AIR_INTERCEPT_RADIUS := 2500.0  # игрок ближе — звено п�
 const AIR_INTERCEPT_REWARD := 2.0     # награда за перехват (казна союзников)
 
 var state := {}
+var _saved_digest := ""
 # Только для текущего сеанса. Повторная запись на диск не завершает второй вылет.
 var sortie_pending := false
 var last_losses := 0
@@ -191,6 +192,9 @@ var _tick_acc := 0.0             # накопитель игрового вре�
 var _conv_lost := 0              # конвои, потерянные с последнего record_outcome (для ledger)
 
 func new_campaign(world_seed: int, eco := 0, army := 0, terr := 0) -> void:
+	_saved_digest = ""
+	sortie_pending = false
+	last_losses = 0
 	var uid := 0
 	var regs: Array = []
 	for entry in Targets.REG_LAYOUT:
@@ -415,10 +419,6 @@ func _migrate() -> void:
 		state["convoys"] = []
 	if not state.has("money") or not (state["money"] is Array) or (state["money"] as Array).size() < 2:
 		state["money"] = [MONEY_START, MONEY_START]
-	if not state.has("log"):
-		state["log"] = []
-	if not state.has("log_n"):
-		state["log_n"] = 0
 	if not state.has("war_clock"):
 		state["war_clock"] = 0.0
 	if not state.has("tick_n"):
@@ -523,7 +523,15 @@ func war_tick(dt: float, sim_clock: float, live_regs: Array = [], player_pos = n
 		return launched
 	state["war_clock"] = float(state.get("war_clock", 0.0)) + dt
 	_tick_acc += dt
-	while _tick_acc >= TICK:
+	# На границе минуты два счётчика могут разойтись на долю микросекунды.
+	# Лишь у самой границы убираем погрешность, сохраняя настоящий остаток.
+	if absf(_tick_acc - TICK) <= 0.000001:
+		_tick_acc = TICK
+		var clock := float(state["war_clock"])
+		var boundary := snappedf(clock, TICK)
+		if absf(clock - boundary) <= 0.000001:
+			state["war_clock"] = boundary
+	while _tick_acc >= TICK and war_over().is_empty():
 		_tick_acc -= TICK
 		launched.append_array(_run_tick(sim_clock + CONVOY_DELAY, _positions(live_regs), player_pos))
 	return launched
@@ -640,11 +648,15 @@ func _launch_convoys(sim_t0: float) -> Array:
 
 # Конвой доехал (supply_arrived, только хост) — уходит из списка конвоев войны
 func convoy_done(uid: int) -> void:
+	if not war_over().is_empty():
+		return
 	_drop_convoy(uid)
 
 # Конвой уничтожен вживую (targets.destroyed, только хост): груз потерян сразу,
 # не ждать конца вылета
 func convoy_lost(uid: int) -> void:
+	if not war_over().is_empty():
+		return
 	for cv in state.get("convoys", []):
 		if int(cv["uid"]) == uid:
 			_conv_lost += 1
@@ -1561,6 +1573,8 @@ func _reg_has_alive(reg: Dictionary) -> bool:
 
 # Доставка конвоя в депо (сигнал targets.supply_arrived, только хост)
 func deliver_depot(uid: int, ammo: float) -> void:
+	if not war_over().is_empty():
+		return
 	for st in state.get("structures", []):
 		if int(st["uid"]) == uid and bool(st["alive"]) and str(st["kind"]) == "depot":
 			st["stock"] = minf(float(st.get("stock", 0.0)) + ammo, DEPOT_CAP)
@@ -1569,6 +1583,8 @@ func deliver_depot(uid: int, ammo: float) -> void:
 
 # Доставка конвоя в полк (только хост); б/к и топливо — в пулы полка, подвоз поднимает дух
 func deliver_regiment(uid: int, ammo: float, fuel: float) -> void:
+	if not war_over().is_empty():
+		return
 	for reg in state.get("regiments", []):
 		if int(reg["uid"]) == uid:
 			reg["ammo"] = clampf(float(reg.get("ammo", 0.0)) + ammo, 0.0, 1.0)
@@ -1645,6 +1661,33 @@ func record_outcome(tg, shots: Dictionary = {}) -> int:
 		ledger.pop_front()
 	state["ledger"] = ledger
 	return int(losses["opfor"]) + int(losses["ally"])
+
+# В JSON номера читаются как float. Принимаем точно представимые целые числа.
+static func _log_number(value: Variant) -> int:
+	if typeof(value) in [TYPE_INT, TYPE_FLOAT] and value >= 0 and value < 9007199254740991 and value == floor(value):
+		return int(value)
+	return 0
+
+# Журнал необязателен. Сохраняем последние читаемые записи и общий счётчик.
+func _restore_log() -> void:
+	var source = state.get("log")
+	var entries: Array = []
+	var counter := _log_number(state.get("log_n"))
+	if source is Array:
+		for i in range(source.size() - 1, -1, -1):
+			var entry = source[i]
+			if not entry is Dictionary or not entry.get("text") is String:
+				continue
+			var number := _log_number(entry.get("n"))
+			if number == 0:
+				continue
+			entries.append(entry)
+			counter = maxi(counter, number)
+			if entries.size() == LOG_MAX:
+				break
+		entries.reverse()
+	state["log"] = entries
+	state["log_n"] = counter
 
 # Журнал войны (шаг 6): запись в state.log (последние LOG_MAX) и дописывание в файл
 # user://logs/<save>.log — файл живёт отдельно от сейва и читается даже вне игры.
@@ -1909,12 +1952,27 @@ static func _read_save(path: String) -> Dictionary:
 		for item in data.get(key, []):
 			if not item is Dictionary:
 				return {}
+	# Состав нужен и в старых сейвах. Иначе файл пройдёт загрузку, а при
+	# следующей записи вытеснит исправную резервную копию.
+	for reg in data["regiments"]:
+		if not reg.get("units") is Array:
+			return {}
+		for unit in reg["units"]:
+			if not unit is Dictionary or typeof(unit.get("uid")) not in [TYPE_INT, TYPE_FLOAT] \
+					or not unit.get("kind") is String or not unit.get("alive") is bool:
+				return {}
 	return data
 
 signal save_finished(ok: bool)
 
+# Сравниваем только перед переходом в чужую игру, без сериализации каждый кадр.
+func has_unsaved_changes() -> bool:
+	return sortie_pending or _saved_digest.is_empty() or JSON.stringify(state).sha256_text() != _saved_digest
+
 func save() -> bool:
 	var ok := _write_save()
+	if not ok:
+		_saved_digest = ""
 	save_finished.emit(ok)
 	return ok
 
@@ -1945,18 +2003,44 @@ func _write_save() -> bool:
 		if not previous.is_empty():
 			DirAccess.rename_absolute(path + ".bak", path)
 		return false
+	_saved_digest = text.sha256_text()
 	return true
 
 func load_save(sname: String) -> bool:
+	if sname.is_empty() or sname != sname.get_file():
+		return false
 	var path := SAVE_DIR + "/" + sname + ".json"
 	var parsed := _read_save(path)
-	if parsed.is_empty():
+	var recovered := parsed.is_empty()
+	if recovered:
 		parsed = _read_save(path + ".bak")
 	if parsed.is_empty() or parsed.get("version", 0) > VERSION:
 		return false
 	state = parsed
+	# У ручной копии внутри осталось имя другого слота. Не трогаем ни этот
+	# слот, ни его журнал, ни саму копию. При записи появится новая кампания.
+	var imported := sname != save_name()
+	if imported:
+		var now := int(Time.get_unix_time_from_system())
+		if now == int(state["created"]):
+			now += 1
+		state["created"] = _free_timestamp(int(state["seed"]), now)
+	sortie_pending = false
+	last_losses = 0
+	_conv_lost = 0
+	var ticks = parsed.get("tick_n")
 	_migrate()
-	_tick_acc = fposmod(float(state["war_clock"]), TICK)
+	_restore_log()
+	_saved_digest = "" if imported or recovered else JSON.stringify(state).sha256_text()
+	# Вблизи границы минуты округление общего времени может перенести
+	# ещё не выполненный такт на минуту вперёд или повторить уже выполненный.
+	var clock := float(state["war_clock"])
+	_tick_acc = fposmod(clock, TICK)
+	if typeof(ticks) in [TYPE_INT, TYPE_FLOAT] and ticks >= 0 and ticks == floor(ticks):
+		var elapsed := clock - float(ticks) * TICK
+		# Для старых сохранений с несогласованными счётчиками оставляем остаток.
+		if elapsed >= -0.000001 and elapsed <= TICK + 0.000001:
+			_tick_acc = clampf(elapsed, 0.0, TICK)
 	return true
 
 # Удаляем только имена, которые могла создать сама игра (см. save_name).

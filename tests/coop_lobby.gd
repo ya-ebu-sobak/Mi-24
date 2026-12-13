@@ -1,0 +1,115 @@
+extends SceneTree
+
+# Две независимые ветки SceneMultiplayer. Запуск только с пустым профилем.
+const Game = preload("res://main.tscn")
+const Net = preload("res://net.gd")
+var worlds := 0
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _game(label: String):
+	var branch := Node.new()
+	branch.name = label
+	root.add_child(branch)
+	set_multiplayer(SceneMultiplayer.new(), branch.get_path())
+	var game = Game.instantiate()
+	branch.add_child(game)
+	# Шагаем вручную. Сама сеть продолжает принимать пакеты.
+	game.set_physics_process(false)
+	game.set_process(false)
+	return game
+
+func _wait(test: Callable) -> bool:
+	var limit := Time.get_ticks_msec() + 5000
+	while not test.call():
+		if Time.get_ticks_msec() > limit:
+			return false
+		await process_frame
+	return true
+
+func _run() -> void:
+	var profile := OS.get_environment("MI24_TEST_DIR")
+	if profile.is_empty() or not OS.get_user_data_dir().begins_with(profile + "/") or DirAccess.dir_exists_absolute("user://campaigns"):
+		quit(2)
+		return
+	var host = _game("Host")
+	var guest = _game("Guest")
+	var menu = guest.menu
+	var hud = guest.view.hud
+	var dialog = guest.join_dialog
+	guest.net.world_ready.connect(func(_structures, _hard): worlds += 1)
+	host.menu._create_campaign()
+	host.menu.plan_launch.emit(false)
+	assert(host.net.host_game(0, host.Roles.Seat.GUNNER))
+	var port := (host.net.multiplayer.multiplayer_peer as ENetMultiplayerPeer).host.get_local_port()
+	var world: String = host.net.world_info
+	host.net.world_info = ""
+	menu._create_campaign()
+	menu.plan_launch.emit(false)
+	var local = guest.campaign
+	var slot: String = local.save_name()
+	hud.toggle_menu()
+	hud.port_edit.text = str(port)
+	hud._on_net_join()
+	assert(dialog.visible and guest.net.is_solo() and guest.started)
+	dialog.get_cancel_button().pressed.emit()
+	await process_frame
+	assert(not dialog.visible and guest.campaign == local and local.sortie_pending and hud.menu_open)
+	# Ошибка записи оставляет в своём меню. Повтор не дублирует вылет.
+	var tmp: String = guest.Campaign.SAVE_DIR + "/" + slot + ".json.tmp"
+	assert(DirAccess.make_dir_absolute(tmp) == OK)
+	hud._on_net_join()
+	dialog.get_ok_button().pressed.emit()
+	assert(dialog.visible and guest.started and guest.net.is_solo() and menu.retry_save.visible)
+	assert(local.state.sorties == 1)
+	assert(DirAccess.remove_absolute(tmp) == OK)
+	dialog.get_ok_button().pressed.emit()
+	assert(not dialog.visible and not guest.started and menu._pages.coop.is_visible_in_tree())
+	assert(guest.campaign == local and menu._join_btn.disabled and not local.has_unsaved_changes())
+	var disk = guest.Campaign.new()
+	assert(disk.load_save(slot) and disk.state.sorties == 1 and disk.state.ledger.size() == 1)
+	assert(await _wait(func(): return host.net.state == Net.State.IN_GAME))
+	for i in 3:
+		await process_frame
+	assert(not guest.started and guest.net.state == Net.State.CONNECTING)
+	menu._coop_back.pressed.emit()
+	assert(guest.net.is_solo() and not guest.started and guest.campaign == local)
+	assert(await _wait(func(): return host.net.state == Net.State.HOSTING))
+	# Из главного меню та же защита. Таймаут не уносит локальную кампанию.
+	local.war_tick(1.0, 1.0)
+	menu._join_btn.pressed.emit()
+	assert(dialog.visible)
+	dialog.get_ok_button().pressed.emit()
+	assert(await _wait(func(): return host.net.state == Net.State.IN_GAME))
+	guest.net._join_deadline = Time.get_ticks_msec()
+	guest.net._process(0.0)
+	assert(guest.campaign == local and menu._pages.coop.is_visible_in_tree() and not menu._join_btn.disabled)
+	assert(await _wait(func(): return host.net.state == Net.State.HOSTING))
+	guest.join_coop("", port)
+	assert(not guest.started and guest.net.is_solo() and guest.campaign == local)
+	host.net.world_info = world
+	guest.join_coop("127.0.0.1", port)
+	assert(await _wait(func(): return guest.started and not guest.net.campaign_view.is_empty()))
+	assert(guest.campaign == null and guest.net.role == host.Roles.Seat.PILOT and worlds == 1)
+	assert(not guest.sim.targets.authority and guest.sim.targets.seed_used == host.sim.targets.seed_used)
+	# Хост возвращается в планирование, затем стартует без переподключения.
+	host._physics_process(1.0 / 60.0)
+	assert(await _wait(func(): return not guest.net._buf.is_empty()))
+	var late: PackedFloat32Array = host.net._encode_snapshot()
+	host.campaign_return_to_planning()
+	assert(host.menu.plan_open)
+	host.menu.plan_launch.emit(false)
+	assert(await _wait(func(): return worlds == 2 and not guest.net.campaign_view.is_empty()))
+	guest.net._rpc_snapshot(late)
+	assert(guest.net._buf.is_empty() and guest.net._play_t < 0.0 and guest.started)
+	host.net.leave()
+	assert(await _wait(func(): return guest.net.is_solo()))
+	assert(not guest.started and guest.sim.targets.authority and menu._pages.coop.is_visible_in_tree())
+	assert(not menu._join_btn.disabled and guest.net.campaign_view.is_empty() and not hud.menu_open)
+	assert(guest.world._structs_root.get_child_count() == 0)
+	assert(disk.load_save(slot) and disk.state.sorties == 1 and disk.state.war_clock == 1.0)
+	host.to_menu()
+	await create_timer(0.4).timeout
+	print("LOBBY_OK")
+	quit()

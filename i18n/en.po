@@ -171,14 +171,109 @@ msgstr "Campaign log"
 msgid "Карта войны"
 msgstr "Campaign map"
 
+msgid "Карта войны недоступна: кампания не ведётся."
+msgstr "No active campaign. The map is unavailable."
+
+msgid "Задача: %s — награда %d"
+msgstr "Task: %s — reward %d"
+
+msgid "Полк: Т — танковый, А — артиллерия, В — ПВО; крест — уничтожен, серый обод — сломлен (отступает)."
+msgstr "Т Armor · А Artillery · В Air defense. A cross marks a loss. A gray border means retreat."
+
+msgid "Д — депо, З — завод, АВ — аэродром (заливка — склад); пунктир — маршрут конвоя/звена авиации."
+msgstr "Д Depot · З Factory · АВ Airfield. Fill shows stock. Dashed lines mark convoy and flight routes."
+
+msgid "Точка — узел дорог (цвет — владелец). Полосы под полком: б/к · дух · усталость."
+msgstr "Dots mark road junctions by owner. Bars show ammo, morale and fatigue."
+
+msgctxt "campaign_task"
+msgid "Удар по складу противника"
+msgstr "Depot strike"
+
+msgctxt "campaign_task"
+msgid "Удар по заводу противника"
+msgstr "Factory strike"
+
+msgctxt "campaign_task"
+msgid "Удар по аэродрому противника"
+msgstr "Airfield strike"
+
+msgctxt "campaign_task"
+msgid "Удар по объекту противника"
+msgstr "Facility strike"
+
+msgctxt "campaign_task"
+msgid "Перехватить конвой %d"
+msgstr "Convoy interception %d"
+
+msgid "ПРОТИВНИК"
+msgstr "OPPONENT"
+
+msgid "СОЮЗНИКИ"
+msgstr "ALLIES"
+
+msgid "Атака"
+msgstr "Attack"
+
+msgid "В точку"
+msgstr "Move"
+
+msgid "Отход"
+msgstr "Withdraw"
+
+msgid "Авто"
+msgstr "Auto"
+
+msgid "Подвоз"
+msgstr "Supply"
+
+msgid "Склад"
+msgstr "Depot"
+
+msgid "Выберите свой полк кликом"
+msgstr "Click a friendly regiment to select it"
+
+msgid "Полк %d (%s)"
+msgstr "Regiment %d (%s)"
+
+msgid " · приказ командира"
+msgstr " · commander’s order"
+
+msgid " · подвоз первым"
+msgstr " · priority supply"
+
+msgid " · клик по полку противника — атака"
+msgstr " · select an opposing regiment on the map"
+
+msgid " · клик по карте — выдвижение и удержание"
+msgstr " · click a destination on the map to move and hold"
+
+msgid " · клик по своему узлу дорог — склад (%d)"
+msgstr " · click a friendly road junction to build a depot (%d)"
+
+msgid "Выберите свой полк"
+msgstr "Select a friendly regiment"
+
+msgid "Война окончена"
+msgstr "Campaign over"
+
+msgid "Кликните ближе к узлу дорог"
+msgstr "Click closer to a road junction"
+
+msgid "Приказ «атака»: кликните по полку противника"
+msgstr "Select an opposing regiment on the map"
+
 msgid "Меню планирования"
 msgstr "Flight planning"
 
-msgid "Война идёт в реальном времени (×1)"
-msgstr "Real time (×1)"
+msgid "Время кампании на паузе"
+msgstr "Campaign paused"
 
 msgid "＋ ускорить"
 msgstr "+ Speed up"
+
+msgid "Сохранить и поставить на паузу"
+msgstr "Save and pause"
 
 msgid "Сброс"
 msgstr "Reset"
@@ -201,8 +296,8 @@ msgstr "Territory (control near the front)"
 msgid "Создать и в планирование"
 msgstr "Create and start planning"
 
-msgid "Ускорение войны: ×%d"
-msgstr "Time scale: ×%d"
+msgid "%d мин кампании за секунду"
+msgstr "%d campaign min per second"
 
 msgid " · подготовка: "
 msgstr " · in development: "
@@ -447,9 +542,6 @@ msgstr "Helicopter at base. "
 msgid "Вертолёт потерян. "
 msgstr "Helicopter lost. "
 
-msgid " · ускорение ×%d"
-msgstr " · Speed ×%d"
-
 msgid "Карта войны от хоста (только чтение)"
 msgstr "Map from host (read only)"
 
@@ -584,3 +676,69 @@ msgstr "Enabled at launch"
 
 msgid "Отключено при запуске игры"
 msgstr "Disabled at launch"
+
+msgid "Учебные рейсы"
+msgstr "Training flights"
+
+msgid "Анна"
+msgstr "Anna"
+
+msgid "Борис"
+msgstr "Boris"
+
+msgid "Берег"
+msgstr "Shore"
+
+msgid "Лесной"
+msgstr "Forest"
+
+msgid "Озёрный"
+msgstr "Lakeside"
+
+msgid "%s · посадок %d · налёт %d мин"
+msgstr "%s · landings %d · flight time %d min"
+
+msgid "Кампания не сохранена"
+msgstr "Unsaved campaign"
+
+msgid "Сохранить и подключиться"
+msgstr "Save and Join"
+
+msgid "Отмена"
+msgstr "Cancel"
+
+msgid "Сохранить кампанию перед подключением к другой игре?"
+msgstr "Save your campaign before joining another game?"
+
+msgid "Запись не удалась. Повторите попытку или отмените подключение."
+msgstr "Save failed. Try again or cancel joining."
+
+msgid "Отменить подключение"
+msgstr "Cancel connection"
+
+msgid "Кооп: хост не прислал мир вовремя"
+msgstr "Co-op: timed out waiting for the host's world"
+
+msgid "Учебные рейсы  [T]"
+msgstr "Training flights  [T]"
+
+msgid "Показать маршруты, расписание и налёт двух пилотов"
+msgstr "Show routes, schedules and flight time for both pilots"
+
+msgid "Расписание"
+msgstr "Schedule"
+
+msgid "Стоянка"
+msgstr "Parked"
+
+msgid "До посадки  %s"
+msgstr "Landing in  %s"
+
+msgid "До вылета  %s"
+msgstr "Departure in  %s"
+
+msgid "Налёт %d мин · Посадок %d"
+msgstr "Flight %d min · Landings %d"
+
+msgid "Разведка: свои полки — только позиция; противник — только там, где его видят союзники."
+msgstr "Recon: friendly positions only. Opponents appear where allies can see them."
