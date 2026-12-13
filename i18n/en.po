@@ -323,8 +323,8 @@ msgstr "Mi-24 (Mi-35M)"
 msgid "Су-25СМ3 (одноместный)"
 msgstr "Su-25SM3 (single seat)"
 
-msgid "Су-25СМ3 (в разработке)"
-msgstr "Su-25SM3 (in development)"
+msgid "Су-25СМ3 · Осмотр"
+msgstr "Su-25SM3 · Inspect"
 
 msgid "Су-30 (двухместный, кооп)"
 msgstr "Su-30 (two seats, co-op)"
@@ -784,3 +784,36 @@ msgstr "Altitude %d m  ·  Flight %d%%"
 
 msgid "Детали рельефа"
 msgstr "Terrain detail"
+
+msgid "Осмотреть Су-25СМ3"
+msgstr "Inspect Su-25SM3"
+
+msgid "Загрузка модели…"
+msgstr "Loading model…"
+
+msgid "Не удалось открыть модель"
+msgstr "Could not open the model"
+
+msgid "В меню  [Esc]"
+msgstr "Menu  [Esc]"
+
+msgid "Снаружи"
+msgstr "Exterior"
+
+msgid "Из кабины"
+msgstr "Cockpit"
+
+msgid "Приборы"
+msgstr "Panel"
+
+msgid "Кресло"
+msgstr "Seat"
+
+msgid "R   Сброс"
+msgstr "R   Reset"
+
+msgid "  Су-25СМ3  "
+msgstr "  Su-25SM3  "
+
+msgid "Мышь   ·   Обзор       Колесо   ·   Масштаб       H   ·   Интерфейс       1–4   ·   Ракурс"
+msgstr "Drag   ·   Look around       Wheel   ·   Zoom       H   ·   Controls       1–4   ·   View"

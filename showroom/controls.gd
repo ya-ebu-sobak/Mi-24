@@ -1,4 +1,4 @@
-extends CanvasLayer
+extends Control
 
 signal selected(index: int)
 signal reset
@@ -6,16 +6,16 @@ signal reset
 const INK := Color("11202c")
 const PAPER := Color("e8eff3")
 const GOLD := Color("ffd387")
-const RU := ["Снаружи", "Кабина", "Панель", "Кресло"]
-const EN := ["Exterior", "Cockpit", "Panel", "Seat"]
-var english := false
+const VIEWS := ["Снаружи", "Из кабины", "Приборы", "Кресло"]
 var buttons: Array[Button] = []
-var language := Button.new()
+var back := Button.new()
 var restore := Button.new()
 var help := Label.new()
 var title := Label.new()
 
 func _ready() -> void:
+	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	mouse_filter = MOUSE_FILTER_IGNORE
 	var top := _bar(0.0, 22)
 	title.add_theme_font_size_override("font_size", 21)
 	title.add_theme_color_override("font_color", GOLD)
@@ -23,16 +23,16 @@ func _ready() -> void:
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	top.add_child(title)
 	var right := _bar(1.0, -22)
-	for button in [restore, language]:
+	for button in [restore, back]:
 		_style(button)
 		right.add_child(button)
 	restore.pressed.connect(func(): reset.emit())
-	language.pressed.connect(toggle_language)
+	back.text = "В меню  [Esc]"
 	var views := _bar(0.5, 0)
-	for i in RU.size():
+	for i in VIEWS.size():
 		var button := Button.new()
 		_style(button)
-		button.custom_minimum_size.x = 150
+		button.custom_minimum_size.x = 145
 		button.toggle_mode = true
 		button.pressed.connect(selected.emit.bind(i))
 		views.add_child(button)
@@ -49,22 +49,11 @@ func _ready() -> void:
 	help.offset_right = 450
 	help.offset_top = -58
 	help.offset_bottom = -18
-	_translate()
-
-func toggle_language() -> void:
-	english = not english
-	_translate()
-
-func _translate() -> void:
-	title.text = "  Su-25SM3  " if english else "  Су-25СМ3  "
-	language.text = "РУС" if english else "EN"
-	language.tooltip_text = "L   Русский" if english else "L   English"
-	restore.text = "R   Reset" if english else "R   Сброс"
-	var names := EN if english else RU
-	for i in RU.size():
-		buttons[i].text = "%d     %s" % [i + 1, names[i]]
-	help.text = ("Drag to look around     /     Wheel to zoom     /     H   Interface     /     Esc   Exit"
-		if english else "Тяни мышью   ·   Обзор        Колесо   ·   Масштаб        H   ·   Интерфейс        Esc   ·   Выход")
+	title.text = "  Су-25СМ3  "
+	restore.text = "R   Сброс"
+	for i in VIEWS.size():
+		buttons[i].text = "%d   %s" % [i + 1, tr(VIEWS[i])]
+	help.text = "Мышь   ·   Обзор       Колесо   ·   Масштаб       H   ·   Интерфейс       1–4   ·   Ракурс"
 
 func highlight(index: int) -> void:
 	for i in buttons.size():
