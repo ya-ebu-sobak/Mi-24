@@ -98,6 +98,8 @@ func _option(title: String, box: OptionButton, items: Array) -> void:
 
 func _choose(index: int) -> void:
 	if index < PRESETS.size():
+		if not details.ground.disabled:
+			details.ground.set_pressed_no_signal(index != 0)
 		_apply(PRESETS[index], true)
 	else:
 		scale_choice.grab_focus()
@@ -107,6 +109,8 @@ func _custom() -> void:
 
 func _apply(choice: Vector2i, persist: bool) -> void:
 	var index := PRESETS.find(choice)
+	if not details.ground.disabled and details.ground.button_pressed != (index != 0):
+		index = -1
 	preset.select(index if index >= 0 else PRESETS.size())
 	scale_choice.select(choice.x)
 	smoothing.set_pressed_no_signal(choice.y == 1)

@@ -781,3 +781,6 @@ msgstr "Loading terrain…"
 
 msgid "Высота %d м  ·  Рейс %d%%"
 msgstr "Altitude %d m  ·  Flight %d%%"
+
+msgid "Детали рельефа"
+msgstr "Terrain detail"
