@@ -39,6 +39,7 @@ run_check() {
 }
 
 MI24_TEST=1 run_check campaign CAMPAIGN_OK
+run_check factions FACTIONS_OK
 run_check save_integrity SAVE_OK
 run_check training_flights TRAINING_OK
 run_check training_flights TRAINING_OK --training-flights

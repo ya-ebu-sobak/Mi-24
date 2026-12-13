@@ -170,13 +170,13 @@ func _planning_ui(on: bool) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED
 
 # «Создать и в планирование» (этап 8): ползунки усиления задают стартовый мир
-func _on_campaign_created(eco: int, army: int, terr: int) -> void:
+func _on_campaign_created(eco: int, army: int, terr: int, player_faction := Campaign.Factions.COAST) -> void:
 	# новую кампанию можно создать и когда прежняя война закончилась (после
 	# экрана итога кнопка «Создать и в планирование» молчала — started уже true)
 	if started and campaign != null and campaign.war_over().is_empty():
 		return
 	campaign = Campaign.new()
-	campaign.new_campaign(WORLD_SEED, eco, army, terr)
+	campaign.new_campaign(WORLD_SEED, eco, army, terr, player_faction)
 	_war_over_seen = false
 	menu.campaign_active = true
 	campaign.refresh_tasks()
@@ -781,11 +781,11 @@ func _menu_ui_tick(d: float) -> void:
 					"order": str(reg.order)})
 			view.hud.set_map_data(campaign.state, campaign.summary(true), hardcore, spotted, live,
 				campaign.war_over().is_empty() and campaign.can_plan(_player_pos(), _war_live_regs()))
-			view.hud.set_log_data(campaign.log_text())
+			view.hud.set_log_data(campaign.log_text(), campaign.state)
 		elif not net.campaign_view.is_empty():
 			# клиент-наблюдатель (этап 12): карта войны и журнал приходят дельтами "cm"
 			view.hud.set_map_data(net.campaign_view, tr("Карта войны от хоста (только чтение)"))
-			view.hud.set_log_data(str(net.campaign_view.get("log", "")))
+			view.hud.set_log_data(str(net.campaign_view.get("log", "")), net.campaign_view)
 		else:
 			view.hud.set_map_data({}, tr("Кампания не ведётся — карта войны доступна хосту кампании."))
 			view.hud.set_log_data(tr("Журнал войны доступен хосту кампании."))

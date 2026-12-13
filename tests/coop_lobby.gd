@@ -44,6 +44,8 @@ func _run() -> void:
 	var hud = guest.view.hud
 	var dialog = guest.join_dialog
 	guest.net.world_ready.connect(func(_structures, _hard): worlds += 1)
+	var highlands := host.menu._pages.newcamp.find_child("highlands", true, false) as Button
+	highlands.button_pressed = true
 	host.menu._create_campaign()
 	host.campaign.fast_forward(10)
 	host.campaign.war_tick(0.125, 0.125)
@@ -105,6 +107,16 @@ func _run() -> void:
 	# Положение гражданского рейса восстанавливается на стороне гостя из уже
 	# переданных часов. Отдельная пересылка самолётов не нужна.
 	assert(guest.net.campaign_view.war_clock == host.campaign.state.war_clock)
+	assert(guest.net.campaign_view.player_faction == "highlands" and disk.state.player_faction == "coast")
+	hud.toggle_menu()
+	hud.toggle_map()
+	guest._menu_ui_tick(0.3)
+	assert(hud.strat_map.sides.visible and hud.strat_map.sides.player == "highlands")
+	hud.toggle_log()
+	guest._menu_ui_tick(0.3)
+	assert(hud._log_sides.visible and hud._log_sides.player == "highlands")
+	hud.toggle_log()
+	hud.toggle_menu()
 	var p := preload("res://training_route.gd").location(0, 0, 1, 0.5)
 	for game in [host, guest]:
 		game.view.set_seat(game.Roles.Seat.OBSERVER)

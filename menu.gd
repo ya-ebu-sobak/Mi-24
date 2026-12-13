@@ -18,7 +18,7 @@ signal cancel_join()
 signal host_requested(port: int, seat: int, hard: bool)   # seat: Roles.Seat.* (этап 12: + командир)
 signal plan_launch(hard: bool)
 signal plan_back()
-signal campaign_created(eco: int, army: int, terr: int)
+signal campaign_created(eco: int, army: int, terr: int, player_faction: String)
 signal commander_order(uid: int, order: String, goal)
 signal supply_prio(uid: int)
 signal depot_requested(node_idx: int)
@@ -27,6 +27,8 @@ enum Mode { BATTLE, CAMPAIGN_NEW, CAMPAIGN_LOAD }
 
 const Bindings = preload("res://bindings.gd")
 const Campaign = preload("res://campaign.gd")
+const FactionChoice = preload("res://faction_choice.gd")
+const FactionBadges = preload("res://faction_badges.gd")
 const Map = preload("res://map.gd")
 const Aircraft = preload("res://aircraft.gd")
 
@@ -53,6 +55,8 @@ var _join_btn: Button
 var _host_btn: Button
 var _coop_back: Button
 var _map_info: Label
+var _new_side := ButtonGroup.new()
+var _log_sides := FactionBadges.new()
 var _log_info: Label
 var _log_box: Label
 var strat_map                 # map.gd — карта войны (страница "map")
@@ -417,6 +421,7 @@ func _open_log(sname: String) -> void:
 	if not c.load_save(sname):
 		set_status(tr("Не удалось открыть: ") + sname)
 		return
+	_log_sides.set_campaign(c.state)
 	_log_info.text = tr("%s · записей: %d") % [sname.replace("campaign_", tr("Кампания ")), int(c.state.get("log_n", 0))]
 	var over_txt: String = Campaign.war_over_text(c.state, true)
 	if over_txt != "":
@@ -429,7 +434,7 @@ func _build_log() -> VBoxContainer:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	_pages["log"] = v
-	v.add_child(lbl("Журнал войны", 26))
+	v.add_child(_log_sides.with_title(lbl("Журнал войны", 26)))
 	_log_info = lbl("", 14)
 	_log_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_log_info.custom_minimum_size = Vector2(700, 0)
@@ -448,12 +453,12 @@ func _build_map() -> VBoxContainer:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	_pages["map"] = v
-	v.add_child(lbl("Карта войны", 26))
+	strat_map = Map.new()
+	v.add_child(strat_map.with_title(lbl("Карта войны", 26)))
 	_map_info = lbl("", 14)
 	_map_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_map_info.custom_minimum_size = Vector2(700, 0)
 	v.add_child(_map_info)
-	strat_map = Map.new()
 	strat_map.custom_minimum_size = Vector2(860, 520)
 	v.add_child(strat_map)
 	v.add_child(btn("Назад", func(): _show("camp")))
@@ -469,11 +474,10 @@ func _build_plan() -> VBoxContainer:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	_pages["plan"] = v
-	var header := HBoxContainer.new()
+	plan_map = Map.new()
+	var header: HBoxContainer = plan_map.with_title(lbl("Меню планирования", 26))
+	header.add_theme_constant_override("separation", 20)
 	v.add_child(header)
-	var title := lbl("Меню планирования", 26)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(title)
 	training_toggle = CheckButton.new()
 	training_toggle.name = "TrainingFlights"
 	training_toggle.text = "Учебные рейсы  [T]"
@@ -487,7 +491,6 @@ func _build_plan() -> VBoxContainer:
 	plan_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	plan_info.custom_minimum_size = Vector2(700, 0)
 	v.add_child(plan_info)
-	plan_map = Map.new()
 	plan_map.custom_minimum_size = Vector2(860, 416)
 	plan_map.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	plan_map.planning = true
@@ -542,6 +545,16 @@ func _build_newcamp() -> VBoxContainer:
 	v.add_theme_constant_override("separation", 8)
 	_pages["newcamp"] = v
 	v.add_child(lbl("Новая кампания", 26))
+	v.add_child(lbl("Ваша сторона", 16))
+	var sides := HBoxContainer.new()
+	sides.add_theme_constant_override("separation", 12)
+	for id in [Campaign.Factions.COAST, Campaign.Factions.HIGHLANDS]:
+		sides.add_child(FactionChoice.new(id, _new_side))
+	v.add_child(sides)
+	var hint := lbl("Выбор меняет только название и эмблему. Ваша сторона всегда синяя.", 14)
+	hint.add_theme_color_override("font_color", Color("b7d9d0"))
+	v.add_child(hint)
+	v.add_child(HSeparator.new())
 	v.add_child(lbl("Ползунки усиления — меняют стартовый мир, а не формулы:", 14))
 	_new_slider(v, "eco", "Экономика (заводы и склады)")
 	_new_slider(v, "army", "Стартовые армии (резерв в тылу)")
@@ -613,7 +626,9 @@ func _aircraft_option() -> OptionButton:
 	return ob
 
 func _create_campaign() -> void:
-	campaign_created.emit(int(_new_sliders["eco"].value), int(_new_sliders["army"].value), int(_new_sliders["terr"].value))
+	var choice := _new_side.get_pressed_button() as FactionChoice
+	campaign_created.emit(int(_new_sliders["eco"].value), int(_new_sliders["army"].value),
+		int(_new_sliders["terr"].value), choice.id)
 
 func _new_slider(v: VBoxContainer, key: String, title: String) -> void:
 	var row := HBoxContainer.new()

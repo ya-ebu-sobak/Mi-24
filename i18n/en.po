@@ -108,6 +108,24 @@ msgstr "Campaign"
 msgid "Новая кампания"
 msgstr "New campaign"
 
+msgid "Ваша сторона"
+msgstr "Your side"
+
+msgid "Побережье"
+msgstr "Coast"
+
+msgid "Нагорье"
+msgstr "Highlands"
+
+msgid "Порты и острова"
+msgstr "Ports and islands"
+
+msgid "Долины и перевалы"
+msgstr "Valleys and passes"
+
+msgid "Выбор меняет только название и эмблему. Ваша сторона всегда синяя."
+msgstr "Your choice only changes the name and emblem. Your side is always blue."
+
 msgid "Продолжить / посмотреть на карте:"
 msgstr "Continue or view the map:"
 
