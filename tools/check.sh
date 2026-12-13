@@ -36,6 +36,7 @@ MI24_TEST=1 run_check campaign CAMPAIGN_OK
 run_check save_integrity SAVE_OK
 run_check training_flights TRAINING_OK
 run_check training_flights TRAINING_OK --training-flights
+run_check training_traffic TRAFFIC_OK
 run_check planning_clock PLANNING_OK --training-flights
 run_check planning_return PLANNING_RETURN_OK
 run_check coop_lobby LOBBY_OK

@@ -55,6 +55,10 @@ func stream(p: Vector2) -> void:
 		return Vector2(a).distance_to(Vector2(ci)) < Vector2(b).distance_to(Vector2(ci)))
 	_chunk_queue = want
 
+# При перемотке сначала загружаем участок под камерой.
+func has_view_ground() -> bool:
+	return _chunks.has(_stream_cell)
+
 # Проверяем бюджет между рядами, а не только между целыми чанками.
 const CHUNK_BUDGET_US := 5500
 const CHUNK_COMMIT_US := 4000
