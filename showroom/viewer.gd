@@ -3,6 +3,7 @@ extends Node3D
 # Корпус и кабина используют одну систему координат. Фон и освещение изолированы от игры.
 const Controls = preload("res://showroom/controls.gd")
 var ui: Controls
+@export var exterior_only := false
 @export var sky_texture: Texture2D
 @export var ground_texture: Texture2D
 @export var ground_shader: Shader
@@ -10,25 +11,33 @@ var ui: Controls
 enum View { EXTERIOR, COCKPIT, PANEL, SEAT }
 const FOCUS := Vector3(0, 2.10, 0)
 const EYES := {
-	View.COCKPIT: Vector3(0, 2.355, -3.36),
+	View.COCKPIT: Vector3(0, 2.405, -3.31),
 	View.PANEL: Vector3(0, 2.19, -3.53),
 	View.SEAT: Vector3(0.003, 2.385, -4.175),
 }
 const ANGLES := [Vector2(-39, 9), Vector2(0, -4.8), Vector2(0, -17.9), Vector2(0, -18.5)]
-const FOV := [32.0, 63.0, 49.5, 70.0]
+const ORBITS := [Vector2(-39, 11), Vector2(-90, 6), Vector2(0, 86), Vector2(138, 15)]
+const FOV := [32.0, 74.0, 49.5, 70.0]
 
 @onready var camera: Camera3D = $Camera
 var view := View.COCKPIT
 var angles := Vector2.ZERO
 var zoom := 1.0
 var dragging := false
+var _trim: MeshInstance3D
 
 func _ready() -> void:
-	# Оба экрана используют один атлас и одни карты рельефа. В center.glb только геометрия.
-	var base: MeshInstance3D = $Aircraft/Cabin.find_children("*", "MeshInstance3D", true, false).front()
-	var screen: MeshInstance3D = $Aircraft/Center.find_children("*", "MeshInstance3D", true, false).front()
-	screen.material_override = base.get_active_material(0)
+	if exterior_only:
+		view = View.EXTERIOR
+	else:
+		# Оба экрана используют один атлас и одни карты рельефа. В center.glb только геометрия.
+		var base: MeshInstance3D = $Aircraft/Cabin.find_children("*", "MeshInstance3D", true, false).front()
+		var screen: MeshInstance3D = $Aircraft/Center.find_children("*", "MeshInstance3D", true, false).front()
+		screen.material_override = base.get_active_material(0)
 	_prepare_materials()
+	if not exterior_only:
+		_trim = preload("res://showroom/frame.gd").new().build()
+		$Aircraft.add_child(_trim)
 	preload("res://showroom/apron.gd").build(self, sky_texture, ground_texture, ground_shader)
 	ui.selected.connect(select_view)
 	ui.reset.connect(reset_view)
@@ -51,6 +60,9 @@ func _prepare_materials() -> void:
 				continue
 			# В цвет вершин запечены тени в нишах и на стыках.
 			mat.vertex_color_use_as_albedo = (mesh.surface_get_format(i) & Mesh.ARRAY_FORMAT_COLOR) != 0
+			if exterior_only and not cpu:
+				# Под острым углом полосы на краске не должны размываться.
+				mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 			if cpu:
 				_unpack_textures(mat, textures)
 
@@ -74,21 +86,25 @@ func select_view(index: int) -> void:
 	reset_view()
 
 func reset_view() -> void:
-	angles = ANGLES[view]
+	angles = ORBITS[view] if exterior_only else ANGLES[view]
 	zoom = 1.0
 	dragging = false
 	ui.highlight(view)
 	_update_camera()
 
 func _update_camera() -> void:
+	if _trim:
+		_trim.visible = view != View.EXTERIOR
 	var yaw := deg_to_rad(angles.x)
 	var pitch := deg_to_rad(angles.y)
 	var size := get_viewport().get_visible_rect().size
 	# В узком окне открываем обзор по высоте. Так камера не уходит за границу теней.
 	camera.keep_aspect = Camera3D.KEEP_WIDTH if size.x < size.y else Camera3D.KEEP_HEIGHT
-	if view == View.EXTERIOR:
+	if exterior_only or view == View.EXTERIOR:
 		# При взгляде сверху в кадр должны помещаться и крылья, и хвост.
 		var height_fit := 19.5 + 16.0 * smoothstep(ANGLES[View.EXTERIOR].y, 60.0, angles.y)
+		if exterior_only:
+			height_fit += 2.5 * smoothstep(30.0, 78.0, angles.y)
 		var distance := maxf(height_fit, 33.0 * minf(1.0, size.y / maxf(size.x, 1.0)))
 		camera.position = FOCUS + Vector3(sin(yaw)*cos(pitch), sin(pitch), -cos(yaw)*cos(pitch)) * distance
 		camera.look_at(FOCUS)
@@ -97,16 +113,18 @@ func _update_camera() -> void:
 		if view == View.COCKPIT:
 			# В исходном положении взгляд горизонтален. При наклоне вниз
 			# возвращаемся к прежней высоте, чтобы видеть приборы целиком.
-			eye.y -= 0.143 * smoothstep(5.0, 24.0, -angles.y)
+			eye.y -= 0.193 * smoothstep(5.0, 24.0, -angles.y)
 		if view == View.SEAT:
 			yaw += PI
 			# При взгляде вниз подаёмся к креслу, чтобы козырёк не закрыл обзор.
 			eye.z += 0.19 * smoothstep(18.5, 54.0, -angles.y)
-		# Внутренние ракурсы следуют за наклоном самолёта на стоянке.
+		# В кресле взгляд поворачивается вокруг мировой вертикали. Иначе горизонт заваливается.
 		var look := Basis.from_euler(Vector3(pitch, yaw, 0))
 		camera.transform = $Aircraft.transform * Transform3D(look, eye)
-	var fov: float = FOV[view]
-	if view == View.PANEL:
+		if view == View.COCKPIT:
+			camera.basis = Basis.from_euler(Vector3(pitch - deg_to_rad(ANGLES[View.COCKPIT].y), yaw, 0))
+	var fov: float = FOV[View.EXTERIOR] if exterior_only else FOV[view]
+	if not exterior_only and view == View.PANEL:
 		# При сужении окна сохраняем оба края панели. Широкое окно не режет её снизу.
 		var half_width := 0.84
 		var aspect := maxf(size.x / maxf(size.y, 1.0), 1.0)
@@ -115,7 +133,7 @@ func _update_camera() -> void:
 	get_viewport().render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func _drag(delta: Vector2) -> void:
-	if view == View.EXTERIOR:
+	if exterior_only or view == View.EXTERIOR:
 		angles.x = wrapf(angles.x - delta.x, -180, 180)
 		angles.y = clampf(angles.y + delta.y, 0, 86)
 	else:

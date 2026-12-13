@@ -4,7 +4,9 @@
 
 Choose **Inspect Su-25SM3** from the [main menu](images/menu-en.jpg) or the aircraft list. The model opens on the apron with a view of the horizon. This is a static preview. It has no flight model or interactive instruments. Your aircraft selection stays the same.
 
-![Looking forward from the cockpit](images/forward-en.jpg)
+![Looking forward from the cockpit](images/frame-en.jpg)
+
+[Window frame](images/window.jpg) · [Upper trim](images/arch.jpg) · [Previous view](images/forward-en.jpg)
 
 [Outside](images/apron.jpg) · [Instruments](images/gauges.jpg) · [Seat](images/seat-now.jpg)
 

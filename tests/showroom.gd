@@ -29,6 +29,18 @@ func _geometry(model: Node3D) -> PackedVector3Array:
 		var mesh := node.mesh as ArrayMesh
 		assert(mesh != null)
 		surfaces += mesh.get_surface_count()
+		# get_faces округляет почти совпавшие точки. Отдельно проверяем
+		# исходные индексы и вершины, которые будут переданы рендереру.
+		for surface in mesh.get_surface_count():
+			var data := mesh.surface_get_arrays(surface)
+			var verts: PackedVector3Array = data[Mesh.ARRAY_VERTEX]
+			var indices: PackedInt32Array = data[Mesh.ARRAY_INDEX]
+			for j in range(0, indices.size(), 3):
+				var a := verts[indices[j]]
+				var b := verts[indices[j + 1]]
+				var c := verts[indices[j + 2]]
+				var cross := (b - a).cross(c - a)
+				assert(cross.is_finite() and cross.length_squared() > 1e-18)
 		faces.append_array(node.global_transform * mesh.get_faces())
 	assert(faces.size() > 0 and faces.size() % 3 == 0)
 	for i in range(0, faces.size(), 3):
@@ -77,7 +89,7 @@ func _check_panel(viewer) -> void:
 	viewer.select_view(viewer.View.EXTERIOR)
 
 func _check_released() -> void:
-	for path in ["viewer.tscn", "exterior.glb", "cabin.glb", "center.glb", "daylight.jpg", "concrete.jpg"]:
+	for path in ["viewer.tscn", "display.tscn", "display.glb", "exterior.glb", "cabin.glb", "center.glb", "daylight.jpg", "concrete.jpg"]:
 		assert(not ResourceLoader.has_cached("res://showroom/" + path), "Остался ресурс " + path)
 
 func _wait_for_model(room) -> void:
@@ -90,6 +102,41 @@ func _wait_for_model(room) -> void:
 		await process_frame
 	await process_frame
 	await process_frame
+
+func _check_display(menu, option: OptionButton) -> void:
+	var room = menu.showroom
+	# За одним Esc может сразу последовать выбор другой модели.
+	option.item_selected.emit(1)
+	_key(KEY_ESCAPE)
+	option.select(2)
+	option.item_selected.emit(2)
+	assert(room.visible and option.selected == 0)
+	await _wait_for_model(room)
+	var viewer = room.viewer
+	assert(viewer.exterior_only and room.ui.buttons[0].button_pressed)
+	assert("Су-30" in room.ui.title.text)
+	assert(not ResourceLoader.has_cached("res://showroom/cabin.glb"))
+	var model: Node3D = viewer.get_node("Aircraft/Exterior")
+	var faces := _geometry(model)
+	assert(faces.size() > 120000 and _check_exterior(viewer, faces))
+	var start: Transform3D = viewer.camera.transform
+	for i in 4:
+		_key(KEY_1 + i)
+		assert(viewer.view == i and viewer.ui.buttons[i].button_pressed)
+		assert((viewer.camera.transform != start) == (i > 0))
+		for point in faces:
+			assert(viewer.camera.is_position_in_frustum(point))
+	_click(viewer.ui.buttons[0])
+	_key(KEY_UP)
+	_key(KEY_PLUS)
+	assert(viewer.zoom > 1.0 and viewer.camera.transform != start)
+	_key(KEY_R)
+	assert(viewer.camera.transform.is_equal_approx(start))
+	_key(KEY_ESCAPE)
+	await process_frame
+	await process_frame
+	assert(menu._inspect_30.has_focus() and menu.Aircraft.current == 0 and option.selected == 0)
+	_check_released()
 
 func _run() -> void:
 	root.size = Vector2i(1280, 720)
@@ -124,10 +171,20 @@ func _run() -> void:
 	assert(viewer.camera.unproject_position(top).y > root.size.y * 0.54)
 	var ui = viewer.ui
 	var camera: Camera3D = viewer.camera
+	assert(viewer._trim.visible and viewer._trim.mesh.get_surface_count() == 1)
+	var trim: PackedVector3Array = viewer._trim.mesh.get_faces()
+	assert(trim.size() > 0)
+	for i in range(0, trim.size(), 3):
+		var area := (trim[i + 1] - trim[i]).cross(trim[i + 2] - trim[i])
+		assert(area.is_finite() and area.length_squared() > 1e-18)
+	for i in 10:
+		_key(KEY_RIGHT)
+	assert(absf(camera.global_basis.y.y - 1.0) < 0.001 and absf(camera.global_basis.x.y) < 0.001)
+	_key(KEY_R)
 	var exterior := _geometry(viewer.get_node("Aircraft/Exterior"))
 	var cabin := TriangleMesh.new()
 	assert(cabin.create_from_faces(_geometry(viewer.get_node("Aircraft/Cabin"))))
-	assert(_check_exterior(viewer, exterior))
+	assert(_check_exterior(viewer, exterior) and not viewer._trim.visible)
 	var center := _geometry(viewer.get_node("Aircraft/Center"))
 	assert(center.size() > 4500)
 	_check_panel(viewer)
@@ -204,7 +261,21 @@ func _run() -> void:
 	assert(env == root.world_3d.environment and old_cam == root.get_camera_3d())
 	assert(not game.started and menu.Aircraft.current == 0 and option.selected == 0)
 	root.size = Vector2i(1280, 720)
+	await process_frame
+	await process_frame
+	await _check_display(menu, option)
 	TranslationServer.set_locale("en")
+	_click(menu._inspect_30)
+	await _wait_for_model(room)
+	assert(room.viewer.exterior_only and "Side" in room.ui.buttons[1].text)
+	assert(room.ui.title.tr(room.ui.title.text).strip_edges() == "Su-30")
+	_key(KEY_ESCAPE)
+	await process_frame
+	await process_frame
+	_check_released()
+	# Быстрое открытие основной модели после выбора другой.
+	menu._inspect_30.pressed.emit()
+	_key(KEY_ESCAPE)
 	option.item_selected.emit(1)
 	await _wait_for_model(room)
 	assert("Cockpit" in room.ui.buttons[1].text and room.viewer.view == 1)

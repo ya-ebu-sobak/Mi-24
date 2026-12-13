@@ -347,8 +347,8 @@ msgstr "Su-25SM3 · Inspect"
 msgid "Су-30 (двухместный, кооп)"
 msgstr "Su-30 (two seats, co-op)"
 
-msgid "Су-30 (в разработке)"
-msgstr "Su-30 (in development)"
+msgid "Су-30 · Осмотр"
+msgstr "Su-30 · Inspect"
 
 msgid "ось %d"
 msgstr "axis %d"
@@ -835,3 +835,21 @@ msgstr "  Su-25SM3  "
 
 msgid "Мышь   ·   Обзор       Колесо   ·   Масштаб       H   ·   Интерфейс       1–4   ·   Ракурс"
 msgstr "Drag   ·   Look around       Wheel   ·   Zoom       H   ·   Controls       1–4   ·   View"
+
+msgid "Осмотреть Су-30"
+msgstr "Inspect Su-30"
+
+msgid "  Су-30  "
+msgstr "  Su-30  "
+
+msgid "Общий вид"
+msgstr "Overview"
+
+msgid "Сбоку"
+msgstr "Side"
+
+msgid "Сверху"
+msgstr "Above"
+
+msgid "Сзади"
+msgstr "Rear"

@@ -7,6 +7,8 @@ const INK := Color("11202c")
 const PAPER := Color("e8eff3")
 const GOLD := Color("ffd387")
 const VIEWS := ["Снаружи", "Из кабины", "Приборы", "Кресло"]
+const EXTERIORS := ["Общий вид", "Сбоку", "Сверху", "Сзади"]
+var exterior_only := false
 var buttons: Array[Button] = []
 var back := Button.new()
 var restore := Button.new()
@@ -49,10 +51,10 @@ func _ready() -> void:
 	help.offset_right = 450
 	help.offset_top = -58
 	help.offset_bottom = -18
-	title.text = "  Су-25СМ3  "
+	title.text = "  Су-30  " if exterior_only else "  Су-25СМ3  "
 	restore.text = "R   Сброс"
 	for i in VIEWS.size():
-		buttons[i].text = "%d   %s" % [i + 1, tr(VIEWS[i])]
+		buttons[i].text = "%d   %s" % [i + 1, tr(EXTERIORS[i] if exterior_only else VIEWS[i])]
 	help.text = "Мышь   ·   Обзор       Колесо   ·   Масштаб       H   ·   Интерфейс       1–4   ·   Ракурс"
 
 func highlight(index: int) -> void:

@@ -12,6 +12,7 @@ var _message := Label.new()
 var _back := Button.new()
 var _bar := ProgressBar.new()
 var _pending := ""
+var _requested := ""
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -59,9 +60,13 @@ func open(path: String) -> void:
 	_message.text = "Загрузка модели…"
 	_bar.value = 0.0
 	_bar.show()
-	# Повторное открытие во время загрузки продолжает тот же запрос.
-	if not _pending.is_empty():
-		return
+	# Если при загрузке закрыли окно и тут же выбрали другую модель, сначала
+	# отпускаем старый запрос. Два комплекта текстур в памяти не нужны.
+	_requested = path
+	if _pending.is_empty():
+		_load_model(path)
+
+func _load_model(path: String) -> void:
 	if ResourceLoader.load_threaded_request(path, "PackedScene") != OK:
 		_bar.hide()
 		_message.text = "Не удалось открыть модель"
@@ -72,16 +77,20 @@ func open(path: String) -> void:
 func _process(_dt: float) -> void:
 	var progress := []
 	if ResourceLoader.load_threaded_get_status(_pending, progress) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-		if visible and not progress.is_empty():
+		if visible and _requested == _pending and not progress.is_empty():
 			_bar.value = maxf(_bar.value, progress[0])
 		return
 	set_process(false)
-	_bar.hide()
 	# После быстрого Esc забираем результат и освобождаем ресурсы без создания сцены.
-	var scene := ResourceLoader.load_threaded_get(_pending) as PackedScene
+	var finished := _pending
 	_pending = ""
-	if not visible:
+	if not visible or finished != _requested:
+		ResourceLoader.load_threaded_get(finished)
+		if visible:
+			_load_model(_requested)
 		return
+	_bar.hide()
+	var scene := ResourceLoader.load_threaded_get(finished) as PackedScene
 	if not scene:
 		_message.text = "Не удалось открыть модель"
 		return
@@ -97,6 +106,7 @@ func _process(_dt: float) -> void:
 	texture = stage.get_texture()
 	viewer = scene.instantiate()
 	ui = Controls.new()
+	ui.exterior_only = viewer.exterior_only
 	add_child(ui)
 	ui.back.pressed.connect(close)
 	viewer.ui = ui
