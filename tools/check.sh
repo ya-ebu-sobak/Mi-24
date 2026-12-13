@@ -36,6 +36,8 @@ MI24_TEST=1 run_check campaign CAMPAIGN_OK
 run_check save_integrity SAVE_OK
 run_check delete_campaign DELETE_OK
 run_check terrain_interrupt INTERRUPT_OK
+run_check split_loading SPLIT_LOADING_OK
+run_check split_preview SPLIT_PREVIEW_OK --split-preview=user://missing.hgt
 run_check observer_stream OBSERVER_OK
 run_check panel_surface SURFACE_OK
 run_check panel_resources RESOURCES_OK
@@ -45,5 +47,3 @@ run_check bezels BEZELS_OK --original-panel
 run_check scenery SCENERY_OK
 run_check scenery SCENERY_OK --no-clouds --simple-water --original-panel
 run_check session SESSION_OK 2
-run_check split_loading SPLIT_LOADING_OK
-run_check split_preview SPLIT_PREVIEW_OK --split-preview=user://missing.hgt

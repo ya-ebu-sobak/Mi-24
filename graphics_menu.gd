@@ -13,6 +13,21 @@ var scale_choice := OptionButton.new()
 var smoothing := CheckBox.new()
 var warning := Label.new()
 
+static func _saved_choice(cfg: ConfigFile) -> Vector2i:
+	var saved = cfg.get_value("graphics", "choice", PRESETS[1])
+	if saved is Vector2i and saved.x >= 0 and saved.x < SCALES.size() and saved.y in [0, 1]:
+		return saved
+	return PRESETS[1]
+
+static func _render(view: Viewport, choice: Vector2i) -> void:
+	view.scaling_3d_scale = SCALES[choice.x] / 100.0
+	view.msaa_3d = Viewport.MSAA_2X if choice.y else Viewport.MSAA_DISABLED
+
+static func apply_saved(view: Viewport) -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(PATH)
+	_render(view, _saved_choice(cfg))
+
 func _ready() -> void:
 	add_theme_constant_override("separation", 12)
 	_option("Качество графики", preset, ["Низкое", "Среднее", "Высокое", "Своё"])
@@ -50,21 +65,6 @@ func _ready() -> void:
 	preset.item_selected.connect(_choose)
 	scale_choice.item_selected.connect(func(_index): _custom())
 	smoothing.toggled.connect(func(_on): _custom())
-
-static func _saved_choice(cfg: ConfigFile) -> Vector2i:
-	var saved = cfg.get_value("graphics", "choice", PRESETS[1])
-	if saved is Vector2i and saved.x >= 0 and saved.x < SCALES.size() and saved.y in [0, 1]:
-		return saved
-	return PRESETS[1]
-
-static func _render(view: Viewport, choice: Vector2i) -> void:
-	view.scaling_3d_scale = SCALES[choice.x] / 100.0
-	view.msaa_3d = Viewport.MSAA_2X if choice.y else Viewport.MSAA_DISABLED
-
-static func apply_saved(view: Viewport) -> void:
-	var cfg := ConfigFile.new()
-	cfg.load(PATH)
-	_render(view, _saved_choice(cfg))
 
 func _option(title: String, box: OptionButton, items: Array) -> void:
 	var label := Label.new()
