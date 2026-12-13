@@ -6,7 +6,11 @@ Open **`studies/su25/project.godot`** in Godot 4.7, wait for import, then press 
 
 ## Before and after
 
-The previous model from `a18062a` is on the left and the new model on the right. Each pair uses the same field of view and resolution. Exterior shots use the same camera in world space. Interior shots use the same camera relative to the cockpit to account for the new parking angle.
+The cockpit and panel pairs compare 35bd93d on the left with the updated viewer on the right. Both were captured at 1280×720 with the default views for **2** and **3** in each version. A lower viewpoint and a new brow hide the shelf above the instruments. A second decorative screen sits above the central dials. The new mesh in center.glb shares the cabin material. Both cabin.glb and exterior.glb are unchanged.
+
+[4∶3 instrument view](images/narrow.jpg) · [Ultrawide cockpit](images/wide.jpg)
+
+The exterior and seat comparisons show the earlier rebuild from a18062a.
 
 ![Exterior comparison](images/exterior-compare.jpg)
 
@@ -44,7 +48,7 @@ godot --headless --import
 godot --headless -s res://check.gd
 ```
 
-### Software rendering benchmark
+### Earlier software rendering benchmark (35bd93d)
 
 Median frame time on Linux with Godot 4.7.2, OpenGL, four llvmpipe threads and a 1280×720 window. Each view ran with the interface visible for seven warm-up frames and 36 measured intervals. The benchmark forced continuous redraw and disabled VSync.
 

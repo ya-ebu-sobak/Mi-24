@@ -4,12 +4,12 @@ extends Node3D
 enum View { EXTERIOR, COCKPIT, PANEL, SEAT }
 const FOCUS := Vector3(0, 2.10, 0)
 const EYES := {
-	View.COCKPIT: Vector3(0, 2.48, -3.42),
-	View.PANEL: Vector3(0.012, 2.247, -3.54),
+	View.COCKPIT: Vector3(0, 2.212, -3.38),
+	View.PANEL: Vector3(0, 2.19, -3.53),
 	View.SEAT: Vector3(0.003, 2.385, -4.175),
 }
-const ANGLES := [Vector2(-39, 9), Vector2(0, -35.2), Vector2(1.15, -23), Vector2(0, -18.5)]
-const FOV := [32.0, 58.0, 48.0, 70.0]
+const ANGLES := [Vector2(-39, 9), Vector2(0, -15.4), Vector2(0, -19.0), Vector2(0, -18.5)]
+const FOV := [32.0, 54.0, 47.0, 70.0]
 
 @onready var camera: Camera3D = $Camera
 var view := View.EXTERIOR
@@ -18,6 +18,10 @@ var zoom := 1.0
 var dragging := false
 
 func _ready() -> void:
+	# Оба экрана используют один атлас и одни карты рельефа. В center.glb только геометрия.
+	var base: MeshInstance3D = $Aircraft/Cabin.find_children("*", "MeshInstance3D", true, false).front()
+	var screen: MeshInstance3D = $Aircraft/Center.find_children("*", "MeshInstance3D", true, false).front()
+	screen.material_override = base.get_active_material(0)
 	_prepare_materials()
 	preload("res://apron.gd").build(self)
 	$Controls.selected.connect(select_view)
@@ -91,7 +95,13 @@ func _update_camera() -> void:
 		# Внутренние ракурсы следуют за наклоном самолёта на стоянке.
 		var look := Basis.from_euler(Vector3(pitch, yaw, 0))
 		camera.transform = $Aircraft.transform * Transform3D(look, eye)
-	camera.fov = FOV[view] / zoom
+	var fov: float = FOV[view]
+	if view == View.PANEL or view == View.COCKPIT:
+		# При сужении окна сохраняем оба края панели. Широкое окно не режет её снизу.
+		var half_width := 0.84 if view == View.PANEL else 0.74
+		var aspect := maxf(size.x / maxf(size.y, 1.0), 1.0)
+		fov = maxf(fov, rad_to_deg(2.0 * atan(half_width / aspect)))
+	camera.fov = fov / zoom
 
 func _drag(delta: Vector2) -> void:
 	if view == View.EXTERIOR:

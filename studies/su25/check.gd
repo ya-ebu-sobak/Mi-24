@@ -57,6 +57,25 @@ func _check_exterior(viewer, faces: PackedVector3Array) -> bool:
 	viewer.reset_view()
 	return true
 
+# Проверяем края обоих корпусов и просвет над ними с настоящей камерой.
+func _check_panel(viewer) -> void:
+	var model: Node3D = viewer.get_node("Aircraft")
+	var camera: Camera3D = viewer.camera
+	var ui = viewer.get_node("Controls")
+	var top: float = ui.buttons[0].get_global_rect().end.y
+	var bottom: float = ui.help.get_global_rect().position.y
+	var frame := root.get_visible_rect().grow(-5)
+	for view in [viewer.View.COCKPIT, viewer.View.PANEL]:
+		viewer.select_view(view)
+		for corner in [Vector3(-0.412, 2.048, -4.092), Vector3(-0.407, 1.811, -4.045),
+				Vector3(-0.218, 2.032, -4.121), Vector3(-0.218, 1.807, -4.081),
+				Vector3(-0.102, 2.189, -4.035), Vector3(0.102, 2.189, -4.035),
+				Vector3(-0.102, 2.021, -4.012), Vector3(0.102, 2.021, -4.012)]:
+			var screen := camera.unproject_position(model.to_global(corner))
+			assert(frame.has_point(screen) and screen.y > top and screen.y < bottom,
+				"Обрезан экран, вид %d, окно %s, точка %s" % [view, root.size, screen])
+	viewer.select_view(viewer.View.EXTERIOR)
+
 func _run() -> void:
 	var viewer = load("res://viewer.tscn").instantiate()
 	root.size = Vector2i(1280, 720)
@@ -69,6 +88,9 @@ func _run() -> void:
 	var cabin := TriangleMesh.new()
 	assert(cabin.create_from_faces(_geometry(viewer.get_node("Aircraft/Cabin"))))
 	assert(_check_exterior(viewer, exterior))
+	var center := _geometry(viewer.get_node("Aircraft/Center"))
+	assert(center.size() > 4500)
+	_check_panel(viewer)
 	for i in [1, 2, 3]:
 		_key([KEY_1, KEY_2, KEY_3, KEY_4][i])
 		assert(viewer.view == i and ui.buttons[i].button_pressed)
@@ -117,6 +139,7 @@ func _run() -> void:
 	for size in [Vector2i(1024, 768), Vector2i(2560, 1080), Vector2i(720, 1280)]:
 		root.size = size
 		await process_frame
+		_check_panel(viewer)
 		# Даже в вертикальном окне тень должна покрывать весь самолёт.
 		for vertex in exterior:
 			assert(camera.is_position_in_frustum(vertex))
