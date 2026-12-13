@@ -6,11 +6,15 @@ Download the [Windows build](https://github.com/ya-ebu-sobak/Mi-24/releases/tag/
 
 ## Training flights
 
-Press **T** or switch on **Training flights** in flight planning. The map shows Anna and Boris travelling between three fictional airfields. The schedule shows each route, time to departure or landing, flight minutes and landings. Choose **Speed up** to run the campaign clock and **Reset** to pause it.
+Press **T** in planning to show Anna and Boris on the [map and schedule](docs/planning/en.jpg). Choose **Speed up** to run the campaign clock and **Reset** to pause it.
 
-[Map and schedule](docs/planning/en.jpg) · [Russian](docs/planning/ru.jpg)
+Choose **Watch in 3D** on either pilot’s card. If the plane is parked, you’ll see the next flight. The campaign clock stays paused while you [watch](docs/planning/wind-en.jpg). Cycle through the four views or drag to orbit. Scroll to zoom. Press **Space** to pause, **← / →** to skip 10 seconds, **H** to hide the controls and **Esc** to return to planning. Playback runs at ×1, ×4 or ×12.
 
-The layer starts off unless you launch with `godot -- --training-flights`. All positions and totals come from the campaign clock, so reloading a save restores the schedule. The save format stays the same. These flights appear only on the map.
+With the layer enabled, you can see the planes within 2.6 km during a campaign flight. They follow the campaign clock. Each player can opt in separately. To enable the layer at startup, including as a co-op guest, run `Mi24.exe -- --training-flights`.
+
+## Terrain detail
+
+**Terrain detail** adds [fields and rocky slopes](docs/planning/fields.jpg) and softens the [waterline](docs/planning/shore.jpg). Restart the game after changing it. Run `Mi24.exe -- --simple-ground` to use the [simpler terrain](docs/planning/plain.jpg) for one session.
 
 ## Returning to planning
 
