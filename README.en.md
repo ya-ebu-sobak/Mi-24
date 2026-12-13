@@ -28,6 +28,8 @@ Loading a renamed copy gives it a separate save slot and journal. Saving keeps b
 
 ## Joining a co-op game
 
+When both players update, the host automatically compresses state updates and splits large ones into smaller packets. A missing packet does not hold up the next update. Older builds still use the previous format.
+
 When you join from the co-op menu or **F1** with unsaved campaign progress, choose **Save and Join** or **Cancel**. A failed save leaves you in the local game. Wait in the lobby for the host to send the world and assign your seat. If the connection fails or the host leaves, you return to the lobby. You can stay connected for consecutive flights.
 
 ## First session

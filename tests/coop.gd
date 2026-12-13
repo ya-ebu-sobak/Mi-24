@@ -60,6 +60,7 @@ func _run() -> void:
 		for frame in 3:
 			await process_frame
 		assert(client.state == Net.State.CONNECTING)
+		assert(not host._compact and host._snapshots.world == 0)
 		host.world_info = JSON.stringify({"seed": 42 + i, "specs": []})
 		host.resend_world()
 		if not await _wait_for(client, Net.State.IN_GAME):
@@ -70,9 +71,9 @@ func _run() -> void:
 		host.push_campaign(_map_view)
 		assert(builds == i + 1)
 		var deadline := Time.get_ticks_msec() + 3000
-		while client.campaign_view.get("war_clock") != 60:
+		while client.campaign_view.get("war_clock") != 60 or not host._compact:
 			if Time.get_ticks_msec() >= deadline:
-				push_error("Клиент не получил карту кампании")
+				push_error("Не завершился обмен картой и форматом снимков")
 				quit(1)
 				return
 			await process_frame
