@@ -21,6 +21,26 @@ func _initialize() -> void:
 	c.state.sorties = 2
 	assert(c.save())
 	var second := FileAccess.get_file_as_string(path)
+	# Переименованная старая копия не может откатить более новый файл и журнал.
+	var manual := Campaign.SAVE_DIR + "/copy.json"
+	var original_log := Campaign.LOG_DIR + "/" + slot + ".log"
+	assert(DirAccess.make_dir_recursive_absolute(Campaign.LOG_DIR) == OK)
+	_write(original_log, "original")
+	_write(manual, first)
+	var imported := Campaign.new()
+	assert(imported.load_save("copy") and imported.has_unsaved_changes())
+	var other := imported.save_name()
+	assert(other != slot and not Campaign.list_saves().has(other))
+	imported.log_event("Копия")
+	assert(imported.save() and not imported.has_unsaved_changes())
+	assert(imported.load_save(other) and imported.save_name() == other and not imported.has_unsaved_changes())
+	assert(imported.state.sorties == 0 and FileAccess.get_file_as_string(manual) == first)
+	assert(FileAccess.get_file_as_string(path) == second and FileAccess.get_file_as_string(path + ".bak") == first)
+	assert(FileAccess.get_file_as_string(original_log) == "original")
+	assert(FileAccess.get_file_as_string(Campaign.LOG_DIR + "/" + other + ".log").contains("Копия"))
+	assert(DirAccess.remove_absolute(manual) == OK)
+	assert(DirAccess.remove_absolute(Campaign.SAVE_DIR + "/" + other + ".json") == OK)
+	assert(not c.has_unsaved_changes())
 	assert(DirAccess.make_dir_absolute(path + ".tmp") == OK)
 	assert(not c.save())
 	assert(FileAccess.get_file_as_string(path) == second)

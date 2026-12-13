@@ -28,7 +28,12 @@ func _run() -> void:
 		game._plan_tick(0.375)
 		assert(game._ff_acc == 0.75)
 		menu.plan_launch.emit(false)
-		assert(game.started and game.campaign.sortie_pending)
+		assert(game.started and game.campaign.sortie_pending and game.campaign.has_unsaved_changes())
+		var speed := InputEventKey.new()
+		speed.keycode = KEY_R
+		speed.pressed = true
+		game._unhandled_input(speed)
+		assert(Engine.time_scale == 2.0 and game.time_k == 2.0 and hud.time_k == 2.0)
 		if i == 0:
 			game.campaign_return_to_planning()
 		else:
@@ -43,6 +48,12 @@ func _run() -> void:
 			game.campaign_return_to_planning()
 			assert(game.campaign.state == after)
 		assert(menu.plan_open and not game.campaign.sortie_pending)
+		assert(Engine.time_scale == 1.0 and game.time_k == 1.0 and hud.time_k == 1.0)
+		assert(not hud.menu_open and hud.start_open and menu.ff_mult == 1)
+		var sim_clock: float = game.sim.targets.clock
+		game._unhandled_input(speed)
+		game._physics_process(1.0 / 60.0)
+		assert(Engine.time_scale == 1.0 and game.sim.targets.clock == sim_clock)
 		_check_history(game.campaign, i + 1)
 		var clock: float = game.campaign.state.war_clock
 		game._plan_tick(1.0)
@@ -80,13 +91,35 @@ func _run() -> void:
 	# После аварии прежнее автосохранение также даёт одну запись.
 	menu._ff_step()
 	menu.plan_launch.emit(false)
+	var crash_save: String = game.Campaign.SAVE_DIR + "/" + game.campaign.save_name() + ".json.tmp"
+	assert(DirAccess.make_dir_absolute(crash_save) == OK)
+	Engine.time_scale = 2.0
+	game.time_k = 2.0
 	game.sim.heli._crash("Проверка")
 	game._process(2.1)
 	assert(menu.plan_open and menu.ff_mult == 1 and not game.campaign.sortie_pending)
+	assert(game.time_k == 1.0 and Engine.time_scale == 1.0 and menu.retry_save.visible)
+	assert(disk.load_save(game.campaign.save_name()) and disk.state.sorties == 0)
+	assert(DirAccess.remove_absolute(crash_save) == OK)
+	menu.retry_save.pressed.emit()
+	assert(not menu.retry_save.visible)
 	assert(disk.load_save(game.campaign.save_name()))
 	_check_history(disk, 1)
 	save.pressed.emit()
 	assert(disk.load_save(game.campaign.save_name()))
+	_check_history(disk, 1)
+	# Завершение кампании на карте блокирует ускорение и новый вылет.
+	menu._ff_step()
+	game.campaign_surrender()
+	var final_state: Dictionary = game.campaign.state.duplicate(true)
+	assert(not final_state.over.is_empty() and menu.plan_launch_button.disabled and menu.plan_speed_button.disabled)
+	menu.plan_launch.emit(false)
+	game._plan_tick(4.0)
+	game.campaign.deliver_regiment(0, 1.0, 1.0)
+	game._lost_return()
+	assert(menu.plan_open and not game.campaign.sortie_pending and menu.ff_mult == 1)
+	assert(game.campaign.state == final_state)
+	assert(disk.load_save(game.campaign.save_name()) and not disk.war_over().is_empty())
 	_check_history(disk, 1)
 	game.to_menu()
 	await create_timer(0.5).timeout

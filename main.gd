@@ -121,7 +121,22 @@ func _on_mode_selected(mode: int, hard: bool, save: String) -> void:
 
 # Меню планирования (этап 7): план_экран поверх игры или до её начала —
 # без звука и приборов, курсор виден
+func _normal_time() -> void:
+	time_k = 1.0
+	Engine.time_scale = time_k
+	view.hud.time_k = time_k
+
 func _planning_ui(on: bool) -> void:
+	if on:
+		_normal_time()
+		if view.hud.menu_open:
+			view.hud.toggle_menu()
+		view.hud.open_start()
+		menu._ff_reset()
+		_ff_acc = 0.0
+		_crash_t = 0.0
+	else:
+		view.hud.close_start()
 	menu.visible = on
 	view.set_audio(not on)
 	view.hud.show_game_ui(not on)
@@ -184,7 +199,7 @@ func _on_plan_back() -> void:
 
 # «ВЫЛЕТ» из меню планирования: мир стартует/пересобирается по состоянию кампании
 func _on_plan_launch(hard: bool) -> void:
-	if campaign == null:
+	if campaign == null or net.is_client() or campaign.sortie_pending or not campaign.war_over().is_empty():
 		return
 	menu._ff_reset()
 	_ff_acc = 0.0
@@ -252,8 +267,9 @@ func to_menu() -> void:
 	net.leave()
 	started = false
 	_crash_t = 0.0
-	time_k = 1.0
-	Engine.time_scale = 1.0
+	_normal_time()
+	if view.hud.menu_open:
+		view.hud.toggle_menu()
 	view.hud.crash_msg = ""
 	view.hud.open_start()
 	view.set_audio(false)
@@ -427,7 +443,7 @@ func _unhandled_input(e: InputEvent) -> void:
 func _physics_process(dt: float) -> void:
 	# в соло меню ставит игру на паузу; меню хоста в коопе паузит всех (снапшоты стоят,
 	# клиент замирает); своё меню клиента игру не останавливает — гасится только его локальный ввод
-	if not started or (view.hud.menu_open and not net.is_client()):
+	if not started or menu.plan_open or (view.hud.menu_open and not net.is_client()):
 		return
 	if view.cockpit:
 		view.cockpit.set_gun_pose(sim.weapons.gun_yaw, sim.weapons.gun_pitch)   # до step: пуля летит из дула текущей наводки
@@ -532,6 +548,10 @@ func _war_over_note() -> void:
 	if campaign.war_over().is_empty():
 		return
 	_war_over_seen = true
+	_finish_sortie()
+	_normal_time()
+	menu._ff_reset()
+	_ff_acc = 0.0
 	var ok: bool = campaign.save()
 	menu.set_status(campaign.war_over_text(campaign.state, true) + (" · " + tr("сохранено") if ok else " · " + tr("НЕ сохранено")))
 
@@ -583,7 +603,7 @@ func _process(d: float) -> void:
 		world.stream(Vector2(center.x, center.z))
 	# потеря вертолёта в кампании: через пару секунд после крушения — возврат
 	# на карту планирования (итог вылета записывается, машина перегоняется на базу)
-	if started and campaign != null and not net.is_client() and sim != null and sim.heli != null:
+	if started and not menu.plan_open and not view.hud.menu_open and campaign != null and not net.is_client() and sim != null and sim.heli != null:
 		if sim.heli.is_crashed and campaign.war_over().is_empty():
 			_crash_t += d
 			if _crash_t >= 2.0:
@@ -600,7 +620,7 @@ var _crash_t := 0.0             # секунды с момента крушен�
 # Возврат в планирование после потери вертолёта: итог записывается сразу,
 # перегон на ближайшую свою базу — без симуляции (машина разбита)
 func _lost_return() -> void:
-	if campaign == null or net.is_client():
+	if campaign == null or net.is_client() or not campaign.war_over().is_empty():
 		return
 	_finish_sortie()
 	campaign.save()
@@ -615,7 +635,7 @@ func _lost_return() -> void:
 # Планирование: такты ускорения (этап 7, «＋ ускорить» ×2…×64) и обновление
 # карты/сводки 5 раз/с; вызывается из _process
 func _plan_tick(d: float) -> void:
-	if menu == null or not menu.plan_open or campaign == null or net.is_client():
+	if menu == null or not menu.plan_open or campaign == null or net.is_client() or not campaign.war_over().is_empty():
 		return
 	var mult: int = menu.ff_mult if menu.ff_mult > 1 else 0
 	if mult > 0:

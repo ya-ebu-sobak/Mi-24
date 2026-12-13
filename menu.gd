@@ -55,6 +55,8 @@ var ff_mult := 1              # ускорение войны на карте п
 var ff_label: Label           # текущий множитель («＋ ускорить» шагает, «Сброс» возвращает ×1)
 var plan_map                  # map.gd — карта войны в планировании (страница "plan")
 var plan_info: Label
+var plan_launch_button: Button
+var plan_speed_button: Button
 var training: Label
 var _new_sliders := {}        # ползунки усиления (этап 8): "eco"/"army"/"terr" → HSlider
 var _new_vals := {}           # подписи значений ползунков
@@ -446,7 +448,8 @@ func _build_plan() -> VBoxContainer:
 	hb.add_theme_constant_override("separation", 8)
 	v.add_child(hb)
 	# ускорение войны на карте планирования: «+» шагает 2→4→8→16→32→64, «Сброс» → ×1
-	hb.add_child(btn("＋ ускорить", func(): _ff_step()))
+	plan_speed_button = btn("＋ ускорить", _ff_step)
+	hb.add_child(plan_speed_button)
 	hb.add_child(btn("Сброс", func(): _ff_reset()))
 	var save := btn("Сохранить и поставить на паузу", func():
 		_ff_reset()
@@ -456,7 +459,8 @@ func _build_plan() -> VBoxContainer:
 		button.custom_minimum_size.x = 200
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hb.add_child(save)
-	v.add_child(btn("ВЫЛЕТ", func(): plan_launch.emit(_hard.button_pressed)))
+	plan_launch_button = btn("ВЫЛЕТ", func(): plan_launch.emit(_hard.button_pressed))
+	v.add_child(plan_launch_button)
 	v.add_child(btn("Назад", func():
 		plan_back.emit()
 		_show("camp")))
@@ -535,6 +539,11 @@ func show_plan(st: Dictionary, info := "") -> void:
 # Обновление карты и сводки в открытом планировании (при изменении кампании)
 func set_plan_data(st: Dictionary, info: String) -> void:
 	if plan_open:
+		var ended: bool = not st.get("over", {}).is_empty()
+		plan_launch_button.disabled = ended
+		plan_speed_button.disabled = ended
+		if plan_map.editable == ended:
+			plan_map.set_editable(not ended)
 		plan_map.set_state(st, "")
 		plan_info.text = info
 		if training:

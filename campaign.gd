@@ -184,6 +184,7 @@ const AIR_INTERCEPT_RADIUS := 2500.0  # игрок ближе — звено п�
 const AIR_INTERCEPT_REWARD := 2.0     # награда за перехват (казна союзников)
 
 var state := {}
+var _saved_digest := ""
 # Только для текущего сеанса. Повторная запись на диск не завершает второй вылет.
 var sortie_pending := false
 var last_losses := 0
@@ -191,6 +192,9 @@ var _tick_acc := 0.0             # накопитель игрового вре�
 var _conv_lost := 0              # конвои, потерянные с последнего record_outcome (для ledger)
 
 func new_campaign(world_seed: int, eco := 0, army := 0, terr := 0) -> void:
+	_saved_digest = ""
+	sortie_pending = false
+	last_losses = 0
 	var uid := 0
 	var regs: Array = []
 	for entry in Targets.REG_LAYOUT:
@@ -527,7 +531,7 @@ func war_tick(dt: float, sim_clock: float, live_regs: Array = [], player_pos = n
 		var boundary := snappedf(clock, TICK)
 		if absf(clock - boundary) <= 0.000001:
 			state["war_clock"] = boundary
-	while _tick_acc >= TICK:
+	while _tick_acc >= TICK and war_over().is_empty():
 		_tick_acc -= TICK
 		launched.append_array(_run_tick(sim_clock + CONVOY_DELAY, _positions(live_regs), player_pos))
 	return launched
@@ -644,11 +648,15 @@ func _launch_convoys(sim_t0: float) -> Array:
 
 # Конвой доехал (supply_arrived, только хост) — уходит из списка конвоев войны
 func convoy_done(uid: int) -> void:
+	if not war_over().is_empty():
+		return
 	_drop_convoy(uid)
 
 # Конвой уничтожен вживую (targets.destroyed, только хост): груз потерян сразу,
 # не ждать конца вылета
 func convoy_lost(uid: int) -> void:
+	if not war_over().is_empty():
+		return
 	for cv in state.get("convoys", []):
 		if int(cv["uid"]) == uid:
 			_conv_lost += 1
@@ -1565,6 +1573,8 @@ func _reg_has_alive(reg: Dictionary) -> bool:
 
 # Доставка конвоя в депо (сигнал targets.supply_arrived, только хост)
 func deliver_depot(uid: int, ammo: float) -> void:
+	if not war_over().is_empty():
+		return
 	for st in state.get("structures", []):
 		if int(st["uid"]) == uid and bool(st["alive"]) and str(st["kind"]) == "depot":
 			st["stock"] = minf(float(st.get("stock", 0.0)) + ammo, DEPOT_CAP)
@@ -1573,6 +1583,8 @@ func deliver_depot(uid: int, ammo: float) -> void:
 
 # Доставка конвоя в полк (только хост); б/к и топливо — в пулы полка, подвоз поднимает дух
 func deliver_regiment(uid: int, ammo: float, fuel: float) -> void:
+	if not war_over().is_empty():
+		return
 	for reg in state.get("regiments", []):
 		if int(reg["uid"]) == uid:
 			reg["ammo"] = clampf(float(reg.get("ammo", 0.0)) + ammo, 0.0, 1.0)
@@ -1953,8 +1965,14 @@ static func _read_save(path: String) -> Dictionary:
 
 signal save_finished(ok: bool)
 
+# Сравниваем только перед переходом в чужую игру, без сериализации каждый кадр.
+func has_unsaved_changes() -> bool:
+	return sortie_pending or _saved_digest.is_empty() or JSON.stringify(state).sha256_text() != _saved_digest
+
 func save() -> bool:
 	var ok := _write_save()
+	if not ok:
+		_saved_digest = ""
 	save_finished.emit(ok)
 	return ok
 
@@ -1985,19 +2003,35 @@ func _write_save() -> bool:
 		if not previous.is_empty():
 			DirAccess.rename_absolute(path + ".bak", path)
 		return false
+	_saved_digest = text.sha256_text()
 	return true
 
 func load_save(sname: String) -> bool:
+	if sname.is_empty() or sname != sname.get_file():
+		return false
 	var path := SAVE_DIR + "/" + sname + ".json"
 	var parsed := _read_save(path)
-	if parsed.is_empty():
+	var recovered := parsed.is_empty()
+	if recovered:
 		parsed = _read_save(path + ".bak")
 	if parsed.is_empty() or parsed.get("version", 0) > VERSION:
 		return false
 	state = parsed
+	# У ручной копии внутри осталось имя другого слота. Не трогаем ни этот
+	# слот, ни его журнал, ни саму копию. При записи появится новая кампания.
+	var imported := sname != save_name()
+	if imported:
+		var now := int(Time.get_unix_time_from_system())
+		if now == int(state["created"]):
+			now += 1
+		state["created"] = _free_timestamp(int(state["seed"]), now)
+	sortie_pending = false
+	last_losses = 0
+	_conv_lost = 0
 	var ticks = parsed.get("tick_n")
 	_migrate()
 	_restore_log()
+	_saved_digest = "" if imported or recovered else JSON.stringify(state).sha256_text()
 	# Вблизи границы минуты округление общего времени может перенести
 	# ещё не выполненный такт на минуту вперёд или повторить уже выполненный.
 	var clock := float(state["war_clock"])
