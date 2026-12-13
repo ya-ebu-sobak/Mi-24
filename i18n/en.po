@@ -637,3 +637,27 @@ msgstr "Cancel connection"
 
 msgid "Кооп: хост не прислал мир вовремя"
 msgstr "Co-op: timed out waiting for the host's world"
+
+msgid "Учебные рейсы  [T]"
+msgstr "Training flights  [T]"
+
+msgid "Показать маршруты, расписание и налёт двух пилотов"
+msgstr "Show routes, schedules and flight time for both pilots"
+
+msgid "Расписание"
+msgstr "Schedule"
+
+msgid "Стоянка"
+msgstr "Parked"
+
+msgid "До посадки  %s"
+msgstr "Landing in  %s"
+
+msgid "До вылета  %s"
+msgstr "Departure in  %s"
+
+msgid "Налёт %d мин · Посадок %d"
+msgstr "Flight %d min · Landings %d"
+
+msgid "Разведка: свои полки — только позиция; противник — только там, где его видят союзники."
+msgstr "Recon: friendly positions only. Opponents appear where allies can see them."

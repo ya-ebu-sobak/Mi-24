@@ -6,11 +6,21 @@ Download the [Windows build](https://github.com/ya-ebu-sobak/Mi-24/releases/tag/
 
 ## Training flights
 
-`godot -- --training-flights` shows two civilian pilots on scheduled routes between fictional airfields in the planning menu. Hover over the row to see flight time and landings. The schedule follows the campaign clock across reloads. It creates no aircraft in the world.
+Press **T** or switch on **Training flights** in flight planning. The map shows Anna and Boris travelling between three fictional airfields. The schedule shows each route, time to departure or landing, flight minutes and landings. Choose **Speed up** to run the campaign clock and **Reset** to pause it.
+
+[Map and schedule](docs/planning/en.jpg) · [Russian](docs/planning/ru.jpg)
+
+The layer starts off unless you launch with `godot -- --training-flights`. All positions and totals come from the campaign clock, so reloading a save restores the schedule. The save format stays the same. These flights appear only on the map.
 
 ## Returning to planning
 
-Returning from a flight adds one entry to the log and pauses the campaign clock. Choose **Save and pause** to write progress to disk. **Back** opens the campaign list without saving. A helicopter crash still triggers an automatic save.
+Returning from a flight adds one entry to the log and pauses the campaign clock. Choose **Save and pause** to write progress to disk. **Back** opens the campaign list without saving. Returning also resets double speed. The game saves automatically after a crash and when a campaign ends. You can retry a failed write without logging another flight. A completed campaign allows no further departures.
+
+Loading a renamed copy gives it a separate save slot and journal. Saving keeps both the original and the manual copy intact.
+
+## Joining a co-op game
+
+When you join from the co-op menu or **F1** with unsaved campaign progress, choose **Save and Join** or **Cancel**. A failed save leaves you in the local game. Wait in the lobby for the host to send the world and assign your seat. If the connection fails or the host leaves, you return to the lobby. You can stay connected for consecutive flights.
 
 ## First session
 

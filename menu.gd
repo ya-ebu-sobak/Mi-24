@@ -61,7 +61,10 @@ var plan_map                  # map.gd — карта войны в планир
 var plan_info: Label
 var plan_launch_button: Button
 var plan_speed_button: Button
-var training: Label
+const Training = preload("res://training_flights.gd")
+var training: Training
+var training_toggle: CheckButton
+var _chart_row: HBoxContainer
 var _new_sliders := {}        # ползунки усиления (этап 8): "eco"/"army"/"terr" → HSlider
 var _new_vals := {}           # подписи значений ползунков
 
@@ -140,6 +143,8 @@ func _change_language(index: int) -> void:
 	var locale := "en" if index == 1 else "ru"
 	TranslationServer.set_locale(locale)
 	_ff_label_refresh()
+	if training:
+		training.update_clock(float(plan_map.state.get("war_clock", 0.0)))
 	var cfg := ConfigFile.new()
 	cfg.set_value("ui", "locale", locale)
 	if cfg.save(LANGUAGE_PATH) != OK:
@@ -446,32 +451,47 @@ func _build_plan() -> VBoxContainer:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	_pages["plan"] = v
-	v.add_child(lbl("Меню планирования", 26))
+	var header := HBoxContainer.new()
+	v.add_child(header)
+	var title := lbl("Меню планирования", 26)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	training_toggle = CheckButton.new()
+	training_toggle.name = "TrainingFlights"
+	training_toggle.text = "Учебные рейсы  [T]"
+	training_toggle.tooltip_text = "Показать маршруты, расписание и налёт двух пилотов"
+	training_toggle.focus_mode = Control.FOCUS_ALL
+	training_toggle.add_theme_color_override("button_checked_color", Color("65e1d1"))
+	training_toggle.add_theme_color_override("font_pressed_color", Color("8de6d6"))
+	training_toggle.toggled.connect(_toggle_training)
+	header.add_child(training_toggle)
 	plan_info = lbl("", 14)
 	plan_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	plan_info.custom_minimum_size = Vector2(700, 0)
 	v.add_child(plan_info)
 	plan_map = Map.new()
-	plan_map.custom_minimum_size = Vector2(860, 390)
+	plan_map.custom_minimum_size = Vector2(860, 416)
+	plan_map.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	plan_map.planning = true
 	plan_map.set_editable(true)   # командирская карта (этап 10): клики — приказы
 	plan_map.commander_order.connect(func(uid, order, goal): commander_order.emit(uid, order, goal))
 	plan_map.supply_prio.connect(func(uid): supply_prio.emit(uid))
 	plan_map.depot_requested.connect(func(idx): depot_requested.emit(idx))
-	v.add_child(plan_map)
-	ff_label = lbl("", 14)
-	_ff_label_refresh()
-	ff_label.custom_minimum_size = Vector2(320, 0)
-	if OS.get_cmdline_user_args().has("--training-flights"):
-		var row := HBoxContainer.new()
-		v.add_child(row)
-		row.add_child(ff_label)
-		training = preload("res://training_flights.gd").new()
-		row.add_child(training)
-	else:
-		v.add_child(ff_label)
+	_chart_row = HBoxContainer.new()
+	_chart_row.add_theme_constant_override("separation", 16)
+	_chart_row.custom_minimum_size.x = 920
+	_chart_row.add_child(plan_map)
+	v.add_child(_chart_row)
+	training_toggle.button_pressed = OS.get_cmdline_user_args().has("--training-flights")
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 8)
 	v.add_child(hb)
+	ff_label = lbl("", 15)
+	ff_label.add_theme_color_override("font_color", Color("b7d9d0"))
+	ff_label.custom_minimum_size.x = 250
+	ff_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ff_label_refresh()
+	hb.add_child(ff_label)
 	# ускорение войны на карте планирования: «+» шагает 2→4→8→16→32→64, «Сброс» → ×1
 	plan_speed_button = btn("＋ ускорить", _ff_step)
 	hb.add_child(plan_speed_button)
@@ -480,11 +500,16 @@ func _build_plan() -> VBoxContainer:
 		_ff_reset()
 		save_requested.emit())
 	save.name = "SavePlan"
-	for button in [hb.get_child(0), hb.get_child(1), save]:
-		button.custom_minimum_size.x = 200
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	plan_speed_button.custom_minimum_size.x = 154
+	hb.get_child(2).custom_minimum_size.x = 118
+	save.custom_minimum_size.x = 344
 	hb.add_child(save)
 	plan_launch_button = btn("ВЫЛЕТ", func(): plan_launch.emit(_hard.button_pressed))
+	for key in ["normal", "hover", "pressed"]:
+		var primary := StyleBoxFlat.new()
+		primary.bg_color = {"normal": Color("26584f"), "hover": Color("337263"), "pressed": Color("18423a")}[key]
+		primary.set_corner_radius_all(4)
+		plan_launch_button.add_theme_stylebox_override(key, primary)
 	v.add_child(plan_launch_button)
 	v.add_child(btn("Назад", func():
 		plan_back.emit()
@@ -508,6 +533,29 @@ func _build_newcamp() -> VBoxContainer:
 	return v
 
 # Шаг ускорения войны: ×1 → ×2 → ×4 → ×8 → ×16 → ×32 → ×64 (дальше не растёт)
+func _toggle_training(on: bool) -> void:
+	if on and training == null:
+		training = Training.new()
+		_chart_row.add_child(training)
+		if training.is_node_ready():
+			training.update_clock(float(plan_map.state.get("war_clock", 0.0)))
+	elif not on and training != null:
+		_chart_row.remove_child(training)
+		training.queue_free()
+		training = null
+	_chart_row.custom_minimum_size.x = 1140 if on else 920
+	plan_map.training = training
+	plan_map.queue_redraw()
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not plan_open or not is_visible_in_tree() or not event is InputEventKey:
+		return
+	if not event.pressed or event.echo or event.alt_pressed or event.ctrl_pressed or event.meta_pressed:
+		return
+	if event.keycode == KEY_T or event.physical_keycode == KEY_T:
+		training_toggle.button_pressed = not training_toggle.button_pressed
+		get_viewport().set_input_as_handled()
+
 func _ff_step() -> void:
 	ff_mult = mini(ff_mult * 2 if ff_mult > 0 else 2, 64)
 	_ff_label_refresh()
