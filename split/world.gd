@@ -14,22 +14,24 @@ const HGT_BYTES := HGT_SIDE * HGT_SIDE * 2
 var _chunks := {}                # Vector2i → MeshInstance3D или null для ровного дна
 var _chunk_queue: Array = []     # недостающие чанки, ближайшие первыми
 var _stream_cell := Vector2i(-1, -1)  # последняя ячейка стриминга
+var _anchor := Vector2i(-1, -1)  # ближайший узел сетки
 var _tm: StandardMaterial3D      # общий материал чанков рельефа
 var _hs := PackedFloat32Array()
 
 # Координаты камеры в плоскости XZ.
-# Держит готовые чанки в радиусе STREAM_RADIUS, дальние выгружает.
+# Камера всегда смотрит на север (−Z). По X она видит до 8 км в обе
+# стороны, по Z только вперёд. Сдвигаем окно за пол-чанка до границы,
+# чтобы дать очереди 2 км на подготовку даже на широком экране.
 func stream(p: Vector2) -> void:
 	if _hs.is_empty():
 		return
-	var cell := Terrain.SIZE / float(CHUNKS)
-	var ci := Vector2i(
-		clampi(int((p.x + Terrain.SIZE / 2.0) / cell), 0, CHUNKS - 1),
-		clampi(int((p.y + Terrain.SIZE / 2.0) / cell), 0, CHUNKS - 1))
-	# В пределах ячейки состав и порядок очереди не меняются.
-	if ci == _stream_cell:
+	var grid := (p + Vector2.ONE * (Terrain.SIZE * 0.5)) / (Terrain.SIZE / float(CHUNKS))
+	var ci := Vector2i(grid.floor()).clampi(0, CHUNKS - 1)
+	var anchor := Vector2i(grid.round()).clampi(0, CHUNKS)
+	if ci == _stream_cell and anchor == _anchor:
 		return
 	_stream_cell = ci
+	_anchor = anchor
 	for key: Vector2i in _chunks.keys():
 		var delta := (key - ci).abs()
 		if maxi(delta.x, delta.y) > STREAM_RADIUS + 1:
@@ -37,17 +39,31 @@ func stream(p: Vector2) -> void:
 				_chunks[key].queue_free()
 			_chunks.erase(key)
 	var want: Array = []
-	for dx in range(-STREAM_RADIUS, STREAM_RADIUS + 1):
-		for dz in range(-STREAM_RADIUS, STREAM_RADIUS + 1):
-			var key := ci + Vector2i(dx, dz)
+	var reserve: Array = []
+	# 6 × 4 вместо 5 × 5. Последний ряд оставляем для движения назад.
+	for dx in range(-STREAM_RADIUS - 1, STREAM_RADIUS + 1):
+		for dz in range(-STREAM_RADIUS - 1, 1):
+			var key := anchor + Vector2i(dx, dz)
 			if key.x < 0 or key.y < 0 or key.x >= CHUNKS or key.y >= CHUNKS:
 				continue
 			if _chunks.has(key):
 				continue
-			want.append(key)
+			if _in_view(key):
+				want.append(key)
+			else:
+				reserve.append(key)
 	want.sort_custom(func(a, b):
 		return Vector2(a).distance_to(Vector2(ci)) < Vector2(b).distance_to(Vector2(ci)))
+	# Начинаем показ сразу после сборки видимой части. Запас достраиваем в движении.
+	want.append_array(reserve)
 	_chunk_queue = want
+
+func _in_view(key: Vector2i) -> bool:
+	var delta := key - _stream_cell
+	return absi(delta.x) <= STREAM_RADIUS and delta.y >= -STREAM_RADIUS and delta.y <= 0
+
+func view_ready() -> bool:
+	return _stream_cell.x >= 0 and (_chunk_queue.is_empty() or not _in_view(_chunk_queue.front()))
 
 # Проверяем бюджет между рядами, а не только между целыми чанками.
 const CHUNK_BUDGET_US := 5500

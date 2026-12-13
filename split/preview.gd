@@ -71,7 +71,7 @@ func _process(delta: float) -> void:
 	if not loaded:
 		return
 	if not ready_to_move:
-		if not world._chunk_queue.is_empty():
+		if not world.view_ready():
 			return
 		curtain.hide()
 		ready_to_move = true

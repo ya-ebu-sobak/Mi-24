@@ -11,6 +11,7 @@ func _key(code: Key) -> void:
 
 func _run() -> void:
 	_check_seabed()
+	_check_stream_window()
 	var game = load("res://main.tscn").instantiate()
 	root.add_child(game)
 	var preview = game.get_child(0)
@@ -66,6 +67,8 @@ func _run() -> void:
 				break
 		assert(preview.running and not preview.curtain.visible)
 		assert(preview.world._chunks.has(preview.world._stream_cell))
+		if OS.get_cmdline_user_args().has("--turns"):
+			await _turns(preview)
 	else:
 		assert(not preview.loaded and preview.world._chunks.is_empty())
 	_key(KEY_ESCAPE)
@@ -97,3 +100,91 @@ func _check_seabed() -> void:
 	world.stream(Vector2(20000, 20000))
 	assert(not world._chunks.has(sea))
 	world.free()
+
+# Сборка прерывается на краях карты. После разворота крайние точки кадра
+# должны остаться в кэше и до тех пор, пока новые участки ещё в очереди.
+func _check_stream_window() -> void:
+	var world := preload("res://split/world.gd").new()
+	var n := world.Terrain.GRID_N
+	world._hs.resize((n + 1) * (n + 1))
+	world._hs.fill(world.SEA_FLOOR)
+	var cells := n / world.CHUNKS
+	var mid := (6 * cells + cells / 2) * (n + 1) + 6 * cells + cells / 2
+	world._hs[mid] = 5.0
+	var cell := world.Terrain.SIZE / world.CHUNKS
+	var middle := Vector2i(6, 6)
+	var digest := 0
+	assert(not world.view_ready())
+	for point in [Vector2(1500, 1500), Vector2(16000, -16000), Vector2(-16000, 16000), Vector2(1500, 1500)]:
+		world.stream(point)
+		assert(not world.view_ready())
+		# Резерв не блокирует первый видимый кадр.
+		while not world.view_ready():
+			var key: Vector2i = world._chunk_queue.pop_front()
+			assert(world._build_chunk(key.x, key.y, Time.get_ticks_usec() + 1000000))
+		if point.x == 1500:
+			assert(not world._chunk_queue.is_empty())
+		for step in 100:
+			if world._chunk_queue.is_empty():
+				break
+			world._process(0.016)
+		assert(world._chunk_queue.is_empty() and world.view_ready())
+		if point.x != 1500:
+			assert(not world._chunks.has(middle))
+			continue
+		var mesh: Mesh = world._chunks[middle].mesh
+		assert(mesh.get_aabb().end.y == 5.0)
+		var checksum := hash(mesh.surface_get_arrays(0))
+		assert(digest == 0 or checksum == digest)
+		digest = checksum
+		# Быстрые развороты через границу, без одного шага сборки между ними.
+		for x in [-480, 480, -480, 480]:
+			var p := Vector2(x, -1120)
+			world.stream(p)
+			var queue := world._chunk_queue.duplicate()
+			world.stream(p)
+			assert(world._chunk_queue == queue)
+			for corner in [Vector2(-7800, -7100), Vector2(7800, -7100), Vector2.ZERO]:
+				var key := Vector2i((p + corner + Vector2.ONE * (world.Terrain.SIZE * 0.5)) / cell)
+				assert(world._chunks.has(key))
+			var diameter := 2 * (world.STREAM_RADIUS + 1) + 1
+			assert(world._chunks.size() <= diameter * diameter)
+	world.free()
+
+
+# На настоящем рельефе проверяем углы, диагональ и движение вдоль границ.
+# Время отрисовки здесь не измеряется. Шаг равен максимальному шагу обзора.
+func _turns(preview) -> void:
+	preview.set_process(false)
+	var world = preview.world
+	world.set_process(false)
+	var edge: float = preview.LIMIT
+	var cell: float = world.Terrain.SIZE / world.CHUNKS
+	for width in [1920, 3840, 5120]:
+		root.size = Vector2i(width, 1080)
+		await process_frame
+		var offsets: Array[Vector2] = []
+		for x in 15:
+			for y in 9:
+				var pixel := root.get_visible_rect().size * Vector2(x / 14.0, y / 8.0)
+				var ray: Vector3 = preview.camera.project_ray_normal(pixel)
+				offsets.append(Vector2(ray.x, ray.z) * (-2901.0 / ray.y))
+		var start := Vector2(-edge, edge)
+		preview._move(start - preview.point)
+		while not world.view_ready():
+			world._process(0.01)
+		var frames := 0
+		var peak := 0
+		for dest: Vector2 in [Vector2(edge, edge), Vector2(edge, -edge), -Vector2.ONE * edge, Vector2.ONE * edge, start]:
+			while preview.point.distance_to(dest) > 0.01:
+				preview._move((dest - preview.point).limit_length(80))
+				world._process(0.01)
+				frames += 1
+				peak = maxi(peak, world._chunks.size())
+				var grid: Vector2 = preview.point + Vector2.ONE * (world.Terrain.SIZE * 0.5)
+				for offset in offsets:
+					assert(world._chunks.has(Vector2i((grid + offset) / cell)), "Пропуск при ширине %d в точке %s" % [width, preview.point])
+				# Разрешаем движку удалить выгруженные сетки.
+				if frames % 120 == 0:
+					await process_frame
+		print("Ширина %d, кадров %d, максимум участков %d" % [width, frames, peak])

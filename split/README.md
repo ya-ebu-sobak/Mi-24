@@ -30,6 +30,29 @@ Run from the project directory with the extracted file path. Use the Godot conso
 godot --rendering-method gl_compatibility --resolution 1280x720 --disable-vsync -s tests/split_benchmark.gd -- --split-preview="/path/to/N43E016.hgt"
 ```
 
-После прогрева камера проходит 20,8 км за 260 кадров. Это ускоренная проверка подгрузки, без кампании. В конце консоль покажет две строки начиная с `SPLIT_BENCH`. Сравните `p95_ms` при одинаковом разрешении. Чем меньше, тем лучше. Для 95% кадров время не превышает это значение. `load_ms` — время до первого кадра с рельефом, `peak_chunks` — максимум участков в кэше, `misses` — кадры, когда под камерой нет готового участка. Ожидается ноль пропусков.
+После прогрева камера проходит 20,8 км за 260 кадров. Это ускоренная проверка подгрузки, без кампании. В конце консоль покажет две строки начиная с `SPLIT_BENCH`. Сравните `p95_ms` при одинаковом разрешении. Чем меньше, тем лучше. Для 95% кадров время не превышает это значение. `load_ms` — время до первого кадра с рельефом, `peak_chunks` — максимум участков в кэше, `misses` — кадры, когда под камерой нет готового участка. `view_misses` считает кадры с пробелом в прямоугольнике от камеры до дальних углов экрана. Оба счётчика должны быть нулевыми.
 
-After warmup the camera travels 20.8 km in 260 frames. This stresses terrain streaming without the campaign. Compare the two console lines starting at `SPLIT_BENCH` at the same resolution. Lower `p95_ms` is better. At least 95% of frames took that long or less. `load_ms` measures time to the first terrain frame, `peak_chunks` counts peak cached tiles and `misses` counts frames missing the camera tile. Expect zero misses.
+After warmup the camera travels 20.8 km in 260 frames. This stresses terrain streaming without the campaign. Compare the two console lines starting at `SPLIT_BENCH` at the same resolution. Lower `p95_ms` is better. At least 95% of frames took that long or less. `load_ms` measures time to the first terrain frame, `peak_chunks` counts peak cached tiles and `misses` counts frames missing the camera tile. `view_misses` counts frames with any missing tile in the rectangle from the camera to the two far corners at sea level. Both counts should be zero.
+
+## Проверка поворотов · Checking turns
+
+Для проверки границ и диагонали запустите команду ниже. Она проверит 135 точек в каждом из 2 166 шагов при трёх соотношениях сторон. При успехе появится `SPLIT_PREVIEW_OK` без ошибок. Этот тест не измеряет FPS.
+
+This headless test samples 135 points at each of 2,166 steps along the map edges and a diagonal. It repeats the route at three aspect ratios. Expect `SPLIT_PREVIEW_OK` with no errors. It does not measure FPS.
+
+```sh
+godot --headless -s tests/split_preview.gd -- --split-preview="/path/to/N43E016.hgt" --expect-split --turns
+```
+
+### Контрольный замер · Reference run
+
+Godot 4.7.2, Mesa llvmpipe, 1280 × 720, два запуска с облаками и рябью на каждый вариант. Two runs per version with both effects on.
+
+| Версия / Version | До первого кадра / First frame | p95 | Максимум участков / Peak tiles |
+| --- | ---: | ---: | ---: |
+| `a90272f` | 1.58–1.67 s | 44.6–48.6 ms | 30 |
+| С запасом / Prefetch | 1.36–1.39 s | 44.7–45.0 ms | 28 |
+
+На прямой видимых пропусков не было. На маршруте с поворотами пропуски в проверяемых точках встречались в 38 кадрах из 6 498. После изменения их не было. Максимум участков на этом маршруте вырос с 35 до 36. Это программная отрисовка. Для оценки плавности на слабой видеокарте нужен отдельный замер.
+
+The straight route showed no gaps in either version. On the turning route, 38 of 6,498 steps previously missed at least one sampled tile. With prefetch the count was zero and the peak cache grew from 35 to 36 tiles. These software-rendering results do not establish performance on a physical GPU.
