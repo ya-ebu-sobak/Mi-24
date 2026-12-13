@@ -162,6 +162,48 @@ static func _tree_transform(p: Vector2, s: float, height: float) -> Transform3D:
 	var y := Terrain.surface(p.x, p.y) + height * s * 0.5
 	return Transform3D(Basis().scaled(Vector3.ONE * s), Vector3(p.x, y, p.y))
 
+# На каждом треугольнике высота линейна. Минимум под прямоугольником
+# лежит в углу, в узле сетки или там, где ребро сетки пересекает стену.
+static func _foundation_bottom(p: Vector2, half: Vector2) -> float:
+	var a := p - half
+	var b := p + half
+	var step := Terrain.SIZE / float(Terrain.GRID_N)
+	var xs := [a.x, b.x]
+	var zs := [a.y, b.y]
+	for k in range(ceili(a.x / step), ceili(b.x / step)):
+		xs.append(k * step)
+	for k in range(ceili(a.y / step), ceili(b.y / step)):
+		zs.append(k * step)
+	var low := INF
+	for x: float in xs:
+		for z: float in zs:
+			low = minf(low, Terrain.surface(x, z))
+	# Диагонали сетки идут по прямым x + z = k * step.
+	for k in range(ceili((a.x + a.y) / step), ceili((b.x + b.y) / step)):
+		var total := k * step
+		for x: float in [maxf(a.x, total - b.y), minf(b.x, total - a.y)]:
+			low = minf(low, Terrain.surface(x, total - x))
+	return low - 0.08
+
+# Один дополнительный набор для всего посёлка. Крыши, окна и двери не сдвигаем.
+func _foundations(placements: Array[Transform3D]) -> void:
+	if placements.is_empty():
+		return
+	var bases := MultiMesh.new()
+	bases.transform_format = MultiMesh.TRANSFORM_3D
+	bases.mesh = BoxMesh.new()
+	bases.instance_count = placements.size()
+	for i in placements.size():
+		bases.set_instance_transform(i, placements[i])
+	var concrete := StandardMaterial3D.new()
+	concrete.albedo_color = Color("655f56")
+	concrete.roughness = 1.0
+	var stand := MultiMeshInstance3D.new()
+	stand.name = "Foundations"
+	stand.material_override = concrete
+	stand.multimesh = bases
+	add_child(stand)
+
 func build(world_seed: int) -> void:
 	_pending = Vector2i(-1, -1)
 	rng.seed = world_seed
@@ -285,6 +327,7 @@ func build(world_seed: int) -> void:
 	bmm.use_colors = true
 	bmm.mesh = BoxMesh.new()
 	bmm.instance_count = 70
+	var foundations: Array[Transform3D] = []
 	for i in 70:
 		var p := Vector2(rng.randf_range(-3000, 3000), rng.randf_range(-3000, 3000))
 		var h := Terrain.height(p.x, p.y)
@@ -294,6 +337,12 @@ func build(world_seed: int) -> void:
 		var sc := Vector3(rng.randf_range(8, 26), rng.randf_range(5, 16), rng.randf_range(8, 26))
 		var bpos := Vector3(p.x, h + sc.y * 0.5 - 1.0, p.y)
 		bmm.set_instance_transform(i, Transform3D(Basis().scaled(sc), bpos))
+		var bottom := _foundation_bottom(p, Vector2(sc.x, sc.z) * 0.5)
+		var floor_y := bpos.y - sc.y * 0.5
+		if floor_y > bottom:
+			var base_scale := Vector3(sc.x, floor_y - bottom, sc.z)
+			var center := Vector3(p.x, (bottom + floor_y) * 0.5, p.y)
+			foundations.append(Transform3D(Basis().scaled(base_scale), center))
 		bmm.set_instance_color(i, Color.from_hsv(rng.randf_range(0.08, 0.14), 0.12, rng.randf_range(0.5, 0.75)))
 		# AABB для попаданий: пуля/ракета бьёт в стену здания, а не в землю под ним
 		building_boxes.append([bpos, sc * 0.5])
@@ -306,6 +355,7 @@ func build(world_seed: int) -> void:
 		bm.texture_repeat = false
 	bmi.material_override = bm
 	add_child(bmi)
+	_foundations(foundations)
 	_struct_box_from = building_boxes.size()
 
 func _build_water() -> void:

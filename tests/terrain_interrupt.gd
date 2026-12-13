@@ -12,6 +12,7 @@ func _run() -> void:
 	world.set_process(false)
 	world.build(12345)
 	_check_tree_bases()
+	_check_foundations(world)
 	var edge := Terrain.SIZE * 0.49
 	var origin := Vector2(-edge, -edge)
 	var far := Vector2(edge, edge)
@@ -82,3 +83,24 @@ func _check_tree_bases() -> void:
 			var placement := World._tree_transform(p, scale_factor, 9.0)
 			var base := placement * Vector3(0, -4.5, 0)
 			assert(base.distance_to(Vector3(p.x, Terrain.surface(p.x, p.y), p.y)) < 0.001)
+
+# В безоконном режиме MultiMesh возвращает единичное преобразование.
+# Проверяем реальные координаты, сохранённые при расстановке всех домов.
+func _check_foundations(world: World) -> void:
+	var placed := 0
+	var houses := world.building_boxes.slice(-70)
+	assert(houses.size() == 70)
+	for house in houses:
+		var center: Vector3 = house[0]
+		var half: Vector3 = house[1]
+		var floor_y := center.y - half.y
+		var bottom := World._foundation_bottom(Vector2(center.x, center.z), Vector2(half.x, half.z))
+		if bottom < floor_y:
+			placed += 1
+		for x in 17:
+			for z in 17:
+				var ground := Terrain.surface(center.x + (x / 8.0 - 1) * half.x, center.z + (z / 8.0 - 1) * half.z)
+				assert(minf(bottom, floor_y) < ground and ground < center.y + half.y)
+	var bases := world.get_node("Foundations") as MultiMeshInstance3D
+	assert(bases.multimesh.instance_count == placed and placed > 0 and placed < 70)
+	print("Проверено домов 70, цоколей %d" % placed)
