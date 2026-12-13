@@ -177,6 +177,35 @@ msgstr "No active campaign. The map is unavailable."
 msgid "Задача: %s — награда %d"
 msgstr "Task: %s — reward %d"
 
+msgid "Полк: Т — танковый, А — артиллерия, В — ПВО; крест — уничтожен, серый обод — сломлен (отступает)."
+msgstr "Т Armor · А Artillery · В Air defense. A cross marks a loss. A gray border means retreat."
+
+msgid "Д — депо, З — завод, АВ — аэродром (заливка — склад); пунктир — маршрут конвоя/звена авиации."
+msgstr "Д Depot · З Factory · АВ Airfield. Fill shows stock. Dashed lines mark convoy and flight routes."
+
+msgid "Точка — узел дорог (цвет — владелец). Полосы под полком: б/к · дух · усталость."
+msgstr "Dots mark road junctions by owner. Bars show ammo, morale and fatigue."
+
+msgctxt "campaign_task"
+msgid "Удар по складу противника"
+msgstr "Depot strike"
+
+msgctxt "campaign_task"
+msgid "Удар по заводу противника"
+msgstr "Factory strike"
+
+msgctxt "campaign_task"
+msgid "Удар по аэродрому противника"
+msgstr "Airfield strike"
+
+msgctxt "campaign_task"
+msgid "Удар по объекту противника"
+msgstr "Facility strike"
+
+msgctxt "campaign_task"
+msgid "Перехватить конвой %d"
+msgstr "Convoy interception %d"
+
 msgid "ПРОТИВНИК"
 msgstr "OPPONENT"
 

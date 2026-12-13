@@ -28,6 +28,22 @@ func _check() -> void:
 		assert(chart.tr("Задача: %s — награда %d") % ["A", 5] == ("Task: A — reward 5" if locale == 1 else "Задача: A — награда 5"))
 		for frame in 3:
 			await process_frame
+		var sample := {"kind": "convoy", "target": 27.0, "text": "Перехватить конвой 27"}
+		assert(chart._task_label(sample) == ("Convoy interception 27" if locale == 1 else sample.text))
+		assert(sample.text == "Перехватить конвой 27")
+		for stored in chart.TASK_TITLES:
+			var title: String = chart._task_label({"text": stored})
+			var ru: String = chart.TASK_TITLES[stored]
+			assert((title != ru) == (locale == 1))
+		assert(chart._task_label({"text": "Ударить по аэродром противника"}) == ("Airfield strike" if locale == 1 else "Удар по аэродрому противника"))
+		assert(chart._task_label({"text": "Назад"}) == "Назад")
+		sample.text = "Своя подпись 27"
+		assert(chart._task_label(sample) == sample.text)
+		for line in chart.LEGEND:
+			var translated: String = chart.tr(line)
+			assert((translated != line) == (locale == 1))
+			var width := ThemeDB.fallback_font.get_string_size(translated, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+			assert(width <= chart.size.x - 52.0, "Легенда выходит за край карты")
 		# Область кнопки рассчитывается по переведённой подписи.
 		assert(chart._btns.size() == 6)
 		var caption := "Depot" if locale == 1 else "Склад"

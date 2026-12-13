@@ -23,6 +23,13 @@ const COL_MORALE := Color(0.3, 0.85, 0.35)
 const COL_FATIG := Color(1.0, 0.55, 0.15)
 const REG_TAG := {"line": "Т", "arty": "А", "aa": "В"}
 
+# Буквы в легенде совпадают с обозначениями на карте на любом языке.
+const LEGEND := [
+	"Полк: Т — танковый, А — артиллерия, В — ПВО; крест — уничтожен, серый обод — сломлен (отступает).",
+	"Д — депо, З — завод, АВ — аэродром (заливка — склад); пунктир — маршрут конвоя/звена авиации.",
+	"Точка — узел дорог (цвет — владелец). Полосы под полком: б/к · дух · усталость.",
+]
+
 # Командирская карта (этап 10): в режиме редактирования клики отдают приказы —
 # сигналы уходит владельцу (menu.gd → main.gd → campaign.gd), карта состояние не меняет
 signal commander_order(uid: int, order: String, goal)
@@ -125,6 +132,24 @@ func _px(w: Vector2, sc: float, off: Vector2) -> Vector2:
 func _legend_height() -> float:
 	return 72.0 if hardcore else 55.0
 
+# В старых записях названия объектов стоят в именительном падеже.
+const TASK_TITLES := {
+	"Ударить по склад противника": "Удар по складу противника",
+	"Ударить по завод противника": "Удар по заводу противника",
+	"Ударить по аэродром противника": "Удар по аэродрому противника",
+	"Ударить по объект противника": "Удар по объекту противника",
+}
+
+# Названия из старых сохранений и данные хоста остаются в исходном виде.
+# Номер подставляем после перевода, только если совпал весь стандартный текст.
+func _task_label(task: Dictionary) -> String:
+	var label := str(task.get("text", ""))
+	var number = task.get("target")
+	if task.get("kind") == "convoy" and (number is int or number is float):
+		if label == "Перехватить конвой %d" % int(number):
+			return tr("Перехватить конвой %d", "campaign_task") % int(number)
+	return tr(str(TASK_TITLES.get(label, label)), "campaign_task")
+
 func _draw() -> void:
 	var f := ThemeDB.fallback_font
 	if state.is_empty() or not state.has("regiments"):
@@ -162,7 +187,7 @@ func _draw() -> void:
 	for t in state.get("tasks", []):
 		if bool(t.get("done", false)):
 			continue
-		draw_string(f, Vector2(m, tasks_y + 14.0), tr("Задача: %s — награда %d") % [str(t.get("text", "")), roundi(float(t.get("reward", 0.0)))], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_AMMO)
+		draw_string(f, Vector2(m, tasks_y + 14.0), tr("Задача: %s — награда %d") % [_task_label(t), roundi(float(t.get("reward", 0.0)))], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_AMMO)
 		tasks_y += 18.0
 	# узлы дорог (этап 2): цвет — владелец, пустой кружок — ничейный;
 	# столицы (этап 6): критические территории — узел в глубоком тылу, метка «СТ»
@@ -220,9 +245,8 @@ func _draw() -> void:
 	for reg in state.get("regiments", []):
 		_draw_regiment(f, reg, sc, off, hardcore, spotted, live_by_uid.get(int(reg["uid"])))
 	var ly := size.y - legend_h + 16.0
-	draw_string(f, Vector2(m, ly), "Полк: Т — танковый, А — артиллерия, В — ПВО; крест — уничтожен, серый обод — сломлен (отступает).", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
-	draw_string(f, Vector2(m, ly + 17.0), "Д — депо, З — завод, АВ — аэродром (заливка — склад); пунктир — маршрут конвоя/звена авиации.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
-	draw_string(f, Vector2(m, ly + 34.0), "Точка — узел дорог (цвет — владелец). Полосы под полком: б/к · дух · усталость.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
+	for i in LEGEND.size():
+		draw_string(f, Vector2(m, ly + i * 17.0), tr(LEGEND[i]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
 	if hardcore:
 		draw_string(f, Vector2(m, ly + 51.0), "Разведка: свои полки — только позиция; противник — только там, где его видят союзники.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
 	# командирская карта (этап 10): панель приказов над легендой
