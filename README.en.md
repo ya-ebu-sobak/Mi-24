@@ -20,6 +20,12 @@ With the layer enabled, you can see the planes within 2.6 km during a campaign f
 
 **Terrain detail** adds [fields and rocky slopes](docs/planning/fields.jpg) and softens the [waterline](docs/planning/shore.jpg). Restart the game after changing it. Run `Mi24.exe -- --simple-ground` to use the [simpler terrain](docs/planning/plain.jpg) for one session.
 
+## Campaign factions
+
+In **New campaign**, [choose Coast or Highlands](docs/planning/factions-en.jpg). Your side stays blue. The choice sets the name and emblem in [planning](docs/planning/sides-en.jpg), on the map and in the journal. The sliders set the starting conditions.
+
+In co-op, guests see the host’s choice. Older hosts show generic labels. Older saves default to Coast.
+
 ## Returning to planning
 
 Returning from a flight adds one entry to the log and pauses the campaign clock. Choose **Save and pause** to write progress to disk. **Back** opens the campaign list without saving. Returning also resets double speed. The game saves automatically after a crash and when a campaign ends. You can retry a failed write without logging another flight. A completed campaign allows no further departures.

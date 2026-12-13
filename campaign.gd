@@ -12,6 +12,7 @@ extends RefCounted
 #
 # Схема состояния (JSON в user://campaigns/<имя>.json):
 #   version  — версия формата
+#   player_faction — выбранные название и эмблема игрока (необязательное поле)
 #   seed     — общий seed мира (WORLD_SEED)
 #   created  — unix-время создания (часть имени файла)
 #   sorties  — число записанных вылетов
@@ -59,6 +60,7 @@ const LOG_DIR := "user://logs"
 # подвоза (supply_prio), закладка складов за казну; миграция v11 проставляет
 # поля полкам.
 const VERSION := 12
+const Factions = preload("res://factions.gd")
 const POOL_BULLET := 1500.0     # полный б/к полка: столько пуль списывают 1.0 пула
 const POOL_ROCKET := 90.0       # ... столько снарядов/РПГ/снарядов арты
 const LEDGER_MAX := 20
@@ -191,7 +193,7 @@ var last_losses := 0
 var _tick_acc := 0.0             # накопитель игрового времени до следующего такта
 var _conv_lost := 0              # конвои, потерянные с последнего record_outcome (для ledger)
 
-func new_campaign(world_seed: int, eco := 0, army := 0, terr := 0) -> void:
+func new_campaign(world_seed: int, eco := 0, army := 0, terr := 0, player_faction := Factions.COAST) -> void:
 	_saved_digest = ""
 	sortie_pending = false
 	last_losses = 0
@@ -207,6 +209,7 @@ func new_campaign(world_seed: int, eco := 0, army := 0, terr := 0) -> void:
 		regs.append({"uid": regs.size(), "side": entry[0], "type": entry[1], "center": [c.x, c.y],
 			"ammo": 1.0, "fuel": 1.0, "morale": 1.0, "fatigue": 0.0, "losses": 0, "units": units})
 	state = {"version": VERSION, "seed": world_seed, "created": _free_timestamp(world_seed, int(Time.get_unix_time_from_system())),
+		"player_faction": Factions.normalize(player_faction),
 		"sorties": 0, "ledger": [], "money": [MONEY_START, MONEY_START], "log": [], "log_n": 0,
 		"war_clock": 0.0, "tick_n": 0, "conv_n": 0, "nodes": _default_nodes(),
 		"key_nodes": _default_key_nodes(), "over": {}, "tasks": [], "task_n": 0,
@@ -388,6 +391,8 @@ func start_brief() -> String:
 # v8 (без задач штаба) — v9, v9 (без раскладки ползунков и городов) — v10,
 # v10 (без звеньев авиации) — v11, v11 (без командирских приказов в полках) — v12
 func _migrate() -> void:
+	# В том числе для кампаний версии 12 до появления выбора стороны.
+	state["player_faction"] = Factions.normalize(state.get("player_faction"))
 	if int(state.get("version", 0)) >= VERSION:
 		return
 	for reg in state.get("regiments", []):
@@ -1197,6 +1202,7 @@ func map_view() -> Dictionary:
 			r["goal"] = reg["goal"]
 		regs.append(r)
 	return {"war_clock": float(state.get("war_clock", 0.0)), "money": state.get("money", []),
+		"player_faction": Factions.normalize(state.get("player_faction")),
 		"nodes": state.get("nodes", []), "key_nodes": state.get("key_nodes", {}),
 		"regiments": regs, "structures": state.get("structures", []),
 		"convoys": state.get("convoys", []), "airs": state.get("airs", []),

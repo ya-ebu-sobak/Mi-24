@@ -7,6 +7,7 @@ extends Control
 # F1 во время вылета — данные туда пушит main.gd только для хоста кампании).
 
 const Campaign = preload("res://campaign.gd")
+const FactionBadges = preload("res://faction_badges.gd")
 const Targets = preload("res://targets.gd")
 const Terrain = preload("res://terrain.gd")
 
@@ -16,8 +17,8 @@ const COL_GRID := Color(1, 1, 1, 0.05)
 const COL_FRONT := Color(1, 1, 1, 0.35)
 const COL_TEXT := Color(0.75, 0.8, 0.7)
 const COL_DEAD := Color(0.45, 0.45, 0.45)
-const COL_OPFOR := Color(0.92, 0.32, 0.26)
-const COL_ALLY := Color(0.35, 0.58, 0.95)
+const COL_OPFOR := FactionBadges.OPPONENT
+const COL_ALLY := FactionBadges.ALLY
 const COL_AMMO := Color(0.95, 0.8, 0.2)
 const COL_MORALE := Color(0.3, 0.85, 0.35)
 const COL_FATIG := Color(1.0, 0.55, 0.15)
@@ -46,6 +47,7 @@ var spotted: Array = []          # uid полков противника, вид
 
 var live: Array = []             # живые данные полков текущего вылета: центр, цель, приказ (main.gd)
 var _mouse := Vector2.INF
+var sides: FactionBadges
 
 var editable := false            # командирская карта: клики — приказы (планирование, хост)
 var _sel := -1                   # выбранный полк (uid)
@@ -93,8 +95,15 @@ static func _land_col(h: float) -> Color:
 func _ready() -> void:
 	resized.connect(queue_redraw)
 
+# Подписи живут в заголовке, чтобы не закрывать карту при малой ширине окна.
+func with_title(title: Label) -> HBoxContainer:
+	sides = FactionBadges.new()
+	return sides.with_title(title)
+
 func set_state(st: Dictionary, info_text: String, hc := false, spotted_uids := [], live_arr := []) -> void:
 	state = st
+	if sides:
+		sides.set_campaign(st)
 	info = info_text
 	hardcore = hc
 	spotted = spotted_uids
@@ -227,14 +236,15 @@ func _draw() -> void:
 			draw_string(f, np + Vector2(10.0, -8.0), "СТ", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.85))
 		elif cities_int.has(i):
 			draw_string(f, np + Vector2(8.0, -8.0), "Г", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.75))
-	for side in 2:
-		var name_key := "СОЮЗНИКИ" if side == 0 else "ПРОТИВНИК"
-		var caption := tr(name_key)
-		var width := f.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-		var x := 14.0 if side == 0 else size.x - width - 14.0
-		var pos := Vector2(x, bottom - 9.0)
-		draw_string_outline(f, pos, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 3, Color("11191e"))
-		draw_string(f, pos, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_ALLY if side == 0 else COL_OPFOR)
+	if not sides or not sides.visible:
+		for side in 2:
+			var name_key := "СОЮЗНИКИ" if side == 0 else "ПРОТИВНИК"
+			var caption := tr(name_key)
+			var width := f.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+			var x := 14.0 if side == 0 else size.x - width - 14.0
+			var pos := Vector2(x, bottom - 9.0)
+			draw_string_outline(f, pos, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 3, Color("11191e"))
+			draw_string(f, pos, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_ALLY if side == 0 else COL_OPFOR)
 
 	for cv in state.get("convoys", []):
 		if hardcore and int(cv["side"]) != Targets.Side.ALLY:

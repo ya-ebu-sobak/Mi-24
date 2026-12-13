@@ -44,6 +44,8 @@ func _run() -> void:
 	var hud = guest.view.hud
 	var dialog = guest.join_dialog
 	guest.net.world_ready.connect(func(_structures, _hard): worlds += 1)
+	var highlands := host.menu._pages.newcamp.find_child("highlands", true, false) as Button
+	highlands.button_pressed = true
 	host.menu._create_campaign()
 	host.campaign.fast_forward(10)
 	host.campaign.war_tick(0.125, 0.125)
@@ -105,6 +107,16 @@ func _run() -> void:
 	# Положение гражданского рейса восстанавливается на стороне гостя из уже
 	# переданных часов. Отдельная пересылка самолётов не нужна.
 	assert(guest.net.campaign_view.war_clock == host.campaign.state.war_clock)
+	assert(guest.net.campaign_view.player_faction == "highlands" and disk.state.player_faction == "coast")
+	hud.toggle_menu()
+	hud.toggle_map()
+	guest._menu_ui_tick(0.3)
+	assert(hud.strat_map.sides.visible and hud.strat_map.sides.player == "highlands")
+	hud.toggle_log()
+	guest._menu_ui_tick(0.3)
+	assert(hud._log_sides.visible and hud._log_sides.player == "highlands")
+	hud.toggle_log()
+	hud.toggle_menu()
 	var p := preload("res://training_route.gd").location(0, 0, 1, 0.5)
 	for game in [host, guest]:
 		game.view.set_seat(game.Roles.Seat.OBSERVER)
@@ -118,6 +130,10 @@ func _run() -> void:
 	host._physics_process(1.0 / 60.0)
 	assert(await _wait(func(): return not guest.net._buf.is_empty(), host.net._send_snapshot))
 	assert(host.net._compact and host.net._waiting_snapshot.is_empty())
+	# В очереди может быть ещё один снимок. Воспроизводим эту ситуацию
+	# намеренно и ждём конкретного времени, а не фиксированного размера буфера.
+	host.net._t += 1.0 / 120.0
+	host.net._send_snapshot()
 	# Передаём известный снимок без шага симуляции. Сверяем всё содержимое у гостя.
 	host.net._t += 1.0 / 60.0
 	var late: PackedFloat32Array = host.net._encode_snapshot()
@@ -129,10 +145,17 @@ func _run() -> void:
 	assert(frame.size() == 1 and frame[0].size() * 4 < 1120)
 	print("Снимок %d байт, после упаковки %d байт" % [late.size() * 4, frame[0].size() * 4])
 	var received: int = guest.net._snapshots._latest
-	host.net._send_snapshot()
-	assert(await _wait(func(): return guest.net._buf.size() == 2, host.net._send_snapshot))
+	var send_frame := func(): host.net._transmit(late)
+	send_frame.call()
+	var arrived := func() -> bool:
+		return guest.net._buf.size() >= 2 and guest.net._buf.back().t == late[0]
+	assert(await _wait(arrived, send_frame))
 	assert(guest.net._snapshots._latest != received)
-	assert(guest.net._buf.back() == host.net._decode_snapshot(late))
+	var expected: Dictionary = host.net._decode_snapshot(late)
+	var actual: Dictionary = guest.net._buf.back()
+	for field in expected:
+		assert(actual.has(field) and actual[field] == expected[field], "Различается поле %s" % field)
+	assert(actual == expected)
 	var previous := late.duplicate()
 	previous[0] += 1.0
 	var old_packets: Array = host.net._snapshots.pack(previous)

@@ -8,6 +8,7 @@ const Weapons = preload("res://weapons.gd")
 const Terrain = preload("res://terrain.gd")
 const Damage = preload("res://damage.gd")
 const StratMap = preload("res://map.gd")
+const FactionBadges = preload("res://faction_badges.gd")
 const Roles = preload("res://roles.gd")
 const AMBER := Color("ffb000")
 
@@ -101,6 +102,7 @@ var _sur_arm := false                 # подтверждение капиту�
 var plan_btn: Button                  # возврат в планирование (этап 7, перегон на базу)
 var _plan_arm := false                # подтверждение возврата вторым нажатием
 var log_overlay: Control              # полноэкранный оверлей журнала войны (шаг 6)
+var _log_sides := FactionBadges.new()
 var log_box: Label                    # текст журнала (пушит main.gd, только хост кампании)
 var strat_map                         # map.gd
 
@@ -490,12 +492,12 @@ func build_map_overlay() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	panel.add_child(v)
-	v.add_child(lbl("Карта войны", 24))
+	strat_map = StratMap.new()
+	v.add_child(strat_map.with_title(lbl("Карта войны", 24)))
 	map_info = lbl("", 13)
 	map_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	map_info.custom_minimum_size = Vector2(900, 0)
 	v.add_child(map_info)
-	strat_map = StratMap.new()
 	strat_map.custom_minimum_size = Vector2(940, 540)
 	v.add_child(strat_map)
 	sur_btn = Button.new()
@@ -570,7 +572,7 @@ func build_log_overlay() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	panel.add_child(v)
-	v.add_child(lbl("Журнал войны", 24))
+	v.add_child(_log_sides.with_title(lbl("Журнал войны", 24)))
 	var sc := ScrollContainer.new()
 	sc.custom_minimum_size = Vector2(940, 540)
 	v.add_child(sc)
@@ -589,8 +591,9 @@ func toggle_log() -> void:
 		if log_overlay.visible and map_overlay != null:
 			map_overlay.visible = false
 
-func set_log_data(text: String) -> void:
+func set_log_data(text: String, state := {}) -> void:
 	if log_overlay != null and log_overlay.visible and log_box != null:
+		_log_sides.set_campaign(state)
 		log_box.text = text
 
 func set_map_data(st: Dictionary, info: String, hc := false, spotted := [], live := [], can_plan_ret := false) -> void:
