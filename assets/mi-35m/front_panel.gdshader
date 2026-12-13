@@ -8,11 +8,14 @@ uniform bool show_right = false;
 uniform sampler2D finish : source_color, filter_linear, repeat_disable;
 uniform vec3 graphite : source_color = vec3(0.215, 0.286, 0.325);
 uniform vec3 worn : source_color = vec3(0.50, 0.46, 0.41);
+#include "lining.gdshaderinc"
+varying vec3 eye;
 varying vec3 local_pos;
 varying vec3 local_normal;
 
 void vertex() {
 	local_pos = VERTEX;
+	eye = (CAMERA_POSITION_WORLD - MODEL_MATRIX[3].xyz) * mat3(MODEL_MATRIX);
 	local_normal = NORMAL;
 }
 
@@ -49,7 +52,18 @@ void fragment() {
 	bool left_panel = p.x > 0.255 && p.x < 0.491 && p.y < -0.28 && p.y > -0.876
 		&& gap > -0.016 && gap < 0.017 && !wall
 		&& abs(dot(local_normal, vec3(0.47, -0.486, 0.737))) > 0.97 && n.z < 0.9;
-	if (!(panel || screens || hood || side || left_panel || wall || floor_plate || footwell || cushion || armrest)) {
+	vec3 glass = p - vec3(0.418, -0.028, 3.628);
+	vec3 mirror_normal = vec3(-0.8055, 0.0, -0.5926);
+	bool mirror = abs(dot(glass, mirror_normal)) < 0.0018 && dot(local_normal, mirror_normal) > 0.985
+		&& abs(glass.x) < 0.046 && abs(glass.y) < 0.057;
+	bool rail = p.z > 2.89 && p.z < 3.872 && p.x > 0.342 && p.x < 0.516
+		&& p.y > -0.192 && p.y < 0.077 && !panel && !wall;
+	bool sill = p.x < -0.427 && p.x > -0.719 && p.y > -0.666 && p.y < -0.42
+		&& p.z > 2.892 && p.z < 3.783 && !armrest && !cushion && !side;
+	bool brow = abs(p.x) < 0.462 && p.z > 3.725 && p.z < 3.979 && p.y < 0.069
+		&& p.y > -0.293 && !panel && !hood && !screens && abs(p.x) > 0.135;
+	bool trim = p.x > 0.307 && p.x < 0.386 && p.y < -0.529 && p.y > -0.875 && p.z < 3.639 && p.z > 3.0;
+	if (!(trim || mirror || rail || sill || brow || panel || screens || hood || side || left_panel || wall || floor_plate || footwell || cushion || armrest)) {
 		discard;
 	}
 	// Рисунок привязан к панели, а не к камере.
@@ -68,7 +82,7 @@ void fragment() {
 		paint = graphite * (0.49 + 0.56 * smoothstep(-0.87, -0.12, p.y));
 		grain = fract(dot(floor(p.yz * 2100.0), vec2(0.7549, 0.5698)));
 	}
-	// Исходная стенка в глубине между щитками. Отдельной накладки здесь нет.
+	// Стенка за новой скошенной панелью.
 	if (left_panel) {
 		paint = graphite * (0.38 + 0.22 * smoothstep(-0.8, -0.32, p.y));
 	}
@@ -164,6 +178,57 @@ void fragment() {
 	if (left_panel) {
 		float seam = p.x - 0.31948 - (p.y + 0.47269) * (p.y > -0.47269 ? 0.681 : 0.153);
 		paint *= mix(1.0, 0.085, smoothstep(-0.563, -0.54, p.y) * (1.0 - smoothstep(0.0, 0.005, seam)));
+	}
+	if (trim) {
+		vec3 light = vec3(-0.54, 0.8, -0.25);
+		float amount = max(0.0, dot(local_normal, light));
+		paint = mix(seal * 0.66, graphite, 0.16 + amount * 0.49);
+		if (p.y > -0.624) {
+			paint = mix(paint, steel * 0.63, amount * amount);
+		}
+	}
+	if (wall && p.z > 3.558 && p.z < 3.731 && p.y < -0.252 && p.y > -0.48) {
+		vec2 q = vec2(p.z - 3.645, p.y + 0.364);
+		vec2 span = vec2(0.052, 0.067);
+		float t = smoothstep(0.0, 0.016, min(0.080 - abs(q.x), 0.1 - abs(q.y)));
+		paint = mix(paint, inset(q, span), t);
+	}
+	if (wall && p.z > 3.423 && p.z < 3.579 && p.y < -0.201 && p.y > -0.301) {
+		vec2 q = abs(vec2(p.z - 3.495, p.y + 0.254));
+		vec2 d = q - vec2(0.063, 0.028);
+		float border = max(d.x, d.y);
+		paint *= 0.42 + 0.58 * smoothstep(0.0005, 0.002, abs(border));
+		if (border < 0.0) {
+			paint *= 0.84;
+			if (q.x < 0.042 && q.y < 0.015) {
+				paint *= 0.29 + 0.69 * smoothstep(0.0, 0.002, abs(mod(p.z, 0.007) - 0.0035));
+			}
+			paint = fastener(paint, q - vec2(0.053, 0.018));
+		}
+	}
+	if (brow) {
+		paint = mix(seal * 0.77, graphite, 0.22 + n.y * 0.68);
+	}
+	if (rail) {
+		float h = p.y + 0.081 + 0.308 * (p.z - 3.55);
+		paint = mix(seal, graphite, 0.25 + 0.53 * n.y);
+		if (p.z > 3.36 && p.z < 3.738 && n.x > 0.72 && n.z < 0.43) {
+			paint = sill_finish(p, n, h);
+		}
+	}
+	if (sill) {
+		paint = mix(seal, graphite, 0.34 + 0.55 * n.y);
+		if (p.x < -0.538 && n.y > 0.90) {
+			vec2 uv_sill = vec2(p.x + 0.586, mod(p.z, 0.12) - 0.06);
+			paint *= 0.39 + 0.65 * smoothstep(0.0004, 0.0026, abs(abs(uv_sill.x) - 0.024));
+			paint = fastener(paint, uv_sill);
+		}
+	}
+	if (mirror) {
+		vec3 axis = vec3(0.5926, 0.0, -0.8055);
+		vec3 v = normalize(eye - p);
+		paint = mirror_finish(vec2(dot(glass, axis), glass.y), vec2(dot(v, axis), v.y - 0.38));
+		grain = 0.5;
 	}
 	ALBEDO = paint * (0.97 + 0.06 * grain);
 }

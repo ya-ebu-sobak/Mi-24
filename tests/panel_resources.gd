@@ -4,10 +4,29 @@ extends SceneTree
 func _initialize() -> void:
 	var cockpit := preload("res://cockpit.gd").new()
 	var enabled := not OS.get_cmdline_user_args().has("--original-panel")
+	const Left = preload("res://assets/mi-35m/left_console.gd")
+	assert(not ResourceLoader.has_cached(cockpit.DOOR_SHADER))
+	assert(not ResourceLoader.has_cached(Left.ART))
 	assert(not ResourceLoader.has_cached(cockpit.PANEL_FINISH))
 	assert(cockpit.build())
+	assert(ResourceLoader.has_cached(Left.ART) == enabled)
 	assert(ResourceLoader.has_cached(cockpit.PANEL_FINISH) == enabled)
 	assert(ResourceLoader.has_cached(cockpit.PANEL_SHADER) == enabled)
+	assert(ResourceLoader.has_cached(cockpit.DOOR_SHADER) == enabled)
+	var body := cockpit.get_child(0) as MeshInstance3D
+	var door := cockpit._cabin_surface(body.mesh, 3485, 3525)
+	assert(door >= 0 and door != cockpit._panel_surface(body.mesh))
+	for i in body.mesh.get_surface_count():
+		var mat := body.get_surface_override_material(i)
+		if enabled and i == door:
+			assert(mat is ShaderMaterial and mat.shader.resource_path == cockpit.DOOR_SHADER)
+		else:
+			assert(mat is StandardMaterial3D)
+		if body.mesh.surface_get_material(i).resource_name == cockpit.GLASS:
+			assert(mat.next_pass == null and mat.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA)
+	if enabled:
+		for part in ["Bezels", "LeftConsole"]:
+			assert(body.get_node(part).material_override.vertex_color_is_srgb)
 	var live := enabled and OS.get_cmdline_user_args().has("--flight-display")
 	assert((cockpit.flight_display != null) == live)
 	if live:

@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="672" height="888" viewBox="0 0 224 296">
+ <defs>
+  <linearGradient id="enamel" x1=".18" y1="0" x2=".41" y2="1">
+   <stop stop-color="#678693"/><stop offset=".45" stop-color="#486775"/><stop offset="1" stop-color="#304651"/>
+  </linearGradient>
+  <linearGradient id="lamp" x1="0" y1="0" x2="0" y2="1">
+   <stop stop-color="#bcb6a5"/><stop offset=".28" stop-color="#455464"/><stop offset="1" stop-color="#262627"/>
+  </linearGradient>
+  <linearGradient id="slope" x1="0" y1="0" x2="0" y2="1">
+   <stop stop-color="#131b23"/><stop offset="1" stop-color="#2a343d"/>
+  </linearGradient>
+  <linearGradient id="rim" x2=".24" y2="1">
+   <stop stop-color="#888884"/><stop offset=".14" stop-color="#45474a"/><stop offset=".55" stop-color="#1e262e"/><stop offset="1" stop-color="#575656"/>
+  </linearGradient>
+  <linearGradient id="glass" x1="0" y1="0" x2=".8" y2="1">
+   <stop stop-color="#09141d"/><stop offset=".34" stop-color="#162631"/><stop offset=".57" stop-color="#0c171e"/><stop offset="1" stop-color="#111518"/>
+  </linearGradient>
+  <radialGradient id="shade"><stop offset=".78" stop-color="#0d161c"/><stop offset="1" stop-color="#162529" stop-opacity="0"/></radialGradient>
+  <g id="bolt">
+   <circle cy="1" r="6" fill="#121315" stroke="#676668" stroke-width=".7"/>
+   <circle r="4.4" fill="url(#rim)" stroke="#97948c" stroke-width=".7"/>
+   <path d="M-2.7 2.7L2.7 -2.7M-1.5 -1.5L1.5 1.5" stroke="#101010" stroke-width="1.6"/>
+  </g>
+  <g id="dial">
+   <circle cy="2" r="49" fill="url(#shade)"/>
+   <circle r="40" fill="url(#rim)" stroke="#15171a" stroke-width="2"/>
+   <circle r="36.5" fill="url(#glass)" stroke="#0c0d0f" stroke-width="3"/>
+   <path d="M-33 4 A33.3 33.3 0 0 1 32 -9" stroke="#060c10" stroke-width="3" fill="none"/>
+   <path d="M-26 24 A35 35 0 0 0 34 5" stroke="#789099" opacity=".55" fill="none"/>
+   <circle r="31" fill="none" stroke="#c3bfae" stroke-width="3" stroke-dasharray=".9 3.97"/>
+   <circle r="29" fill="none" stroke="#d8d3bf" stroke-width="7" stroke-dasharray="1.8 16.42"/>
+   <path d="M-18 -12h-4v-4h4v7h-4M-3 -24h-1v6M-1 -24h3v6h-3Z M18 -17h4v3h-4v3h4M19 12h4v6h-4M19 15h4M-22 10v6h4m-1 -6v8" stroke="#dbd5be" stroke-width="1.05" fill="none"/>
+   <path d="M-10 9h20m-17 3h5m2 0h3m1 0h3" stroke="#968f7b" stroke-width="1"/>
+   <path d="M-27 -12L-25 -16" stroke="#e89660" stroke-width="3"/>
+  </g>
+  <g id="sector">
+   <path d="M-26 -8A27 27 0 0 1 14 -23" fill="none" stroke="#963e2b" stroke-width="2.1"/>
+   <path d="M15 -22A27 27 0 0 1 25 -10" fill="none" stroke="#bcae7e" stroke-width="2"/>
+  </g>
+  <g id="hand">
+   <path d="M-1.6 8L-.7 -27H.7L1.6 8Z" fill="#ede1cf"/>
+   <circle r="4" fill="#18191b" stroke="#908572"/>
+  </g>
+
+  <g id="lampbox">
+   <rect x="-9.6" y="-6" width="19.2" height="12" rx="1" fill="#0c1115" stroke="#424d5a" stroke-width=".7"/>
+   <rect x="-8.6" y="-5" width="17.2" height="9.5" rx="1" fill="url(#lamp)"/>
+  </g>
+  <g id="band">
+   <use xlink:href="#lampbox"/><use xlink:href="#lampbox" x="21"/><use xlink:href="#lampbox" x="42"/>
+  </g>
+  <g id="fan">
+   <rect width="3.9" height="21" rx="1.4" fill="#080b0d"/>
+   <path d="M4 1v20" stroke="#515457" stroke-width=".7"/>
+  </g>
+  <g id="fins">
+   <use xlink:href="#fan"/><use xlink:href="#fan" x="6"/><use xlink:href="#fan" x="12"/>
+   <use xlink:href="#fan" x="18"/><use xlink:href="#fan" x="24"/><use xlink:href="#fan" x="30"/>
+  </g>
+  <g id="legend">
+   <path d="M-11 0h4m2 0h3m2 0h8m1 0h3M-9 2.3h6m1 0h3m2 0h4" stroke-width=".9" stroke="#d5cdb6"/>
+  </g>
+  <g id="trio">
+   <use xlink:href="#legend"/><use xlink:href="#legend" x="31"/><use xlink:href="#legend" x="62"/>
+  </g>
+  <g id="dialrim">
+   <circle cy="3" r="24" fill="#111a1d" opacity=".77"/>
+   <circle r="23" stroke-width="1" stroke="#84949b" fill="#171e23"/>
+   <path d="M-18 10A20.6 20.6 0 1 1 18 10" fill="none" stroke="#bab9b1" stroke-width="3" stroke-dasharray="1.2 4.18"/>
+   <path d="M-20 0h4M20 0h-4M0 -20v4" stroke="#e0dbc6" stroke-width="1.7"/>
+  </g>
+ </defs>
+ <rect width="224" height="296" fill="url(#enamel)"/>
+ <path d="M5 44L31 5H187L219 37V263L196 291H26L5 259Z" fill="none" stroke="#131b20" stroke-width="2.5"/>
+ <path d="M7 44L32 7H186L217 38V262L195 289H27L7 248Z" fill="none" stroke="#a3b5bb" opacity=".75"/>
+ <path d="M7 106H216M119 7V106M7 176H217M7 247H217" stroke="#161f25" stroke-width="1.8"/>
+ <path d="M7 107.5H216M120 8V105M7 177.5H216M7 248.5H216" stroke="#738b93" stroke-width="1"/>
+ <!-- Циферблат часов. -->
+ <g transform="translate(65 57)">
+  <circle r="44" cy="2" fill="url(#shade)"/>
+  <circle r="39.5" fill="url(#rim)" stroke="#181b20" stroke-width="2"/>
+  <circle r="36" fill="url(#glass)" stroke="#111215" stroke-width="3"/>
+  <circle r="31" stroke="#e1decf" fill="none" stroke-width="2.6" stroke-dasharray=".8 2.447"/>
+  <circle r="29" stroke="#eae1c7" fill="none" stroke-width="6.7" stroke-dasharray="1.8 13.385" stroke-dashoffset=".9"/>
+  <path d="M-5 -22h2v7M-1 -22h5v3h-5v4h5M17 -4h5v8h-5M22 0h-4M3 16h-6v7h6v-4h-6M-22 4h5v-8h-5v4h5"
+   fill="none" stroke="#ede7d5" stroke-width="1.5"/>
+  <path d="M-13 -9L2 2L20 -16" fill="none" stroke="#ebe1c8" stroke-width="2.4"/>
+  <path d="M-5 -7L15 24" stroke="#e48043" stroke-width="1.15"/>
+  <circle r="3.6" fill="#121518" stroke="#a89e8a" stroke-width=".9"/>
+  <path d="M-31 -8A32 32 0 0 1 23 -23L-22 15Z" fill="#a2c3cb" opacity=".055"/>
+ </g>
+ <use xlink:href="#dial" transform="translate(168 59) scale(.88)"/>
+ <use xlink:href="#sector" transform="translate(168 59) scale(.88)"/>
+ <use xlink:href="#hand" transform="translate(168 59) rotate(-46) scale(.88)"/>
+ <g transform="translate(12 67)">
+ <rect x="6" y="115" width="95" height="59" rx="4" fill="url(#slope)" stroke="#0e1113" stroke-width="2"/>
+ <use xlink:href="#band" x="34" y="128"/><use xlink:href="#band" x="34" y="144"/><use xlink:href="#band" x="34" y="160"/>
+ <rect x="25.5" y="123.5" width="17" height="9" rx="1" fill="#bf863c"/>
+ <rect x="46.5" y="139.5" width="17" height="9" rx="1" fill="#708f82"/>
+ <path d="M27 125H40M48 141H61" stroke="#fff0cd" opacity=".5"/>
+ </g>
+ <g transform="translate(0 -3)">
+ <use xlink:href="#dialrim" x="135" y="142"/><use xlink:href="#dialrim" x="186" y="142"/>
+ <use xlink:href="#legend" x="135" y="172"/><use xlink:href="#legend" x="186" y="172"/>
+ </g>
+ <g transform="translate(-5 -79)">
+ <rect x="20" y="191" width="94" height="57" rx="4" fill="#2a3d49" stroke="#16252b" stroke-width="1.6"/>
+ <use xlink:href="#trio" x="37" y="196"/><use xlink:href="#trio" x="37" y="222"/>
+ </g>
+ <g transform="translate(0 -9)">
+ <rect x="130" y="191" width="76" height="57" rx="4" fill="url(#slope)" stroke="#111315" stroke-width="1.6"/>
+ <path d="M168 193V246" stroke="#4b5153" stroke-width="1.5"/>
+ <path d="M139 209h19M177 209h19" stroke="#a8a898" stroke-width="2"/>
+ <use xlink:href="#legend" x="149" y="199"/><use xlink:href="#legend" x="187" y="199"/>
+ </g>
+ <g transform="translate(0 -15)">
+ <path d="M40 267H186L191 272V292L186 297H40L34 292V272Z" fill="url(#slope)" stroke="#111319" stroke-width="2"/>
+ <use xlink:href="#fins" x="60" y="273"/><use xlink:href="#fins" x="96" y="273"/><use xlink:href="#fins" x="132" y="273"/>
+ <use xlink:href="#bolt" x="45" y="284"/><use xlink:href="#bolt" x="179" y="284"/>
+ </g>
+ <use xlink:href="#bolt" x="40" y="16"/><use xlink:href="#bolt" x="109" y="16"/>
+ <use xlink:href="#bolt" x="130" y="16"/><use xlink:href="#bolt" x="186" y="16"/>
+ <use xlink:href="#bolt" x="16" y="96"/><use xlink:href="#bolt" x="109" y="96"/>
+ <use xlink:href="#bolt" x="130" y="96"/><use xlink:href="#bolt" x="206" y="96"/>
+ <use xlink:href="#bolt" x="18" y="258"/><use xlink:href="#bolt" x="205" y="258"/>
+ <path d="M66 4h12m3 0h4M5 69v12M26 291h15M216 125v6m0 4v2M193 281l5 -6" stroke="#b6aa93" stroke-width="1.6"/>
+ <path d="M0 15V0H16Z" fill="white"/>
+</svg>

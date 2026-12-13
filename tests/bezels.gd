@@ -6,8 +6,9 @@ func _initialize() -> void:
 	assert(cockpit.build())
 	var body := cockpit.get_child(0)
 	var rims := body.get_node_or_null("Bezels") as MeshInstance3D
+	var console := body.get_node_or_null("LeftConsole") as MeshInstance3D
 	if OS.get_cmdline_user_args().has("--original-panel"):
-		assert(rims == null and not body.has_node("Bridge"))
+		assert(rims == null and console == null and not body.has_node("Bridge"))
 	else:
 		assert(rims != null and rims.mesh.get_surface_count() == 1)
 		var faces := rims.mesh.get_faces()
@@ -32,7 +33,7 @@ func _initialize() -> void:
 		var surface := TriangleMesh.new()
 		assert(not body.has_node("Bridge"))
 		assert(surface.create_from_faces(body.mesh.get_faces()))
-		# В пустом углу не должно остаться кнопок, стенок, ручек или решётки.
+		# Клавиши в углу принадлежат только новой вставке, без второй копии в Bezels.
 		for point in faces.slice(front):
 			assert(not (point.x > 0.28 and point.x < 0.49 and point.z > 3.60 and point.y < -0.27))
 		for key in 33:
@@ -56,6 +57,7 @@ func _initialize() -> void:
 			for point: Vector3 in faces:
 				assert(Vector2(point.x - x, point.y + 0.427).length() > 0.033)
 		_check_dials(faces.slice(front))
+		_check_console(console, body.mesh)
 		assert(rims.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 	cockpit.free()
 	print("BEZELS_OK")
@@ -85,8 +87,43 @@ func _check_dials(trim: PackedVector3Array) -> void:
 	const Bezels = preload("res://assets/mi-35m/bezels.gd")
 	var cover := TriangleMesh.new()
 	assert(cover.create_from_faces(trim))
-	for dial: Vector3 in Bezels.PLATES + Bezels.DIALS:
+	eyes.append(Vector3(0.146, 0.066, 3.42))
+	# Включая маленькую шкалу без объёмного обода рядом с верхней кромкой скоса.
+	for dial: Vector3 in Bezels.PLATES + Bezels.DIALS + [Vector3(152, 500, 0.76)]:
 		for tick in 48:
 			var p := Bezels._point(dial, Vector2.from_angle(TAU * tick / 48) * 36.9, 5.0)
 			for eye: Vector3 in eyes:
 				assert(cover.intersect_segment(eye, p).is_empty(), "Заслонена шкала %s" % dial)
+
+func _check_console(console: MeshInstance3D, hull: Mesh) -> void:
+	const Trim = preload("res://assets/mi-35m/left_console.gd")
+	assert(console != null and console.mesh.get_surface_count() == 1)
+	assert(console.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+	var trim := console.mesh.get_faces()
+	_check_dials(trim)
+	# Проверяем каждый крепёж и весь контур на пересечение с исходной обшивкой.
+	var base := TriangleMesh.new()
+	assert(base.create_from_faces(hull.get_faces()))
+	var plate := TriangleMesh.new()
+	# На крохотных треугольниках колпачков пересечения считаем в миллиметрах.
+	assert(plate.create_from_faces(Transform3D.IDENTITY.scaled(Vector3.ONE * 1000) * trim))
+	var normal := Trim.ACROSS.cross(Trim.DOWN).normalized()
+	assert(normal.dot(Vector3(-0.332, 0.363, -0.871)) > 0.999)
+	for i in Trim.BORDER.size():
+		var a: Vector2 = Trim.BORDER[i]
+		var b: Vector2 = Trim.BORDER[(i + 1) % Trim.BORDER.size()]
+		for step in 12:
+			var edge := Trim._pos(a.lerp(b, step / 12.0))
+			assert(base.intersect_segment(edge + normal * 0.003, edge - normal * 0.001).is_empty())
+	var centers := [Vector2(149, 217), Vector2(187, 217)]
+	for x in [32, 63, 94]:
+		for y in [132, 158]:
+			centers.append(Vector2(x, y))
+	for mm in centers:
+		var p := Trim._pos(mm + Vector2(0.6, 0.4))
+		assert(base.intersect_segment(p + normal * 0.010, p - normal * 0.001).is_empty())
+		p *= 1000.0
+		var cap := plate.intersect_segment(p + normal * 12.0, p)
+		assert(not cap.is_empty() and cap.position.distance_to(p) > 5.0, str([mm, cap]))
+		var face := plate.intersect_segment(p - normal, p + normal * 3.0)
+		assert(not face.is_empty() and face.position.distance_to(p) < 0.2)

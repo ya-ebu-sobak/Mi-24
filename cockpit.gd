@@ -320,11 +320,15 @@ func _hide_flash(f: Node3D) -> void:
 # Отделка Б поверх исходной панели. Сохраняем исходный материал под ней.
 const PANEL_MATERIAL := "0a05f3ad-f33f-4072-98cb-433330467059"
 const PANEL_SHADER := "res://assets/mi-35m/front_panel.gdshader"
+const DOOR_SHADER := "res://assets/mi-35m/door.gdshader"
 const PANEL_FINISH := "res://assets/mi-35m/front_panel.svg"
 
 # У 14 деталей одинаковый материал. Ищем единственную поверхность
 # с геометрией исходной панели, даже если при импорте изменился порядок.
 func _panel_surface(mesh: Mesh) -> int:
+	return _cabin_surface(mesh, 38063, 44229)
+
+func _cabin_surface(mesh: Mesh, vertices: int, indices: int) -> int:
 	if not mesh is ArrayMesh:
 		return -1
 	var match_index := -1
@@ -332,7 +336,7 @@ func _panel_surface(mesh: Mesh) -> int:
 		var mat := mesh.surface_get_material(i)
 		if mat == null or mat.resource_name != PANEL_MATERIAL:
 			continue
-		if mesh.surface_get_array_len(i) != 38063 or mesh.surface_get_array_index_len(i) != 44229:
+		if mesh.surface_get_array_len(i) != vertices or mesh.surface_get_array_index_len(i) != indices:
 			continue
 		if match_index != -1:
 			return -1
@@ -343,7 +347,13 @@ func _fix(n: Node) -> void:
 	if n is MeshInstance3D and n.mesh != null:
 		var panel := _panel_surface(n.mesh)
 		var use_finish := panel >= 0 and Scenery.enabled("panel")
+		var door := _cabin_surface(n.mesh, 3485, 3525) if use_finish else -1
 		for i in n.mesh.get_surface_count():
+			if i == door:
+				var lining := ShaderMaterial.new()
+				lining.shader = load(DOOR_SHADER)
+				n.set_surface_override_material(i, lining)
+				continue
 			var src: Material = n.mesh.surface_get_material(i)
 			var m: StandardMaterial3D
 			if src is StandardMaterial3D:
