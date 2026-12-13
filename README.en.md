@@ -4,6 +4,10 @@
 
 Download the [Windows build](https://github.com/ya-ebu-sobak/Mi-24/releases/tag/windows) or open `project.godot` in Godot 4.7 and press **F5**.
 
+## Inspect the Su-25SM3
+
+In the main menu, choose **Inspect Su-25SM3** next to the aircraft list. The [model viewer](studies/su25/README.en.md) opens with a view of the horizon. Press **1** for the exterior, **2** for the cockpit, **3** for instruments or **4** for the seat. Press **Esc** to return. This aircraft is available for inspection only.
+
 ## Training flights
 
 Press **T** in planning to show Anna and Boris on the [map and schedule](docs/planning/en.jpg). Choose **Speed up** to run the campaign clock and **Reset** to pause it.
