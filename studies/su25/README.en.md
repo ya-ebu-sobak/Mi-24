@@ -2,11 +2,15 @@
 
 [Русский](README.md) · [In-game Mi-35M console comparison](../panel/README.md)
 
-Open **`studies/su25/project.godot`** in Godot 4.7, wait for import, then press **F5**. Press **L** for English. This standalone art study has no flight simulation or interactive instruments.
+Choose **Inspect Su-25SM3** from the [main menu](images/menu-en.jpg) or the aircraft list. The model opens on the apron with a view of the horizon. This is a static preview. It has no flight model or interactive instruments. Your aircraft selection stays the same.
 
-## Before and after
+![Looking forward from the cockpit](images/forward-en.jpg)
 
-The cockpit and panel pairs compare 35bd93d on the left with the updated viewer on the right. Both were captured at 1280×720 with the default views for **2** and **3** in each version. A lower viewpoint and a new brow hide the shelf above the instruments. A second decorative screen sits above the central dials. The new mesh in center.glb shares the cabin material. Both cabin.glb and exterior.glb are unchanged.
+[Outside](images/apron.jpg) · [Instruments](images/gauges.jpg) · [Seat](images/seat-now.jpg)
+
+## Earlier comparisons
+
+The cockpit and panel pairs compare 35bd93d on the left with the previous standalone viewer on the right. Both were captured at 1280×720 with the default views for **2** and **3** in each version. A lower viewpoint and a new brow hide the shelf above the instruments. A second decorative screen sits above the central dials. The new mesh in center.glb shares the cabin material. Both cabin.glb and exterior.glb are unchanged.
 
 [4∶3 instrument view](images/narrow.jpg) · [Ultrawide cockpit](images/wide.jpg)
 
@@ -24,7 +28,7 @@ The exterior and seat comparisons show the earlier rebuild from a18062a.
 
 - Press **1** for exterior, **2** for cockpit, **3** for instruments or **4** for seat. The buttons at the top select the same views.
 - Drag with the left mouse button or use the arrow keys to look around. Scroll or press **+** and **−** to zoom.
-- **R** resets the current view. **H** toggles the interface. **L** changes languages. **Esc** closes the viewer.
+- **R** resets the current view. **H** toggles the interface. **Esc** returns to the main menu, even during loading. The viewer follows the game language.
 
 ## Artwork
 
@@ -36,16 +40,17 @@ The meshes and textures are original to this study. Drawings and photographs gui
 | --- | ---: | ---: |
 | `exterior.glb` | 61,333 | 4 |
 | `cabin.glb` | 72,835 | 2 |
+| `center.glb` | 1,778 | 1 |
 
-Both GLBs include their textures and share a common origin for editing in Blender. The parent `Aircraft` node supplies the parking angle. Godot excludes `studies` from the main game import and export. The viewer also excludes the review images from import.
+The [models](../../showroom/) share a common origin. The center panel uses the cockpit material. Godot loads the model on demand and redraws it when the view or window changes. Screenshots in the studies folder stay out of the Windows build.
 
 ## Verification
 
-Run the following in this folder. The checks cover both models, wheel contact, cameras, controls and both interface languages. Expect `STUDY_OK`.
+Run these commands in the game root with a fresh profile. The test checks the geometry, cameras, controls, both languages, early cancellation and starting a flight after returning. Expect `SHOWROOM_OK`.
 
 ```sh
 godot --headless --import
-godot --headless -s res://check.gd
+godot --headless -s res://tests/showroom.gd
 ```
 
 ### Earlier software rendering benchmark (35bd93d)

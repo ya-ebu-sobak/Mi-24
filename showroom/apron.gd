@@ -1,12 +1,12 @@
 extends RefCounted
 
 # Одинаковое дневное освещение во всех ракурсах, в том числе за стеклом.
-static func build(parent: Node3D) -> void:
+static func build(parent: Node3D, panorama: Texture2D, surface: Texture2D, shader: Shader) -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = Sky.new()
 	var sky := PanoramaSkyMaterial.new()
-	sky.panorama = preload("res://daylight.jpg")
+	sky.panorama = panorama
 	env.sky.sky_material = sky
 	env.sky.radiance_size = Sky.RADIANCE_SIZE_128
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
@@ -42,8 +42,8 @@ static func build(parent: Node3D) -> void:
 	var concrete := PlaneMesh.new()
 	concrete.size = Vector2(1200, 1200)
 	var material := ShaderMaterial.new()
-	material.shader = preload("res://apron.gdshader")
-	material.set_shader_parameter("concrete", preload("res://concrete.jpg"))
+	material.shader = shader
+	material.set_shader_parameter("concrete", surface)
 	ground.mesh = concrete
 	ground.material_override = material
 	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

@@ -26,7 +26,10 @@ run_check() {
     XDG_DATA_HOME=$(mktemp -d "$tmp/$test_name.XXXXXX")
     export XDG_DATA_HOME
     export MI24_TEST_DIR="$XDG_DATA_HOME"
-    timeout 90 godot --headless --quit-after 300 -s "res://tests/$test_name.gd" -- "$@" >"$tmp/log" 2>&1 || { cat "$tmp/log"; exit 1; }
+    local frames=300
+    # Дважды ждём асинхронную загрузку. Число кадров без графики зависит от ОС.
+    if [ "$test_name" = showroom ]; then frames=4000; fi
+    timeout 90 godot --headless --quit-after "$frames" -s "res://tests/$test_name.gd" -- "$@" >"$tmp/log" 2>&1 || { cat "$tmp/log"; exit 1; }
     cat "$tmp/log"
     if grep -q 'ERROR:' "$tmp/log"; then exit 1; fi
     grep -qx "$marker" "$tmp/log"
@@ -37,6 +40,7 @@ run_check save_integrity SAVE_OK
 run_check training_flights TRAINING_OK
 run_check training_flights TRAINING_OK --training-flights
 run_check training_traffic TRAFFIC_OK
+run_check showroom SHOWROOM_OK
 run_check planning_clock PLANNING_OK --training-flights
 run_check planning_return PLANNING_RETURN_OK
 run_check coop_lobby LOBBY_OK

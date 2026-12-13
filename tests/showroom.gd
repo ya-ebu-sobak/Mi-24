@@ -38,6 +38,7 @@ func _geometry(model: Node3D) -> PackedVector3Array:
 	return faces
 
 func _check_exterior(viewer, faces: PackedVector3Array) -> bool:
+	viewer.select_view(viewer.View.EXTERIOR)
 	# Все три колеса касаются покрытия. Проверяем каждое отдельно.
 	var bottom := Vector3(INF, INF, INF)
 	for point in faces:
@@ -47,13 +48,13 @@ func _check_exterior(viewer, faces: PackedVector3Array) -> bool:
 		assert(absf(bottom[i]) < 0.005)
 	# В верхних ракурсах раньше обрезались хвост и законцовки крыла.
 	var camera: Camera3D = viewer.camera
-	var help_y: float = viewer.get_node("Controls").help.get_global_rect().position.y
+	var help_y: float = viewer.ui.help.get_global_rect().position.y
 	for angle in [viewer.angles, Vector2(180, 34.4), Vector2(-110, 70), Vector2(0, 86)]:
 		viewer.angles = angle
 		viewer._update_camera()
 		for point in faces:
 			assert(camera.is_position_in_frustum(point))
-			assert(camera.unproject_position(point).y < help_y, "Хвост перекрыт подсказкой")
+			assert(camera.unproject_position(point).y * root.get_visible_rect().size.y / root.size.y < help_y, "Хвост перекрыт подсказкой")
 	viewer.reset_view()
 	return true
 
@@ -61,28 +62,67 @@ func _check_exterior(viewer, faces: PackedVector3Array) -> bool:
 func _check_panel(viewer) -> void:
 	var model: Node3D = viewer.get_node("Aircraft")
 	var camera: Camera3D = viewer.camera
-	var ui = viewer.get_node("Controls")
+	var ui = viewer.ui
 	var top: float = ui.buttons[0].get_global_rect().end.y
 	var bottom: float = ui.help.get_global_rect().position.y
 	var frame := root.get_visible_rect().grow(-5)
-	for view in [viewer.View.COCKPIT, viewer.View.PANEL]:
-		viewer.select_view(view)
-		for corner in [Vector3(-0.412, 2.048, -4.092), Vector3(-0.407, 1.811, -4.045),
-				Vector3(-0.218, 2.032, -4.121), Vector3(-0.218, 1.807, -4.081),
-				Vector3(-0.102, 2.189, -4.035), Vector3(0.102, 2.189, -4.035),
-				Vector3(-0.102, 2.021, -4.012), Vector3(0.102, 2.021, -4.012)]:
-			var screen := camera.unproject_position(model.to_global(corner))
-			assert(frame.has_point(screen) and screen.y > top and screen.y < bottom,
-				"Обрезан экран, вид %d, окно %s, точка %s" % [view, root.size, screen])
+	viewer.select_view(viewer.View.PANEL)
+	for corner in [Vector3(-0.412, 2.048, -4.092), Vector3(-0.407, 1.811, -4.045),
+			Vector3(-0.218, 2.032, -4.121), Vector3(-0.218, 1.807, -4.081),
+			Vector3(-0.102, 2.189, -4.035), Vector3(0.102, 2.189, -4.035),
+			Vector3(-0.102, 2.021, -4.012), Vector3(0.102, 2.021, -4.012)]:
+		var screen := camera.unproject_position(model.to_global(corner)) * root.get_visible_rect().size / Vector2(root.size)
+		assert(frame.has_point(screen) and screen.y > top and screen.y < bottom,
+			"Обрезан экран, окно %s, точка %s" % [root.size, screen])
 	viewer.select_view(viewer.View.EXTERIOR)
 
+func _check_released() -> void:
+	for path in ["viewer.tscn", "exterior.glb", "cabin.glb", "center.glb", "daylight.jpg", "concrete.jpg"]:
+		assert(not ResourceLoader.has_cached("res://showroom/" + path), "Остался ресурс " + path)
+
+func _wait_for_model(room) -> void:
+	var start := Time.get_ticks_msec()
+	while not room.viewer:
+		if Time.get_ticks_msec() - start > 30000:
+			push_error("Не дождались загрузки модели")
+			quit(1)
+			return
+		await process_frame
+	await process_frame
+	await process_frame
+
 func _run() -> void:
-	var viewer = load("res://viewer.tscn").instantiate()
 	root.size = Vector2i(1280, 720)
-	root.add_child(viewer)
+	var game = load("res://main.tscn").instantiate()
+	root.add_child(game)
+	var menu = game.menu
+	var room = menu.showroom
+	var option := menu.find_child("Aircraft", true, false) as OptionButton
+	_check_released()
+	assert(room.viewer == null and root.disable_3d)
+	var env := root.world_3d.environment
+	var old_cam := root.get_camera_3d()
 	await process_frame
 	await process_frame
-	var ui = viewer.get_node("Controls")
+	# Вход из списка и быстрый Esc во время фоновой загрузки.
+	option.select(1)
+	option.item_selected.emit(1)
+	assert(room.visible and not room._pending.is_empty() and option.selected == 0)
+	_key(KEY_ESCAPE)
+	assert(not room.visible and not game.started and menu._pages.main.is_visible_in_tree())
+	await process_frame
+	await process_frame
+	_click(menu._inspect)
+	await _wait_for_model(room)
+	var viewer = room.viewer
+	assert(room.stage.world_3d != root.world_3d and viewer.get_world_3d() == room.stage.world_3d)
+	assert(root.disable_3d and room.stage.get_camera_3d() == viewer.camera)
+	assert(viewer.view == viewer.View.COCKPIT and viewer.ui.buttons[1].button_pressed)
+	# Центр исходного кадра выше приборной панели, по линии горизонта.
+	assert(absf(viewer.camera.global_basis.z.y) < 0.001)
+	var top: Vector3 = viewer.get_node("Aircraft").to_global(Vector3(0, 2.23, -4.04))
+	assert(viewer.camera.unproject_position(top).y > root.size.y * 0.54)
+	var ui = viewer.ui
 	var camera: Camera3D = viewer.camera
 	var exterior := _geometry(viewer.get_node("Aircraft/Exterior"))
 	var cabin := TriangleMesh.new()
@@ -96,7 +136,10 @@ func _run() -> void:
 		assert(viewer.view == i and ui.buttons[i].button_pressed)
 		var eye := camera.global_position
 		var hit := cabin.intersect_segment(eye, eye - camera.global_basis.z * 1.2)
-		assert(not hit.is_empty() and eye.distance_to(hit.position) > 0.25)
+		if i == viewer.View.COCKPIT:
+			assert(hit.is_empty() or eye.distance_to(hit.position) > 0.6)
+		else:
+			assert(not hit.is_empty() and eye.distance_to(hit.position) > 0.25)
 	# На нижнем пределе обзора кресла козырёк раньше заслонял середину кадра.
 	var seat_home := camera.transform
 	for i in 10:
@@ -119,6 +162,7 @@ func _run() -> void:
 	_mouse(MOUSE_BUTTON_LEFT, pos, false)
 	assert(not viewer.dragging and camera.transform != home)
 	_mouse(MOUSE_BUTTON_WHEEL_UP, pos)
+	_mouse(MOUSE_BUTTON_WHEEL_UP, pos, false)
 	assert(viewer.zoom > 1.0)
 	_click(ui.restore)
 	assert(camera.transform.is_equal_approx(home) and viewer.zoom == 1.0)
@@ -127,10 +171,7 @@ func _run() -> void:
 	assert(camera.transform != home and viewer.zoom < 1.0)
 	_key(KEY_R)
 	assert(camera.transform.is_equal_approx(home))
-	_click(ui.language)
-	assert(ui.english and "Cockpit" in ui.buttons[1].text)
-	_key(KEY_L)
-	assert(not ui.english and "Кабина" in ui.buttons[1].text)
+	assert("Из кабины" in ui.buttons[1].text)
 	_key(KEY_H)
 	assert(not ui.visible)
 	_key(KEY_H)
@@ -145,13 +186,48 @@ func _run() -> void:
 			assert(camera.is_position_in_frustum(vertex))
 			assert(camera.position.distance_to(vertex) < sun.directional_shadow_max_distance)
 		var frame := root.get_visible_rect()
-		for language in 2:
-			await process_frame
-			var previous := Rect2()
-			for button in [ui.title, ui.buttons[0], ui.buttons[1], ui.buttons[2], ui.buttons[3], ui.restore, ui.language, ui.help]:
-				var box: Rect2 = button.get_global_rect()
-				assert(frame.encloses(box) and not previous.intersects(box))
-				previous = box
-			_key(KEY_L)
-	print("STUDY_OK")
+		await process_frame
+		var previous := Rect2()
+		for button in [ui.title, ui.buttons[0], ui.buttons[1], ui.buttons[2], ui.buttons[3], ui.restore, ui.back, ui.help]:
+			var box: Rect2 = button.get_global_rect()
+			assert(frame.encloses(box) and not previous.intersects(box))
+			previous = box
+	# Закрытие освобождает ресурсы и восстанавливает выбранную машину.
+	var ref: WeakRef = weakref(viewer)
+	var previous_stage: WeakRef = weakref(room.stage)
+	_click(ui.back)
+	await process_frame
+	await process_frame
+	assert(room.texture == null and not room.visible and menu._inspect.has_focus())
+	assert(not ref.get_ref() and not previous_stage.get_ref())
+	_check_released()
+	assert(env == root.world_3d.environment and old_cam == root.get_camera_3d())
+	assert(not game.started and menu.Aircraft.current == 0 and option.selected == 0)
+	root.size = Vector2i(1280, 720)
+	TranslationServer.set_locale("en")
+	option.item_selected.emit(1)
+	await _wait_for_model(room)
+	assert("Cockpit" in room.ui.buttons[1].text and room.viewer.view == 1)
+	_key(KEY_H)
+	_key(KEY_ESCAPE)
+	await process_frame
+	await process_frame
+	assert(not room.visible and room.viewer == null and root.disable_3d)
+	# Если вернулись до готовности, фоновый запрос должен погаснуть сам.
+	menu._inspect.pressed.emit()
+	assert(room._bar.visible and not room._pending.is_empty())
+	_key(KEY_ESCAPE)
+	while not room._pending.is_empty():
+		await process_frame
+	assert(not room.visible and not room.stage)
+	_check_released()
+	menu._select(menu.Mode.BATTLE, "")
+	assert(game.started and game.view.cam.current and not root.disable_3d)
+	game.to_menu()
+	# Звук вылета останавливается в аудиопотоке.
+	await create_timer(0.25).timeout
+	game.queue_free()
+	await process_frame
+	await process_frame
+	print("SHOWROOM_OK")
 	quit()

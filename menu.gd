@@ -33,6 +33,8 @@ const Aircraft = preload("res://aircraft.gd")
 var bindings                    # bindings.gd, выставляет main
 var campaign_active := false    # хост ведёт кампанию — показать кнопку записи итога
 var _hard: CheckBox
+var showroom := preload("res://showroom/showroom.gd").new()
+var _inspect := Button.new()
 var _pages := {}
 var _bind_btns := {}
 var _save_list: VBoxContainer
@@ -105,6 +107,13 @@ func _ready() -> void:
 	_pages["graphics"] = graphics
 	graphics.back.connect(func(): _show("main"))
 	root.add_child(graphics)
+	add_child(showroom)
+	showroom.closed.connect(func():
+		center.show()
+		_inspect.grab_focus())
+	showroom.visibility_changed.connect(func():
+		if showroom.visible:
+			center.hide())
 	_show("main")
 
 func _build_main() -> VBoxContainer:
@@ -121,7 +130,15 @@ func _build_main() -> VBoxContainer:
 	_hard.text = "Хардкор (сильная инерция, реалистичный полёт)"
 	v.add_child(_hard)
 	v.add_child(lbl("Машина:", 14))
-	v.add_child(_aircraft_option())
+	var aircraft_row := HBoxContainer.new()
+	aircraft_row.add_theme_constant_override("separation", 10)
+	aircraft_row.add_child(_aircraft_option())
+	_inspect.name = "InspectAircraft"
+	_inspect.text = "Осмотреть Су-25СМ3"
+	_inspect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_inspect.pressed.connect(_inspect_aircraft.bind(Aircraft.Id.SU25))
+	aircraft_row.add_child(_inspect)
+	v.add_child(aircraft_row)
 	v.add_child(btn("Случайная битва", func(): _select(Mode.BATTLE, "")))
 	v.add_child(btn("Кампания…", func(): _show("camp")))
 	v.add_child(btn("Присоединиться к кооп игре…", func(): _show("coop")))
@@ -571,18 +588,27 @@ func _ff_label_refresh() -> void:
 		else tr("%d мин кампании за секунду") % ff_mult
 
 # Выбор машины (подготовка к Су-25СМ3/Су-30): список из aircraft.gd
+func _inspect_aircraft(id: int) -> void:
+	var path: String = Aircraft.info(id).get("showroom", "")
+	if not path.is_empty() and _pages.main.is_visible_in_tree():
+		showroom.open(path)
+
 func _aircraft_option() -> OptionButton:
 	var ob := OptionButton.new()
 	ob.name = "Aircraft"
 	for id in Aircraft.REGISTRY:
 		var ready := Aircraft.is_ready(id)
 		ob.add_item(Aircraft.title(id) if ready else Aircraft.info(id).preview_title, id)
-		ob.set_item_disabled(ob.item_count - 1, not ready)
+		ob.set_item_disabled(ob.item_count - 1, not ready and not Aircraft.info(id).has("showroom"))
 	ob.selected = ob.get_item_index(Aircraft.current)
 	ob.custom_minimum_size = Vector2(320, 40)
 	ob.item_selected.connect(func(idx: int):
-		Aircraft.select(ob.get_item_id(idx))
-		ob.select(ob.get_item_index(Aircraft.current))
+		var id := ob.get_item_id(idx)
+		if not Aircraft.is_ready(id):
+			ob.select(ob.get_item_index(Aircraft.current))
+			_inspect_aircraft(id)
+			return
+		Aircraft.select(id)
 		set_status(tr(Aircraft.title())))
 	return ob
 
