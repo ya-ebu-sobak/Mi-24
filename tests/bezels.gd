@@ -35,11 +35,15 @@ func _initialize() -> void:
 		# В плане обе стороны под 45°, боковые края не уходят вправо.
 		for pair in [[0, 1], [5, 2]]:
 			var span := bridge[pair[1]] - bridge[pair[0]]
-			assert(absf(span.y) < 0.00011 and absf(span.x + span.z) < 0.00011 and span.x < -0.1)
+			assert(absf(span.y) < 0.00011 and absf(span.x + span.z) < 0.00011 and span.x < -0.095)
 		for pair in [[0, 5], [1, 2]]:
 			var edge := bridge[pair[1]] - bridge[pair[0]]
-			assert(absf(edge.x) < 0.00011 and edge.y < -0.3)
-			assert(edge.z < -0.05 and edge.z > -0.06)
+			assert(absf(edge.x) < 0.00011 and edge.y < -0.17 and edge.z < -0.17)
+		# Наклон измеряем по нормали: проекция только на YZ завышает угол.
+		var plane := Plane(bridge[0], bridge[1], bridge[2])
+		assert(absf(rad_to_deg(asin(absf(plane.normal.y))) - 35.0) < 0.1)
+		assert(absf(plane.distance_to(bridge[5])) < 0.0001)
+		_check_bridge_clearance(body.mesh, bridge)
 		assert(surface.create_from_faces(bridge))
 		_check_grille(surface, faces, end_keys)
 		for key in 47:
@@ -50,7 +54,8 @@ func _initialize() -> void:
 				assert(surface.create_from_faces(block))
 			var socket := (faces[start] + faces[start + 36]) * 0.5
 			var cap := faces[start + 6 * 72 + 6]
-			var axis := (faces[start + 5] - faces[start]).normalized()
+			# Берём середины противоположных рёбер с обеих сторон пояса.
+			var axis := ((faces[start + 5] + faces[start + 41]) * 0.5 - socket).normalized()
 			assert((cap - socket).cross(axis).length() < 0.00015)
 			for edge in 12:
 				var base := faces[start + 6 * edge]
@@ -102,3 +107,17 @@ func _check_grille(surface: TriangleMesh, faces: PackedVector3Array, start: int)
 		for point in [faces[rib], faces[rib+2], (faces[rib]+faces[rib+2])*0.5]:
 			assert(absf(absf(plane.distance_to(point)) - 0.00096) < 0.00015)
 			assert(surface.intersect_segment(point, point+normal*0.008).is_empty())
+
+# Из штатного положения глаз при взгляде влево и вниз исходная сетка
+# не должна заслонять углы, кромки и середину новой панели.
+func _check_bridge_clearance(mesh: Mesh, bridge: PackedVector3Array) -> void:
+	var surface := TriangleMesh.new()
+	assert(surface.create_from_faces(mesh.get_faces()))
+	# Поворот головы на 0,9 рад влево, вниз до штатного упора (0,55 рад).
+	var eye := Vector3(0.14905, 0.13253, 3.42627)
+	for i in 11:
+		var top := bridge[0].lerp(bridge[1], i / 10.0)
+		var bottom := bridge[5].lerp(bridge[2], i / 10.0)
+		for j in 19:
+			var p := top.lerp(bottom, j / 18.0)
+			assert(surface.intersect_segment(eye, p + eye.direction_to(p) * 0.002).is_empty(), "Заслонена панель %s" % p)
