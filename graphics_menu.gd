@@ -20,7 +20,7 @@ func _ready() -> void:
 	smoothing.text = "Сглаживание краёв (MSAA ×2)"
 	add_child(smoothing)
 	var cfg := ConfigFile.new()
-	var loaded := cfg.load(PATH) == OK
+	cfg.load(PATH)
 	var note := Label.new()
 	note.text = "После перезапуска игры"
 	add_child(note)
@@ -46,15 +46,25 @@ func _ready() -> void:
 	close.custom_minimum_size = Vector2(360, 40)
 	close.pressed.connect(func(): back.emit())
 	add_child(close)
-	var choice := PRESETS[1]
-	if loaded:
-		var saved = cfg.get_value("graphics", "choice", choice)
-		if saved is Vector2i and saved.x >= 0 and saved.x < SCALES.size() and saved.y in [0, 1]:
-			choice = saved
-	_apply(choice, false)
+	_apply(_saved_choice(cfg), false)
 	preset.item_selected.connect(_choose)
 	scale_choice.item_selected.connect(func(_index): _custom())
 	smoothing.toggled.connect(func(_on): _custom())
+
+static func _saved_choice(cfg: ConfigFile) -> Vector2i:
+	var saved = cfg.get_value("graphics", "choice", PRESETS[1])
+	if saved is Vector2i and saved.x >= 0 and saved.x < SCALES.size() and saved.y in [0, 1]:
+		return saved
+	return PRESETS[1]
+
+static func _render(view: Viewport, choice: Vector2i) -> void:
+	view.scaling_3d_scale = SCALES[choice.x] / 100.0
+	view.msaa_3d = Viewport.MSAA_2X if choice.y else Viewport.MSAA_DISABLED
+
+static func apply_saved(view: Viewport) -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(PATH)
+	_render(view, _saved_choice(cfg))
 
 func _option(title: String, box: OptionButton, items: Array) -> void:
 	var label := Label.new()
@@ -78,8 +88,7 @@ func _apply(choice: Vector2i, persist: bool) -> void:
 	preset.select(index if index >= 0 else PRESETS.size())
 	scale_choice.select(choice.x)
 	smoothing.set_pressed_no_signal(choice.y == 1)
-	get_viewport().scaling_3d_scale = SCALES[choice.x] / 100.0
-	get_viewport().msaa_3d = Viewport.MSAA_2X if choice.y else Viewport.MSAA_DISABLED
+	_render(get_viewport(), choice)
 	if persist:
 		var cfg := ConfigFile.new()
 		cfg.load(PATH)

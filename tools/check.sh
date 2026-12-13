@@ -45,4 +45,5 @@ run_check bezels BEZELS_OK --original-panel
 run_check scenery SCENERY_OK
 run_check scenery SCENERY_OK --no-clouds --simple-water --original-panel
 run_check session SESSION_OK 2
+run_check split_loading SPLIT_LOADING_OK
 run_check split_preview SPLIT_PREVIEW_OK --split-preview=user://missing.hgt

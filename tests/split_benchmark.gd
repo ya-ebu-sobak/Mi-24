@@ -23,6 +23,12 @@ func _run() -> void:
 	preview.set_process_unhandled_key_input(false)
 	var start := Time.get_ticks_usec()
 	preview.start(path)
+	while preview.preparing():
+		await process_frame
+		preview.poll_loading()
+		if Time.get_ticks_usec() - start > 60000000:
+			quit(1)
+			return
 	if not preview.loaded:
 		printerr("Укажите файл / Supply --split-preview=N43E016.hgt")
 		quit(2)
@@ -71,6 +77,8 @@ func _run() -> void:
 		if gap:
 			edge_misses += 1
 	samples.sort()
+	print("scale=%.2f msaa=%d peak_bytes=%d" % [
+		root.scaling_3d_scale, root.msaa_3d, OS.get_static_memory_peak_usage()])
 	print("SPLIT_BENCH GPU=%s size=%s clouds=%s water=%s" % [
 		RenderingServer.get_video_adapter_name(), root.size, Scenery.enabled("clouds"), Scenery.enabled("water")])
 	print("frames=%d load_ms=%.1f p50_ms=%.2f p95_ms=%.2f max_ms=%.2f peak_chunks=%d misses=%d view_misses=%d" % [

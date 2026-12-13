@@ -5,12 +5,7 @@ const Terrain = preload("res://split/terrain.gd")
 const Scenery = preload("res://scenery.gd")
 const CHUNKS := 12
 const STREAM_RADIUS := 2
-const SEA_FLOOR := -7.0
-# SHA-256 распакованной плитки Mapzen N43E016.hgt.
-const HGT_SHA256 := "ed6f89472bcd1a7ac84ccdab64d4d331030c44bedb5e1f60fbf16c1bb80ef207"
-const HGT_SIDE := 3601
-const HGT_BYTES := HGT_SIDE * HGT_SIDE * 2
-
+const SEA_FLOOR := preload("res://split/elevation.gd").SEA_FLOOR
 var _chunks := {}                # Vector2i → MeshInstance3D или null для ровного дна
 var _chunk_queue: Array = []     # недостающие чанки, ближайшие первыми
 var _stream_cell := Vector2i(-1, -1)  # последняя ячейка стриминга
@@ -175,26 +170,11 @@ func coast_color(h: float, vertical: float) -> Color:
 	var green := GRASS.lerp(FOREST, smoothstep(20, 350, h))
 	return SAND.lerp(green, smoothstep(-1, 6, h)).lerp(ROCK, rock)
 
-func build(path: String) -> bool:
-	if not _hs.is_empty() or path.is_empty():
+func build(grid: PackedFloat32Array) -> bool:
+	var side := Terrain.GRID_N + 1
+	if not _hs.is_empty() or grid.size() != side * side:
 		return false
-	var file := FileAccess.open(path, FileAccess.READ)
-	if not file or file.get_length() != HGT_BYTES:
-		printerr("Нужен распакованный N43E016.hgt, ровно %d байт" % HGT_BYTES)
-		return false
-	var raw := file.get_buffer(HGT_BYTES)
-	file.close()
-	if raw.size() != HGT_BYTES:
-		printerr("Не удалось прочитать весь файл высот")
-		return false
-	# Проверяем именно прочитанные байты, не открывая файл второй раз.
-	var digest := HashingContext.new()
-	if digest.start(HashingContext.HASH_SHA256) != OK or digest.update(raw) != OK:
-		return false
-	if digest.finish().hex_encode() != HGT_SHA256:
-		printerr("Контрольная сумма не совпадает с N43E016.hgt")
-		return false
-	_hs = _sample_grid(raw)
+	_hs = grid
 	_tm = StandardMaterial3D.new()
 	_tm.vertex_color_use_as_albedo = true
 	_tm.roughness = 1.0
@@ -202,54 +182,6 @@ func build(path: String) -> bool:
 	_environment()
 	_build_water()
 	return true
-
-# Весь квадрат вычисляем до разбиения на участки. Соседи на границе получают
-# одинаковые высоты, нормали и цвет независимо от направления движения.
-func _sample_grid(raw: PackedByteArray) -> PackedFloat32Array:
-	var n := Terrain.GRID_N
-	var stride := n + 1
-	var hs := PackedFloat32Array()
-	hs.resize(stride * stride)
-	var rows := PackedInt32Array()
-	for j in stride:
-		var z := roundi(3600 * (0.56 + (float(j) / n - 0.5) * Terrain.SIZE / 111120))
-		rows.append(z * HGT_SIDE)
-	for i in stride:
-		var x := roundi(3600 * (0.50 + (float(i) / n - 0.5) * Terrain.SIZE / 80700))
-		for j in stride:
-			var index := 2 * (rows[j] + x)
-			var h := raw[index] * 256 + raw[index + 1]
-			if h >= 32768:
-				h -= 65536
-			hs[i * stride + j] = h if h > 1 else SEA_FLOOR
-	_smooth_coast(hs, n)
-	return hs
-
-func _smooth_coast(hs: PackedFloat32Array, n: int) -> void:
-	var stride := n + 1
-	# Два прохода по общей сетке. Отдельный снимок сохраняет порядок выборки.
-	for pass_id in 2:
-		var src := hs.duplicate()
-		for i in range(1, n):
-			for k in range(i * stride + 1, (i + 1) * stride - 1):
-				var center := src[k]
-				if center > 16:
-					continue
-				var a := k - stride
-				var b := k + stride
-				# На ровном дне все девять отсчётов равны, фильтр ничего не меняет.
-				if center == SEA_FLOOR and src[k - 1] == SEA_FLOOR and src[k + 1] == SEA_FLOOR \
-						and src[a - 1] == SEA_FLOOR and src[a] == SEA_FLOOR and src[a + 1] == SEA_FLOOR \
-						and src[b - 1] == SEA_FLOOR and src[b] == SEA_FLOOR and src[b + 1] == SEA_FLOOR:
-					continue
-				# Веса 1:2:1 по обеим осям, без внутреннего цикла по смещениям.
-				var top := minf(src[a - 1], 12) + 2 * minf(src[a], 12) + minf(src[a + 1], 12)
-				var mid := minf(src[k - 1], 12) + 2 * minf(center, 12) + minf(src[k + 1], 12)
-				var low := minf(src[b - 1], 12) + 2 * minf(src[b], 12) + minf(src[b + 1], 12)
-				var mean := (top + 2 * mid + low) / 16.0
-				var height := lerpf(center, mean, 1.0 - smoothstep(5, 16, center))
-				# Оставляем острова над водой, а узкие проливы под водой.
-				hs[k] = maxf(height, Terrain.WATER_LEVEL + 0.6) if center > Terrain.WATER_LEVEL else minf(height, Terrain.WATER_LEVEL - 0.6)
 
 func _environment() -> void:
 	var env := Environment.new()

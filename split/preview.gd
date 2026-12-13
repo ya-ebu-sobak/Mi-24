@@ -15,8 +15,13 @@ var loaded := false
 var curtain := ColorRect.new()
 var status := Label.new()
 var english := false
+var _task := preload("res://split/elevation.gd").new()
+var _thread := Thread.new()
+var _percent := -1
+var _leaving := false
 
 func _ready() -> void:
+	preload("res://graphics_menu.gd").apply_saved(get_viewport())
 	var cfg := ConfigFile.new()
 	english = cfg.load("user://language.cfg") == OK and cfg.get_value("ui", "locale", "ru") == "en"
 	add_child(world)
@@ -46,11 +51,39 @@ func _loading() -> void:
 	status.text = "Split   /   48 × 48 km     ·     Loading…" if english else "Сплит   /   48 × 48 км     ·     Загрузка…"
 
 func start(path: String) -> void:
-	loaded = world.build(path)
+	if _thread.is_started() or loaded or _leaving:
+		return
+	_loading()
+	if _thread.start(_task.prepare.bind(path), Thread.PRIORITY_LOW) != OK:
+		_complete(PackedFloat32Array())
+
+func preparing() -> bool:
+	return _thread.is_started()
+
+func poll_loading() -> void:
+	if not preparing() or _leaving:
+		return
+	if not _thread.is_alive():
+		_complete(_thread.wait_to_finish())
+		return
+	var progress := _task.progress()
+	if progress != _percent:
+		_percent = progress
+		status.text = ("Split   ·   Elevation %d%%   ·   Esc   Cancel" if english
+			else "Сплит   ·   Рельеф %d%%   ·   Esc   Отмена") % progress
+
+func _exit_tree() -> void:
+	if preparing():
+		_task.cancel()
+		_thread.wait_to_finish()
+
+func _complete(grid: PackedFloat32Array) -> void:
+	loaded = world.build(grid)
 	if not loaded:
 		status.text = ("Split   /   Check N43E016.hgt (uncompressed Mapzen file)     ·     Esc   Menu"
 			if english else "Сплит   /   Проверьте файл N43E016.hgt из архива Mapzen     ·     Esc   Меню")
 		return
+	_loading()
 	_move(Vector2.ZERO)
 
 # В верхних углах при 39° видим до 7,1 км вперёд по оси камеры.
@@ -68,6 +101,7 @@ func _move(shift: Vector2) -> void:
 	camera.look_at(Vector3(point.x, 0, point.y - 3400))
 
 func _process(delta: float) -> void:
+	poll_loading()
 	if not loaded:
 		return
 	if not ready_to_move:
@@ -95,10 +129,12 @@ func _caption() -> void:
 		if english else "Сплит   /   48 × 48 км     ·     Стрелки   Полёт     ·     Пробел   %s     ·     Home   Сначала     ·     Esc   Меню") % action
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not event.pressed or event.echo:
+	if _leaving or not event.pressed or event.echo:
 		return
 	if event.keycode == KEY_ESCAPE:
 		get_viewport().set_input_as_handled()
+		_leaving = true
+		_task.cancel()
 		finished.emit()
 	elif ready_to_move and event.keycode == KEY_SPACE:
 		if not running and point.x >= LIMIT:

@@ -35,9 +35,35 @@ func _run() -> void:
 		grid.resize(25)
 		grid.fill(-7.0 if island else 9.0)
 		grid[12] = 2.0 if island else -7.0
-		preview.world._smooth_coast(grid, 4)
+		preview._task._smooth_coast(grid, 4)
 		assert((grid[12] > preview.Terrain.WATER_LEVEL) == island)
+	var until := Time.get_ticks_msec() + 30000
+	while preview.preparing() and Time.get_ticks_msec() < until:
+		await process_frame
+		# На сервере без отрисовки кадры с --fixed-fps проходят быстрее рабочего потока.
+		if preview.preparing():
+			OS.delay_msec(20)
+	assert(not preview.preparing())
 	if OS.get_cmdline_user_args().has("--expect-split"):
+		# Прерываем второй экземпляр прямо во время обработки настоящей плитки.
+		var extra := preload("res://split/preview.gd").new()
+		root.add_child(extra)
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--split-preview="):
+				extra.start(arg.trim_prefix("--split-preview="))
+		var wait_until := Time.get_ticks_msec() + 7000
+		while extra._task.progress() < 10 and Time.get_ticks_msec() < wait_until:
+			OS.delay_msec(5)
+			await process_frame
+		assert(extra.preparing() and extra.curtain.visible and not extra.loaded)
+		var escape := InputEventKey.new()
+		escape.keycode = KEY_ESCAPE
+		escape.pressed = true
+		extra._unhandled_key_input(escape)
+		root.remove_child(extra)
+		assert(not extra.preparing() and extra.world._hs.is_empty())
+		extra.free()
+		assert(hash(preview.world._hs) == 2979803343, "Изменились высоты или береговая линия")
 		assert(preview.loaded)
 		for i in 500:
 			await process_frame
