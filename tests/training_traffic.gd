@@ -164,8 +164,13 @@ func _run() -> void:
 			await process_frame
 		for panel in watch._overlay.get_children():
 			assert(watch._overlay.get_global_rect().encloses(panel.get_global_rect()))
-		watch._scrub(600.0)
-		assert(not watch.playing)
+		# Четыре секунды при ×4 и 30 кадрах в секунду. Проверяем часы без подгрузки.
+		watch.seconds = 596.0
+		for frame in 30:
+			watch._advance_time(1.0 / 30.0)
+		assert(watch.seconds == 600.0)
+		watch._scrub(watch.seconds)
+		assert(not watch.playing and watch._stamp.text == "10:00")
 		_key(KEY_SPACE)
 		assert(watch.seconds == 0.0 and watch.playing)
 		assert(game.campaign.state == before)

@@ -4,7 +4,22 @@ extends SceneTree
 func _initialize() -> void:
 	call_deferred("_check")
 
+func _check_speeds() -> void:
+	const Clock = preload("res://game_clock.gd")
+	for fps in [24, 25, 30, 45, 50, 59, 60, 90, 120, 144, 240]:
+		for rate in [2, 4, 8, 16, 32, 64]:
+			var rest := 0.0
+			var ticks := 0
+			for frame in fps:
+				rest = Clock.advance(rest, 1.0 / fps, rate)
+				ticks += int(rest)
+				rest -= int(rest)
+			assert(ticks == rate and rest == 0.0)
+	assert(Clock.advance(0.625, 0.125, 2) == 0.875)
+	assert(Clock.advance(0.0, 0.499999, 2) < 1.0)
+
 func _check() -> void:
+	_check_speeds()
 	var profile := OS.get_environment("MI24_TEST_DIR")
 	if profile.is_empty() or not OS.get_user_data_dir().begins_with(profile + "/") or DirAccess.dir_exists_absolute("user://campaigns"):
 		quit(2)
@@ -81,7 +96,10 @@ func _check() -> void:
 		game._plan_tick(1.0)
 		assert(game.campaign.state.war_clock == 0)
 		menu._ff_step()
-		game._plan_tick(1.0)
+		# Секунда, разбитая на кадры, даёт те же две минуты перед сохранением.
+		for frame in 60:
+			game._plan_tick(1.0 / 60.0)
+		assert(game.campaign.state.war_clock == 120 and game._ff_acc == 0.0)
 		game._plan_tick(0.375)
 		assert(game._ff_acc == 0.75)
 		var save := menu.find_child("SavePlan", true, false) as Button

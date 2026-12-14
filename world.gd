@@ -156,7 +156,26 @@ func _flat_spot(x: float, z: float, h0: float, d := 40.0, maxd := 16.0) -> bool:
 		and absf(Terrain.height(x, z + d) - h0) < maxd \
 		and absf(Terrain.height(x, z - d) - h0) < maxd
 
-# Выбор точки остаётся прежним, но основание ставим на треугольник видимой сетки.
+# У профиля между отсчётами не больше PROFILE_STEP. Проверяем с запасом
+# на половину этого шага, чтобы кромка не прошла под домом между отсчётами.
+# Смещаем только мешающий объект, не меняя случайную последовательность мира.
+func _beside_road(point: Vector2, radius: float, inner: float) -> Vector2:
+	var margin := Vector2(Terrain.ROAD_HALF + radius + 0.45, Terrain.PROFILE_STEP * 0.5).length()
+	if not Terrain.is_road(point.x, point.y, margin):
+		return point
+	var start := point.angle()
+	for ring in range(1, 17):
+		var step := ring * margin * 0.5
+		for i in 12:
+			var q := point + Vector2.from_angle(start + i * TAU / 12.0) * step
+			if q.length_squared() < inner * inner or Terrain.is_road(q.x, q.y, margin):
+				continue
+			var h := Terrain.height(q.x, q.y)
+			if h >= 1.0 and h <= 80.0 and _flat_spot(q.x, q.y, h):
+				return q
+	return point
+
+# Основание ставим на треугольник видимой сетки.
 static func _tree_transform(p: Vector2, s: float, height: float) -> Transform3D:
 	var y := Terrain.surface(p.x, p.y) + height * s * 0.5
 	return Transform3D(Basis().scaled(Vector3.ONE * s), Vector3(p.x, y, p.y))
@@ -316,6 +335,7 @@ func build(world_seed: int) -> void:
 			p = Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(90.0, 4800.0)
 			h = Terrain.height(p.x, p.y)
 		var s := rng.randf_range(0.7, 1.7)
+		p = _beside_road(p, cone.bottom_radius * s, 90.0)
 		tmm.set_instance_transform(i, _tree_transform(p, s, cone.height))
 		if ground:
 			contacts.append(Vector4(p.x, p.y, s, 0.0))
@@ -344,6 +364,10 @@ func build(world_seed: int) -> void:
 			p = Vector2(rng.randf_range(-3000, 3000), rng.randf_range(-3000, 3000))
 			h = Terrain.height(p.x, p.y)
 		var sc := Vector3(rng.randf_range(8, 26), rng.randf_range(5, 16), rng.randf_range(8, 26))
+		var nearby := _beside_road(p, Vector2(sc.x, sc.z).length() * 0.5, 120.0)
+		if nearby != p:
+			p = nearby
+			h = Terrain.height(p.x, p.y)
 		var bpos := Vector3(p.x, h + sc.y * 0.5 - 1.0, p.y)
 		bmm.set_instance_transform(i, Transform3D(Basis().scaled(sc), bpos))
 		if ground:

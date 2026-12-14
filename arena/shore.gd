@@ -79,8 +79,11 @@ static func vehicle(i: int, seconds: float) -> Transform3D:
 	var direction := 1.0 if i % 2 == 0 else -1.0
 	var t := fposmod(seconds + i * (LAP / PAINT.size()), LAP)
 	var angle := deg_to_rad(Village.PORT) + direction * TAU * _travel(t - 4.0, LAP - 4.0, 6.6)
-	var pose := Village.road(angle, -direction * 1.67)
 	var size := Vector3(1.47, 1.28, 1.05) if i % 3 == 0 else Vector3.ONE
+	# В узком повороте передний и задний углы кузова уходят наружу.
+	# Смещение к центру дуги больше у длинного автобуса и исчезает на прямой.
+	var bend := cos(angle) * size.x
+	var pose := Village.road(angle, -direction * 1.59 - 0.10 * bend * bend)
 	pose.basis = pose.basis.scaled_local(size * Vector3(direction, 1, direction))
 	return pose
 
@@ -107,7 +110,7 @@ func at(seconds: float) -> void:
 func _van(simple: bool) -> Mesh:
 	var s := Shape.new()
 	var base := Transform3D.IDENTITY
-	s.ground(base.translated(Vector3(0.4, 0.038, 0.25)), 5.6, 2.37, Color("312f32"), Shape.PLAIN)
+	s.ground(base.translated(Vector3.UP * 0.038), 4.9, 2.0, Color("312f32"), Shape.PLAIN)
 	s.block(base.translated(Vector3.UP * 0.24), Vector3(4.95, 0.96, 2.01), Color.WHITE, Shape.PAINT)
 	s.block(base.translated(Vector3(-0.35, 1.20, 0)), Vector3(3.93, 0.69, 1.88), Color("22384a"))
 	s.block(base.translated(Vector3(-0.35, 1.89, 0)), Vector3(3.99, 0.15, 1.92), Color.WHITE, Shape.PAINT)
