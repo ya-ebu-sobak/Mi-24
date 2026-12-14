@@ -6,13 +6,16 @@ const OPTIONS := {
 	"clouds": ["Облака", "--no-clouds"],
 	"ground": ["Детали рельефа", "--simple-ground"],
 	"water": ["Рябь на воде", "--simple-water"],
+	"smoke": ["Дым и пламя", "--simple-smoke"],
 	"panel": ["Новая отделка кабины", "--original-panel"],
 }
+
+const DETAIL_KEYS := ["ground", "smoke"]
 
 static func saved(cfg: ConfigFile, key: String) -> bool:
 	var choice = cfg.get_value("graphics", "choice", Vector2i(2, 0))
 	var low: bool = choice is Vector2i and choice == Vector2i.ZERO
-	var fallback := not (key == "ground" and low)
+	var fallback := not (key in DETAIL_KEYS and low)
 	var value = cfg.get_value("scenery", key, fallback)
 	return value if value is bool else fallback
 

@@ -62,6 +62,7 @@ run_check lobby_fields LOBBY_FIELDS_OK
 run_check coop_lobby LOBBY_OK
 run_check delete_campaign DELETE_OK
 run_check height_grid GRID_OK --expect-grid
+run_check terrain_cache TERRAIN_CACHE_OK --expect-grid
 run_check terrain_interrupt INTERRUPT_OK
 run_check terrain_interrupt INTERRUPT_OK --simple-buildings --simple-trees
 run_check terrain_interrupt INTERRUPT_OK --simple-ground
@@ -81,5 +82,6 @@ run_check bezels BEZELS_OK --original-panel
 run_check scenery SCENERY_OK --original-panel --flight-display
 run_check scenery SCENERY_OK
 run_check scenery SCENERY_OK --flight-display
-run_check scenery SCENERY_OK --no-clouds --simple-water --simple-ground --original-panel
+run_check scenery SCENERY_OK --no-clouds --simple-water --simple-ground --simple-smoke --original-panel
+run_check smoke SMOKE_OK
 run_check session SESSION_OK 2

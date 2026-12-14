@@ -8,13 +8,16 @@ const Houses = preload("res://assets/scenery/houses.gd")
 
 const Terrain = preload("res://terrain.gd")
 const Heights = preload("res://height_grid.gd")
+const TerrainMesh = preload("res://terrain_mesh.gd")
+const TerrainBatch = preload("res://terrain_batch.gd")
+const TerrainCache = preload("res://terrain_cache.gd")
 const RoadMesh = preload("res://road_mesh.gd")
 const RoadCache = preload("res://road_cache.gd")
 
 # Чанковый рельеф (этап 11 плана §14): карта делится на CHUNKS×CHUNKS чанков,
 # вокруг игрока держатся готовые чанки (STREAM_RADIUS по/manhattan), дальние
 # выгружаются. Построение одного чанка может занять несколько кадров.
-const CHUNKS := 6
+const CHUNKS := TerrainMesh.CHUNKS
 const STREAM_RADIUS := 2
 
 var rng := RandomNumberGenerator.new()
@@ -60,6 +63,8 @@ func stream(p: Vector2) -> void:
 		return Vector2(a).distance_to(Vector2(ci)) < Vector2(b).distance_to(Vector2(ci)))
 	var changed := _chunk_queue.is_empty() != want.is_empty()
 	_chunk_queue = want
+	if _batch and (want.is_empty() or not _batch.keys.has(want.front())):
+		_batch.cancel()
 	if changed:
 		streaming_changed.emit()
 
@@ -88,120 +93,59 @@ func has_view_ground() -> bool:
 # Проверяем бюджет между рядами, а не только между целыми чанками.
 const CHUNK_BUDGET_US := 4900
 const CHUNK_COMMIT_US := 4000
-const SEA_FLOOR := Color("2c351c")
-const SAND := Color("8a7a58")
-const GRASS := Color("61753f")
-const FIELD := Color("5f6b3a")
-const HILL := Color("6e6a5e")
-const RIDGE := Color("7b7466")
-const SNOW := Color("cfd4d8")
 var _pending := Vector2i(-1, -1)
 var _row := 0
-var _vertices := PackedVector3Array()
-var _normals := PackedVector3Array()
-var _colors := PackedColorArray()
-# У всех участков одинаковая сетка. Индексы сохраняются и при смене очереди.
-var _indices := PackedInt32Array()
+var _builder := TerrainMesh.new()
+var _tiles := {}
+var _batch: TerrainBatch
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and _batch:
+		_batch.cancel()
 
 func _process(_d: float) -> void:
 	var deadline := Time.get_ticks_usec() + CHUNK_BUDGET_US
 	while not _chunk_queue.is_empty() and Time.get_ticks_usec() < deadline:
 		var key: Vector2i = _chunk_queue.front()
-		if not _chunks.has(key) and not _build_chunk(key.x, key.y, deadline):
-			return
+		if not _chunks.has(key):
+			var mesh: ArrayMesh
+			if _tiles.has(key):
+				if _batch and _batch.ready():
+					if _batch.meshes.has(key):
+						mesh = _batch.meshes[key]
+						_batch.meshes.erase(key)
+						if not mesh:
+							_tiles.erase(key)
+					else:
+						_batch = null
+				if not _batch and not TerrainBatch.busy:
+					_batch = TerrainBatch.new(_chunk_queue, _tiles)
+					return
+			# Если к следующему кадру чтение ещё не закончено, строим
+			# участок по строкам. Готовый меш может заменить неполный.
+			if not _build_chunk(key.x, key.y, deadline, mesh):
+				return
 		_chunk_queue.pop_front()
 		if _chunk_queue.is_empty():
+			if _batch:
+				_batch.cancel()
 			streaming_changed.emit()
 
-func _build_chunk(cx: int, cz: int, deadline: int) -> bool:
-	var cells := Terrain.GRID_N / CHUNKS      # ячеек чанка (GRID_N кратен CHUNKS)
-	var step := Terrain.SIZE / float(Terrain.GRID_N)
-	var x0 := -Terrain.SIZE / 2.0 + cx * cells * step
-	var z0 := -Terrain.SIZE / 2.0 + cz * cells * step
-	if _pending != Vector2i(cx, cz):
-		_pending = Vector2i(cx, cz)
+func _build_chunk(cx: int, cz: int, deadline: int, mesh: ArrayMesh = null) -> bool:
+	var key := Vector2i(cx, cz)
+	if _pending != key:
+		_pending = key
 		_row = 0
-		var count := (cells + 1) * (cells + 1)
-		_vertices.resize(count)
-		_normals.resize(count)
-		_colors.resize(count)
-	# Цвет и нормаль общие для соседних треугольников, в том числе на стыках чанков.
-	var n := Terrain.GRID_N
-	var stride := n + 1
-	var hs := _hs
-	var seabed := Color(SEA_FLOOR, 0.0)
-	for i in range(_row, cells + 1):
-		var x := cx * cells + i
-		var row := x * stride
-		var left := maxi(0, x - 1) * stride
-		var right := mini(n, x + 1) * stride
-		var px := x0 + i * step
-		for j in cells + 1:
-			var z := cz * cells + j
-			var k := row + z
-			var h := hs[k]
-			var idx := i * (cells + 1) + j
-			_vertices[idx] = Vector3(px, h, z0 + j * step)
-			var dx := hs[right + z] - hs[left + z]
-			var dz := hs[row + mini(n, z + 1)] - hs[row + maxi(0, z - 1)]
-			# В открытом море цвет и нормаль постоянны. На склонах дна
-			# и у кромки воды оставляем обычный расчёт.
-			if h == Terrain.SEA_DEPTH and dx == 0.0 and dz == 0.0:
-				_normals[idx] = Vector3.UP
-				_colors[idx] = seabed
-				continue
-			if x == 0 or x == n:
-				dx *= 2
-			if z == 0 or z == n:
-				dz *= 2
-			_normals[idx] = Vector3(-dx, 2 * step, -dz).normalized()
-			# Отмечаем также низкий сухой берег. Высоты и треугольники не меняем.
-			var wet := h < Terrain.WATER_LEVEL
-			if not wet and h < 6.0 and x > 0 and x < n and z > 0 and z < n:
-				wet = minf(minf(hs[k - stride], hs[k + stride]), minf(hs[k - 1], hs[k + 1])) < Terrain.WATER_LEVEL
-			# Смешиваем цвета здесь, чтобы не вызывать функцию для каждой вершины.
-			var tint: Color
-			if h < 0.0:
-				tint = SEA_FLOOR.lerp(SAND, smoothstep(-4.0, 0.0, h))
-			elif h < 10.0:
-				tint = SAND.lerp(GRASS, smoothstep(0.5, 10.0, h))
-			elif h < 100.0:
-				tint = GRASS.lerp(FIELD, smoothstep(10.0, 100.0, h))
-			elif h < 250.0:
-				tint = FIELD.lerp(HILL, smoothstep(100.0, 250.0, h))
-			elif h < 420.0:
-				tint = HILL.lerp(RIDGE, smoothstep(250.0, 420.0, h))
-			else:
-				tint = RIDGE.lerp(SNOW, smoothstep(420.0, 580.0, h))
-			_colors[idx] = Color(tint, 0.0) if wet else tint
-		if i > 0 and _indices.size() < i * cells * 6:
-			# Та же диагональ, что в Terrain.surface(). Добавляем по одному ряду.
-			for j in range(1, cells + 1):
-				var k := i * (cells + 1) + j
-				_indices.append(k - cells - 2)
-				_indices.append(k - 1)
-				_indices.append(k - cells - 1)
-				_indices.append(k - 1)
-				_indices.append(k)
-				_indices.append(k - cells - 1)
-		_row = i + 1
-		if Time.get_ticks_usec() >= deadline:
+	if not mesh:
+		_row = _builder.fill(_hs, key, _row, deadline)
+		if _row <= TerrainMesh.CELLS or Time.get_ticks_usec() + CHUNK_COMMIT_US > deadline:
 			return false
-	if Time.get_ticks_usec() + CHUNK_COMMIT_US > deadline:
-		return false
+		mesh = _builder.commit()
 	var mi := MeshInstance3D.new()
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = _vertices
-	arrays[Mesh.ARRAY_NORMAL] = _normals
-	arrays[Mesh.ARRAY_COLOR] = _colors
-	arrays[Mesh.ARRAY_INDEX] = _indices
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	mi.mesh = mesh
 	mi.material_override = _tm
 	add_child(mi)
-	_chunks[Vector2i(cx, cz)] = mi
+	_chunks[key] = mi
 	_pending = Vector2i(-1, -1)
 	return true
 
@@ -316,6 +260,7 @@ func build(world_seed: int) -> void:
 	Terrain.set_grid(hs)
 	# кэш для чанков: Terrain.height дорог, чанки читают готовые высоты отсюда
 	_hs = hs
+	_tiles = TerrainCache.read(hs)
 	# рельеф больше не единый меш: чанки строятся вокруг игрока (_build_chunk)
 	_tm = Scenery.land_material()
 	_stream_cell = Vector2i(-1, -1)
