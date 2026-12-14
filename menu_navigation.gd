@@ -12,6 +12,40 @@ var journal: ScrollContainer
 var _buttons := {}
 var _slot := ""
 var _column := 0
+var _pad_active := false
+static var _pad_users := 0
+static var _pad_events := {}
+
+# Направления уже есть в Godot. Подтверждение и отмену добавляем
+# на время меню, включая выпадающие списки и диалоговые окна.
+func pad_actions(enabled: bool) -> void:
+	# При смене сцены две копии меню могут на время оказаться в одном дереве.
+	# Раскладка общая. Освобождаем её только после закрытия последнего меню.
+	if enabled == _pad_active:
+		return
+	_pad_active = enabled
+	_pad_users += 1 if enabled else -1
+	if not enabled:
+		if _pad_users == 0:
+			for action in _pad_events:
+				if _pad_events[action] in InputMap.action_get_events(action):
+					InputMap.action_erase_event(action, _pad_events[action])
+			_pad_events.clear()
+		return
+	if _pad_users > 1:
+		return
+	var buttons := {&"ui_accept": JOY_BUTTON_A, &"ui_cancel": JOY_BUTTON_B, &"ui_close_dialog": JOY_BUTTON_B}
+	# Сохраняем готовую раскладку, в том числе для отдельного устройства.
+	for action in buttons:
+		for event in InputMap.action_get_events(action):
+			if event is InputEventJoypadButton or event is InputEventJoypadMotion:
+				return
+	for action in buttons:
+		var button := InputEventJoypadButton.new()
+		button.device = -1
+		button.button_index = buttons[action]
+		InputMap.action_add_event(action, button)
+		_pad_events[action] = button
 
 # Стандартная обводка кнопки выходит за границы прокрутки.
 # Рисуем её внутри, а пустой флажок делаем видимым на тёмной панели.

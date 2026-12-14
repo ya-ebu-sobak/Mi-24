@@ -50,6 +50,13 @@ func _check() -> void:
 		for frame in 4:
 			await process_frame
 		var last := menu._save_list.get_child(-1).get_child(0) as Button
+		var first := menu._save_list.get_child(0).get_child(0) as Button
+		assert(first.get_meta("save_name") == "campaign_12345_1700000019")
+		assert(first.tooltip_text == "campaign_12345_1700000019")
+		assert(first.accessibility_name == ("Campaign " if english else "Кампания ") + "12345 · 2023-11-14 22:13:39 UTC")
+		assert(last.get_meta("save_name") == "campaign_12345_1700000000")
+		assert(menu.SaveTitles.full("Копия campaign_1_2") == "Копия campaign_1_2")
+		assert(menu.SaveTitles.full("campaign_1_9223372036854775807") == "campaign_1_9223372036854775807")
 		last.grab_focus()
 		for frame in 3:
 			await process_frame

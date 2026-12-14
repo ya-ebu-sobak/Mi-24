@@ -2095,7 +2095,13 @@ static func _game_slot(slot: String) -> bool:
 	for i in [1, 2]:
 		if not parts[i].is_valid_int() or str(parts[i].to_int()) != parts[i]:
 			return false
-	return true
+	# За пределами 1970–9999 считаем имя ручной копией и не удаляем её.
+	var stamp := parts[2].to_int()
+	return stamp >= 0 and stamp <= 253402300799
+
+# Время создания зашито в имени. В списке не читаем содержимое каждой кампании.
+static func created_at(slot: String) -> int:
+	return slot.get_slice("_", 2).to_int() if _game_slot(slot) else -1
 
 static func list_saves(include_manual := true) -> Array:
 	var out: Array = []
@@ -2124,23 +2130,59 @@ static func list_saves(include_manual := true) -> Array:
 	out.sort()
 	return out
 
-# Удалить все кампании (кнопка в главном меню) вместе с их журналами. Возвращает число удалённых сейвов.
-static func delete_all_saves() -> int:
-	var n := 0
-	var d := DirAccess.open(SAVE_DIR)
-	if d != null:
-		for slot in list_saves(false):
-			var name: String = slot + ".json"
-			if d.file_exists(name + ".bak") and d.remove(name + ".bak") != OK:
-				continue
-			if not d.file_exists(name) or d.remove(name) == OK:
-				n += 1
-		for fname in d.get_files():
-			if fname.ends_with(".json.tmp") and _game_slot(fname.trim_suffix(".json.tmp")):
-				d.remove(fname)
-	var dl := DirAccess.open(LOG_DIR)
-	if dl != null:
-		for fname in dl.get_files():
-			if fname.ends_with(".log") and _game_slot(fname.trim_suffix(".log")):
-				dl.remove(fname)
-	return n
+static func _occupied(d: DirAccess, path: String) -> bool:
+	return d.is_link(path) or d.file_exists(path) or d.dir_exists(path)
+
+# В Windows открытый файл может разрешать запись, но запрещать переименование.
+# Не удаляем ничего, пока не удалось перенести весь слот, включая журнал.
+static func _delete_slot(d: DirAccess, paths: Array) -> bool:
+	const PENDING := ".deleting"
+	for path: String in paths:
+		if d.is_link(path) or not d.file_exists(path) or _occupied(d, path + PENDING) \
+				or FileAccess.open(path, FileAccess.READ_WRITE) == null:
+			return false
+	var moved := []
+	for path: String in paths:
+		if d.rename(path, path + PENDING) != OK:
+			break
+		moved.append(path)
+	if moved.size() == paths.size():
+		while not moved.is_empty() and d.remove(moved.back() + PENDING) == OK:
+			moved.pop_back()
+		if moved.is_empty():
+			return true
+	# При отказе возвращаем файлы, не затирая появившиеся за это время.
+	for path: String in moved:
+		if not _occupied(d, path):
+			d.rename(path + PENDING, path)
+	return false
+
+# Удаляем только игровые имена. Ручные копии и посторонние файлы не трогаем.
+static func delete_all_saves(failed: Array = [], removed: Array = []) -> int:
+	var root := DirAccess.open("user://")
+	var slots := {}
+	for folder: String in [SAVE_DIR, LOG_DIR]:
+		if root == null or root.is_link(folder) or root.file_exists(folder):
+			failed.append(folder)
+			return 0
+		if not root.dir_exists(folder):
+			continue
+		var d := DirAccess.open(folder)
+		if d == null:
+			failed.append(folder)
+			return 0
+		d.include_hidden = true
+		var suffixes := [".json", ".json.bak", ".json.tmp"] if folder == SAVE_DIR else [".log"]
+		for name in d.get_files() + d.get_directories():
+			var slot := name.get_slice(".", 0)
+			if _game_slot(slot) and name.trim_prefix(slot) in suffixes:
+				slots.get_or_add(slot, []).append(folder + "/" + name)
+	var count := 0
+	for slot: String in slots:
+		var primary := SAVE_DIR + "/" + slot + ".json"
+		if not _delete_slot(root, slots[slot]):
+			failed.append(slot)
+		elif primary in slots[slot] or primary + ".bak" in slots[slot]:
+			removed.append(slot)
+			count += 1
+	return count

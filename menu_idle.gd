@@ -7,12 +7,16 @@ var _game
 var _pages: Array[Control] = []
 var _mode := Node.PROCESS_MODE_INHERIT
 var _low := false
+var _background := false
+var _delay := -1
 
 func bind(game) -> void:
 	# Не управляем общим режимом ОС из вложенной сцены (два участника в одном процессе).
 	if game.get_parent() != game.get_tree().root:
 		return
 	_game = game
+	_background = _background or not game.get_window().has_focus()
+	game.world.streaming_changed.connect(_update_delay)
 	for name in ["main", "coop", "graphics", "ctr", "camp", "newcamp", "map", "log"]:
 		var page: Control = game.menu._pages[name]
 		_pages.append(page)
@@ -24,6 +28,23 @@ func bind(game) -> void:
 	game.net.state_changed.connect(_update)
 	game.tree_exiting.connect(restore)
 	_update()
+
+# Только когда игрок переключился в другое приложение. Обычную частоту
+# опроса возвращаем сразу при входе в игру или переходе на другую страницу.
+func set_background(value: bool) -> void:
+	_background = value
+	if _game and _owner == _game:
+		_update_delay()
+
+func _update_delay() -> void:
+	var quiet: bool = _owner == _game and _background and _game.menu._pages.main.is_visible_in_tree() \
+			and not _game.world.is_streaming()
+	if quiet and _delay < 0:
+		_delay = OS.low_processor_usage_mode_sleep_usec
+		OS.low_processor_usage_mode_sleep_usec = maxi(_delay, 33333)
+	elif not quiet and _delay >= 0:
+		OS.low_processor_usage_mode_sleep_usec = _delay
+		_delay = -1
 
 func bind_watch(watch) -> void:
 	if not _game:
@@ -54,6 +75,7 @@ func _update() -> void:
 	# только когда камера и рельеф уже остановились.
 	var moving: bool = (watching and _game.watch.is_processing()) or (exploring and region.is_processing())
 	OS.low_processor_usage_mode = _low or not moving
+	_update_delay()
 
 func _page_visible() -> bool:
 	for page in _pages:
@@ -66,3 +88,4 @@ func restore() -> void:
 		_owner = null
 		_game.sim.process_mode = _mode
 		OS.low_processor_usage_mode = _low
+		_update_delay()

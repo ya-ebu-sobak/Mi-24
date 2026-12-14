@@ -81,6 +81,19 @@ func _run() -> void:
 		hud.menu.close.grab_focus()
 		await _key(KEY_ENTER)
 		assert(not hud.menu_open and not hud._monitor.is_processing())
+	# В маленьком окне Escape сначала закрывает вложенную страницу и
+	# возвращает фокус на её кнопку. Следующее нажатие закрывает настройки.
+	root.size = Vector2i(800, 450)
+	await _key(KEY_F1)
+	for entry: Button in [hud._log_entry, hud._map_entry]:
+		entry.grab_focus()
+		await _key(KEY_ENTER)
+		assert(hud.menu_open and not hud.center.visible)
+		await _key(KEY_ESCAPE)
+		assert(hud.menu_open and hud.center.visible and entry.has_focus())
+		assert(not hud.log_overlay.visible and not hud.map_overlay.visible)
+	await _key(KEY_ESCAPE)
+	assert(not hud.menu_open)
 	game.to_menu()
 	await create_timer(0.4).timeout
 	game.free()

@@ -54,6 +54,42 @@ func _seed() -> void:
 	assert(file != null)
 	file.close()
 
+func _actions() -> Array:
+	return [InputMap.action_get_events("ui_accept"), InputMap.action_get_events("ui_cancel"),
+		InputMap.action_get_events("ui_close_dialog")]
+
+# Событие проходит через окно, включая открытый список.
+func _pad(button: JoyButton) -> void:
+	for down in [true, false]:
+		var event := InputEventJoypadButton.new()
+		event.button_index = button
+		event.pressed = down
+		Input.parse_input_event(event)
+		await process_frame
+
+func _check_pad() -> void:
+	var graphics := _button("Графика…")
+	graphics.grab_focus()
+	await _pad(JOY_BUTTON_A)
+	var preset: OptionButton = menu._pages.graphics.preset
+	assert(preset.has_focus())
+	await _pad(JOY_BUTTON_A)
+	assert(preset.get_popup().visible)
+	await _pad(JOY_BUTTON_B)
+	assert(not preset.get_popup().visible and preset.has_focus())
+	await _pad(JOY_BUTTON_B)
+	assert(graphics.has_focus())
+	# Первое нажатие отменяет привязку клавиши, второе закрывает страницу.
+	var controls := _button("Настройки управления…")
+	controls.grab_focus()
+	await _pad(JOY_BUTTON_A)
+	await _pad(JOY_BUTTON_A)
+	assert(not menu.bindings.binding.is_empty())
+	await _pad(JOY_BUTTON_B)
+	assert(menu.bindings.binding.is_empty() and menu._pages.ctr.visible)
+	await _pad(JOY_BUTTON_B)
+	assert(controls.has_focus())
+
 func _run() -> void:
 	var profile := OS.get_environment("MI24_TEST_DIR")
 	if profile.is_empty() or not OS.get_user_data_dir().begins_with(profile + "/") or DirAccess.dir_exists_absolute("user://campaigns"):
@@ -62,6 +98,7 @@ func _run() -> void:
 		return
 	root.size = Vector2i(1280, 720)
 	_seed()
+	var actions := _actions()
 	var game = load("res://main.tscn").instantiate()
 	root.add_child(game)
 	menu = game.menu
@@ -72,6 +109,19 @@ func _run() -> void:
 	assert(initial != root.gui_get_focus_owner())
 	await _key(KEY_TAB, true)
 	assert(initial == root.gui_get_focus_owner())
+	await _check_pad()
+	var other := Menu.new()
+	root.add_child(other)
+	menu.hide()
+	await _settle()
+	other._hard.grab_focus()
+	var was := other._hard.button_pressed
+	await _pad(JOY_BUTTON_A)
+	assert(other._hard.button_pressed != was)
+	other.free()
+	assert(_actions() == actions)
+	menu.show()
+	await _settle()
 	var selector := menu.find_child("Language", true, false) as OptionButton
 	for english in [false, true]:
 		for route in [["Графика…", "graphics"], ["Настройки управления…", "ctr"], ["Совместная игра…", "coop"]]:
@@ -162,5 +212,6 @@ func _run() -> void:
 	_expect("plan")
 	game.queue_free()
 	await _settle()
+	assert(_actions() == actions)
 	print("NAVIGATION_OK")
 	quit()

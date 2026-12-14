@@ -58,24 +58,39 @@ var _off := Vector2.ZERO
 var _notice := ""                # подсказка/ошибка командирской карты
 var _notice_t := 0.0
 
-# Ландшафтный подмалёвок (общий для всех карт — меню планирования, карта войны
-# в F1 и карта сохранения): один раз считаем Terrain.height в грубую сетку и
-# кэшируем текстуру; дальше каждая карта просто рисует её под сеткой.
-static var _terrain_tex: ImageTexture = null
+# Общая подложка карт. В сборке не пересчитываем 12 800 высот при первом открытии.
+const Grid = preload("res://height_grid.gd")
+const BACKGROUND_PATH := "res://initial_map.res"
 const TERRAIN_W := 160
 const TERRAIN_H := 80
+static var _terrain_tex: ImageTexture = null
 
 static func terrain_texture() -> ImageTexture:
-	if _terrain_tex != null:
-		return _terrain_tex
+	if _terrain_tex == null:
+		var img: Image
+		if ResourceLoader.exists(BACKGROUND_PATH, "Image"):
+			img = ResourceLoader.load(BACKGROUND_PATH, "Image", ResourceLoader.CACHE_MODE_IGNORE) as Image
+		_terrain_tex = ImageTexture.create_from_image(img if valid_background(img) else generate_background())
+	return _terrain_tex
+
+static func valid_background(img: Image) -> bool:
+	if not img or img.get_size() != Vector2i(TERRAIN_W, TERRAIN_H) or img.has_mipmaps() or img.get_format() != Image.FORMAT_RGB8:
+		return false
+	# При запуске из исходников могла измениться высота или раскраска.
+	for source in ["terrain", "map"]:
+		var path := "res://%s.gd" % source
+		if FileAccess.file_exists(path) and img.get_meta(source, "") != FileAccess.get_sha256(path):
+			return false
+	return img.get_meta("checksum", "") == Grid.digest(img.get_data())
+
+static func generate_background() -> Image:
 	var img := Image.create_empty(TERRAIN_W, TERRAIN_H, false, Image.FORMAT_RGB8)
 	for py in TERRAIN_H:
 		var wz := EXT_Y - (float(py) + 0.5) / float(TERRAIN_H) * 2.0 * EXT_Y   # верх — север (+Z)
 		for px in TERRAIN_W:
 			var wx := -EXT_X + (float(px) + 0.5) / float(TERRAIN_W) * 2.0 * EXT_X
 			img.set_pixel(px, py, _land_col(Terrain.height(wx, wz)))
-	_terrain_tex = ImageTexture.create_from_image(img)
-	return _terrain_tex
+	return img
 
 static func _land_col(h: float) -> Color:
 	if h < Terrain.WATER_LEVEL + 0.3:

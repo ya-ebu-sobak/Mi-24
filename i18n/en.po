@@ -141,6 +141,9 @@ msgstr "Delete ALL campaigns and logs? Click again to confirm"
 msgid "Удалено кампаний: %d."
 msgstr "Campaigns deleted: %d."
 
+msgid "Не все файлы удалось удалить. Закрой открытые файлы и проверь права доступа."
+msgstr "Some files could not be deleted. Close any open files and check permissions."
+
 msgid "Сохранений не было."
 msgstr "No saved campaigns found."
 

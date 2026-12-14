@@ -145,6 +145,9 @@ func _initialize() -> void:
 	assert(c.load_save(slot) and c.state.version == Campaign.VERSION and c.state.war_clock == 0.0)
 	# Сторонние файлы и ручную копию не удаляем вместе с игровыми слотами.
 	var keep := ["notes.json", "photo.json.bak", "settings.json.tmp", "campaign_notes.json", "campaign_1_02.json"]
+	keep.append_array(["campaign_1_-1.json", "campaign_1_253402300800.json", "campaign_1_9223372036854775807.json"])
+	assert(Campaign.created_at("campaign_1_0") == 0)
+	assert(Campaign.created_at("campaign_-2_253402300799") == 253402300799)
 	for name in keep:
 		_write(Campaign.SAVE_DIR + "/" + name, "{}")
 	_write(Campaign.SAVE_DIR + "/copy.json", first)
