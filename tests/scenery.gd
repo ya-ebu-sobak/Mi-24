@@ -16,6 +16,7 @@ func _initialize() -> void:
 func _run() -> void:
 	_check_tree()
 	_check_buildings()
+	_check_contacts()
 	var profile := OS.get_environment("MI24_TEST_DIR")
 	if profile.is_empty() or not OS.get_user_data_dir().begins_with(profile + "/") or FileAccess.file_exists(Scenery.PATH):
 		quit(2)
@@ -93,6 +94,15 @@ func _check_tree() -> void:
 	var arrays := mesh.surface_get_arrays(0)
 	assert(arrays[Mesh.ARRAY_VERTEX].size() <= 40)
 	assert(arrays[Mesh.ARRAY_INDEX].size() == 32 * 3)
+	var material := mesh.surface_get_material(0)
+	if Scenery.enabled("ground"):
+		assert(material is ShaderMaterial and material.shader)
+		var atlas: Texture2D = material.get_shader_parameter("needles")
+		assert(atlas and atlas.get_size() == Vector2(1024, 512))
+		assert(atlas.get_image().has_mipmaps())
+		assert(arrays[Mesh.ARRAY_TEX_UV].size() == arrays[Mesh.ARRAY_VERTEX].size())
+	else:
+		assert(material is StandardMaterial3D and material.vertex_color_use_as_albedo)
 	var faces := mesh.get_faces()
 	for i in range(0, faces.size(), 3):
 		assert((faces[i+1] - faces[i]).cross(faces[i+2] - faces[i]).length_squared() > 0.0001)
@@ -104,9 +114,49 @@ func _check_tree() -> void:
 		assert(Vector2(point.x, point.z).length() <= 2.201)
 
 func _check_buildings() -> void:
-	var img := Scenery.building_atlas()
-	assert(img.has_mipmaps() and img.get_size() == Vector2i(576, 256))
-	# Окно, дверь и кровля в разных ячейках стандартной развёртки BoxMesh.
-	assert(img.get_pixel(16, 23).b > img.get_pixel(16, 23).r)
-	assert(img.get_pixel(96, 94).v < img.get_pixel(72, 94).v)
-	assert(img.get_pixel(192, 128).v > img.get_pixel(202, 149).v)
+	if not Scenery.enabled("ground"):
+		var simple := Scenery.building_atlas()
+		assert(simple.has_mipmaps() and simple.get_size() == Vector2i(576, 256))
+		# Окно, дверь и кровля в разных ячейках стандартной развёртки BoxMesh.
+		assert(simple.get_pixel(16, 23).b > simple.get_pixel(16, 23).r)
+		assert(simple.get_pixel(96, 94).v < simple.get_pixel(72, 94).v)
+		assert(simple.get_pixel(192, 128).v > simple.get_pixel(202, 149).v)
+		return
+	var atlas := load("res://assets/scenery/facade.png") as Texture2D
+	var img := atlas.get_image()
+	assert(img.has_mipmaps() and img.get_size() == Vector2i(1024, 512))
+	# В левой половине окна и входы, справа кровля и кладка цоколя.
+	assert(img.get_pixel(50, 60).b > img.get_pixel(50, 60).r)
+	assert(img.get_pixel(59, 465).v < img.get_pixel(10, 465).v)
+	assert(img.get_pixel(514, 14).v > img.get_pixel(555, 35).v)
+	assert(img.get_pixel(713, 442).v < img.get_pixel(799, 442).v)
+	# В правом нижнем углу черепица с повтором края для фильтрации.
+	var clay := img.get_pixel(927, 430)
+	assert(clay.r > clay.g * 1.4 and img.get_pixel(896, 423) == img.get_pixel(1008, 423))
+
+# Проверяем мягкие края в соседних ячейках, перекрытие трёх теней в углу
+# сетки и точность положения одиночного дерева.
+func _check_contacts() -> void:
+	var side := Scenery.CONTACT_SIDE
+	var mid := side / 2
+	var points := PackedVector4Array([
+		Vector4(-0.25, 0.125, 1.375, 0.0),
+		Vector4(0.5, 0.25, 12.0, 8.0),
+		Vector4(0.125, -0.25, 0.9375, 0.0),
+		Vector4(97.125, -94.75, 1.625, 0.0),
+	])
+	var map := Scenery.contact_map(points)
+	assert(map.get_format() == Image.FORMAT_RGBAF and not map.has_mipmaps())
+	assert(map.get_width() == side and map.get_height() > side)
+	assert(map.get_pixel(0, 0) == Color(0, 0, 0, 0))
+	assert(map.get_pixel(mid + 1, mid - 2) == Color(97.125, -94.75, 1.625, 0.0))
+	for x in [mid - 1, mid]:
+		for z in [mid - 1, mid]:
+			var entry := map.get_pixel(x, z)
+			assert(entry.b == -1.0 and entry.g - entry.r == 3.0)
+			for i in 3:
+				var k := int(entry.r) + i
+				assert(k >= side * side and k < side * map.get_height())
+				var c := map.get_pixel(k % side, k / side)
+				assert(Vector4(c.r, c.g, c.b, c.a) == points[i])
+	assert(map.get_data() == Scenery.contact_map(points).get_data())

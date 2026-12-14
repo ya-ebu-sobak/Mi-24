@@ -117,8 +117,16 @@ func _run() -> void:
 		var info := Aircraft.info(id)
 		var original: String = info.models[0]
 		var path := Aircraft.showroom(id)
+		var asset := original.trim_prefix("res://")
+		# В Windows папка может содержать полную копию репозитория,
+		# включая gallery.tscn и .import без ресурсов редактора.
+		assert(Aircraft._showroom_path(info, "user://missing") == info.showroom)
 		if folder:
-			path = folder.path_join(original.trim_prefix("res://"))
+			path = Aircraft._showroom_path(info, folder)
+			assert(path == folder.path_join(asset))
+		elif OS.has_feature("editor") and FileAccess.file_exists(original):
+			var project := ProjectSettings.globalize_path("res://")
+			assert(Aircraft._showroom_path(info, project) == project.path_join(asset))
 		if path == info.showroom:
 			# В обычной самостоятельной сборке исходные файлы отсутствуют.
 			assert(not args.has("--require-models") and not folder and ResourceLoader.exists(path))

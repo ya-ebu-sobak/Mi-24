@@ -1,6 +1,7 @@
 extends SceneTree
 
 const World = preload("res://world.gd")
+const Houses = preload("res://assets/scenery/houses.gd")
 const Terrain = preload("res://terrain.gd")
 
 func _initialize() -> void:
@@ -11,6 +12,12 @@ func _run() -> void:
 	root.add_child(world)
 	world.set_process(false)
 	world.build(12345)
+	if world._tm is ShaderMaterial:
+		var map: Texture2D = world._tm.get_shader_parameter("contacts")
+		assert(map and map.get_width() == World.Scenery.CONTACT_SIDE)
+		assert(map.get_height() >= World.Scenery.CONTACT_SIDE)
+	else:
+		assert(not ResourceLoader.has_cached("res://assets/scenery/needle.png"))
 	_check_tree_bases()
 	_check_foundations(world)
 	var edge := Terrain.SIZE * 0.49
@@ -89,18 +96,103 @@ func _check_tree_bases() -> void:
 func _check_foundations(world: World) -> void:
 	var placed := 0
 	var houses := world.building_boxes.slice(-70)
+	var heights: Array[float] = []
 	assert(houses.size() == 70)
 	for house in houses:
 		var center: Vector3 = house[0]
 		var half: Vector3 = house[1]
 		var floor_y := center.y - half.y
-		var bottom := World._foundation_bottom(Vector2(center.x, center.z), Vector2(half.x, half.z))
+		var bounds := World._foundation_range(Vector2(center.x, center.z), Vector2(half.x, half.z))
+		var bottom := bounds[0]
+		heights.append(bounds[1])
 		if bottom < floor_y:
 			placed += 1
 		for x in 17:
 			for z in 17:
 				var ground := Terrain.surface(center.x + (x / 8.0 - 1) * half.x, center.z + (z / 8.0 - 1) * half.z)
 				assert(minf(bottom, floor_y) < ground and ground < center.y + half.y)
+				assert(ground <= bounds[1] + 0.001)
 	var bases := world.get_node("Foundations") as MultiMeshInstance3D
 	assert(bases.multimesh.instance_count == placed and placed > 0 and placed < 70)
+	_check_facades(world, houses, bases, heights)
 	print("Проверено домов 70, цоколей %d" % placed)
+
+func _check_facades(world: World, houses: Array, bases: MultiMeshInstance3D, heights: Array[float]) -> void:
+	var homes: MultiMeshInstance3D
+	for node in world.get_children():
+		if node is MultiMeshInstance3D and node != bases and node.multimesh.instance_count == houses.size():
+			homes = node
+	assert(homes and bases.multimesh.mesh is BoxMesh)
+	var simple := not world._tm is ShaderMaterial or OS.get_cmdline_user_args().has("--simple-buildings")
+	assert(homes.multimesh.use_custom_data == not simple)
+	assert(bases.multimesh.use_custom_data == not simple and bases.multimesh.use_colors == not simple)
+	if simple:
+		assert(homes.multimesh.mesh is BoxMesh)
+		assert(homes.material_override is StandardMaterial3D and bases.material_override is StandardMaterial3D)
+		assert(not ResourceLoader.has_cached(Houses.ATLAS) and not ResourceLoader.has_cached(Houses.SHADER))
+		return
+	var mesh := homes.multimesh.mesh
+	assert(mesh is ArrayMesh and mesh.get_surface_count() == 1)
+	assert(mesh.get_aabb() == AABB(Vector3.ONE * -0.5, Vector3.ONE))
+	var faces := mesh.get_faces()
+	assert(faces.size() == 16 * 3)
+	for i in range(0, faces.size(), 3):
+		var a := faces[i]
+		assert(a.dot((faces[i + 1] - a).cross(faces[i + 2] - a)) < 0.0)
+	var finish := homes.material_override as ShaderMaterial
+	assert(finish and finish == bases.material_override)
+	assert(finish.get_shader_parameter("profile").get_size() == Vector2(8, 280))
+	assert(finish.get_shader_parameter("facade").resource_path == Houses.ATLAS)
+	# Ещё три дома на крутых склонах (429 и 246) и у воды (175).
+	houses = houses + [
+		[Vector3(2250.21, 81.60351, 2736.004), Vector3(6.772679, 4.508668, 6.202979)],
+		[Vector3(-840.6487, 6.491359, 1189.027), Vector3(10.85571, 6.302967, 6.404026)],
+		[Vector3(-2335.475, 16.33538, -2662.962), Vector3(10.34166, 4.082951, 4.373544)],
+	]
+	var detail := Houses.new(houses.size())
+	var flat := Houses.new(houses.size())
+	var below := 0
+	var pitched := 0
+	var turned := 0
+	for i in houses.size():
+		var center: Vector3 = houses[i][0]
+		var half: Vector3 = houses[i][1]
+		var highest := heights[i] if i < heights.size() else World._foundation_range(
+			Vector2(center.x, center.z), Vector2(half.x, half.z))[1]
+		var data := detail.layout(i, center, half * 2, highest)
+		var eaves := center.y + half.y + data.a
+		var sill := eaves - data.r * data.g
+		assert(data.r >= 2.2 and data.b == i * 4 and data.a <= 0.0)
+		if data.a < 0.0:
+			assert(eaves - highest >= 2.84)
+			# При нулевом запасе под скат меняются этажи, но не вход.
+			var plain := flat.layout(i, center, half * 2, center.y + half.y)
+			assert(plain.a == 0.0 and absf(sill - (center.y + half.y - plain.r * plain.g)) < 0.001)
+			pitched += 1
+			if half.z > half.x:
+				turned += 1
+		if sill < center.y - half.y:
+			below += 1
+		var doors := 0
+		for side in 4:
+			var normal: Vector2 = Houses.NORMALS[side]
+			var tangent := Vector2(normal.y, -normal.x)
+			var span := Vector2(half.x, half.z)
+			var middle := Vector2(center.x, center.z) + normal * span
+			var width := absf(tangent.dot(span)) * 2
+			var count := clampi(floori(width / 3.25 + 0.5), 3, 8)
+			for col in count:
+				var code := detail.profile.get_pixel(col, i * 4 + side).r8
+				var at := middle + tangent * width * ((col + 0.5) / count - 0.5)
+				var ground := Terrain.surface(at.x, at.y)
+				if code == Houses.ENTRY:
+					doors += 1
+					if data.a < 0.0:
+						assert(flat.profile.get_pixel(col, i * 4 + side).r8 == Houses.ENTRY)
+					assert(ground >= Terrain.WATER_LEVEL and sill >= ground and sill - ground < 0.4)
+				else:
+					assert(code * 0.125 <= eaves - maxf(ground, Terrain.WATER_LEVEL) + 0.07)
+		assert(doors == 1)
+	# У части домов вход находится на фундаменте ниже основной коробки.
+	assert(below > 0 and below < houses.size())
+	assert(turned > 0 and turned < pitched and pitched < houses.size())

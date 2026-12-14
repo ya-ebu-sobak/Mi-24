@@ -63,6 +63,9 @@ run_check coop_lobby LOBBY_OK
 run_check delete_campaign DELETE_OK
 run_check height_grid GRID_OK --expect-grid
 run_check terrain_interrupt INTERRUPT_OK
+run_check terrain_interrupt INTERRUPT_OK --simple-buildings --simple-trees
+run_check terrain_interrupt INTERRUPT_OK --simple-ground
+run_check road_surface ROAD_OK --expect-grid
 run_check split_loading SPLIT_LOADING_OK
 run_check split_preview SPLIT_PREVIEW_OK --split-preview=user://missing.hgt
 run_check observer_stream OBSERVER_OK

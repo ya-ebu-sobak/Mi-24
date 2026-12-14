@@ -48,8 +48,47 @@ static func land_material() -> Material:
 	ground.set_shader_parameter("grain", grain)
 	return ground
 
+# Размер ячейки в метрах совпадает с landscape.gdshader. В xy записан центр,
+# в zw — полуразмеры здания или масштаб ели и ноль. Учитываем мягкий край
+# во всех соседних ячейках, куда попадает тень.
+const CONTACT_SIDE := 160
+const CONTACT_CELL := 64.0
+
+static func contact_map(points: PackedVector4Array) -> Image:
+	var pixels := PackedVector4Array()
+	pixels.resize(CONTACT_SIDE * CONTACT_SIDE)
+	var groups := {}
+	for point in points:
+		var p := Vector2(point.x, point.y)
+		var half := Vector2(point.z, point.w) + Vector2(7.0, 11.0)
+		if point.w == 0.0:
+			half = Vector2(6.5, 10.5) * point.z
+		var a := Vector2i(((p - half) / CONTACT_CELL).floor()) + Vector2i.ONE * (CONTACT_SIDE / 2)
+		var b := Vector2i(((p + half) / CONTACT_CELL).floor()) + Vector2i.ONE * (CONTACT_SIDE / 2)
+		for x in range(maxi(0, a.x), mini(CONTACT_SIDE, b.x + 1)):
+			for z in range(maxi(0, a.y), mini(CONTACT_SIDE, b.y + 1)):
+				var slot := z * CONTACT_SIDE + x
+				if pixels[slot].z == 0.0:
+					pixels[slot] = point
+				else:
+					if not groups.has(slot):
+						groups[slot] = [pixels[slot]]
+					groups[slot].append(point)
+	# Обычно в ячейке один объект или ни одного. Только для групп дописываем
+	# список после сетки и храним в ячейке его начало, конец и пометку −1.
+	for slot: int in groups:
+		var start := pixels.size()
+		for point: Vector4 in groups[slot]:
+			pixels.append(point)
+		pixels[slot] = Vector4(start, pixels.size(), -1.0, 0.0)
+	var rows := ceili(pixels.size() / float(CONTACT_SIDE))
+	pixels.resize(rows * CONTACT_SIDE)
+	return Image.create_from_data(CONTACT_SIDE, rows, false, Image.FORMAT_RGBAF, pixels.to_byte_array())
+
 # Одна сетка для всей рощи. Основание и верхушка совпадают с прежним конусом.
 static func conifer(height: float, radius: float) -> ArrayMesh:
+	if enabled("ground"):
+		return preload("res://assets/scenery/pines.gd").new().build(height, radius)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var bottom := Vector3.DOWN * height * 0.5
@@ -81,6 +120,9 @@ static func conifer(height: float, radius: float) -> ArrayMesh:
 	st.generate_normals()
 	# Объединяем только вершины с одинаковыми положением, нормалью и цветом.
 	st.index()
+	var material := StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	st.set_material(material)
 	return st.commit()
 
 # Стандартная развёртка BoxMesh — три грани в ряд, крыша снизу по центру.
