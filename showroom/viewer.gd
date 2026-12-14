@@ -10,7 +10,8 @@ var ui: Controls
 @export var ground_texture: Texture2D
 @export var ground_shader: Shader
 
-enum View { EXTERIOR, COCKPIT, PANEL, SEAT, CANOPY }
+const Interior = preload("res://showroom/interior.gd")
+const View = Interior.View
 const FOCUS := Vector3(0, 2.10, 0)
 const EYES := {
 	View.COCKPIT: Vector3(0, 2.405, -3.31),
@@ -22,16 +23,18 @@ const ORBITS := [Vector2(-39, 11), Vector2(-90, 6), Vector2(0, 86), Vector2(138,
 const FOV := [32.0, 74.0, 49.5, 70.0, 38.0]
 
 @onready var camera: Camera3D = $Camera
-var view := View.COCKPIT
+var view: int = View.COCKPIT
 var angles := Vector2.ZERO
 var zoom := 1.0
 var dragging := false
 var _trim: MeshInstance3D
+var _relief: Node3D
+var detail_stage := 3
 
 func _ready() -> void:
 	if exterior_only:
 		view = View.EXTERIOR
-	else:
+	elif not from_assets:
 		# Оба экрана используют один атлас и одни карты рельефа. В center.glb только геометрия.
 		var base: MeshInstance3D = $Aircraft/Cabin.find_children("*", "MeshInstance3D", true, false).front()
 		var screen: MeshInstance3D = $Aircraft/Center.find_children("*", "MeshInstance3D", true, false).front()
@@ -39,14 +42,31 @@ func _ready() -> void:
 	_prepare_materials()
 	if exterior_only:
 		preload("res://showroom/upholstery.gd").new().apply($Aircraft, $Aircraft/Exterior, from_assets, weave)
-	else:
+	if from_assets:
+		if exterior_only:
+			preload("res://showroom/relief30.gd").build($Aircraft, detail_stage)
+		else:
+			preload("res://showroom/relief25.gd").build($Aircraft, detail_stage)
+		_relief = $Aircraft.get_node_or_null("Relief")
+		# Все дополнения — соседи исходного объекта. Его дерево не меняется.
+		if _relief and not exterior_only:
+			_relief.transform = $Aircraft/Exterior.transform
+		if _relief and detail_stage >= 2:
+			preload("res://showroom/glazing.gd").mount(_relief, $Aircraft/Exterior, exterior_only)
+		ui.details.toggled.connect(_details)
+	elif not exterior_only:
 		_trim = preload("res://showroom/frame.gd").new().build()
 		$Aircraft.add_child(_trim)
-	preload("res://showroom/apron.gd").build(self, sky_texture, ground_texture, ground_shader)
+	preload("res://showroom/apron.gd").build(self, sky_texture, ground_texture, ground_shader, from_assets and not exterior_only)
 	ui.selected.connect(select_view)
 	ui.reset.connect(reset_view)
 	get_viewport().size_changed.connect(_update_camera)
 	reset_view()
+
+func _details(enabled: bool) -> void:
+	if _relief:
+		_relief.visible = enabled
+	get_viewport().render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func _prepare_materials() -> void:
 	# В режиме совместимости Godot не всегда распознаёт программный драйвер.
@@ -87,15 +107,25 @@ func _unpack_textures(mat: StandardMaterial3D, textures: Dictionary) -> void:
 		mat.set_texture(slot, textures[tex])
 
 func select_view(index: int) -> void:
-	view = index as View
+	if index < 0 or index >= ui.buttons.size():
+		return
+	view = index
 	reset_view()
 
 func reset_view() -> void:
-	angles = ORBITS[view] if exterior_only else ANGLES[view]
+	if _inside_source():
+		angles = Vector2(0, Interior.PITCH[view])
+	else:
+		angles = ORBITS[view] if exterior_only else ANGLES[view]
+	if view == View.CANOPY and from_assets and not exterior_only:
+		angles = Vector2(-49, 38)
 	zoom = 1.0
 	dragging = false
 	ui.highlight(view)
 	_update_camera()
+
+func _inside_source() -> bool:
+	return from_assets and (view >= View.FRONT or (not exterior_only and view in [View.COCKPIT, View.PANEL, View.SEAT]))
 
 func _orbit(focus: Vector3, distance: float, yaw: float, pitch: float) -> void:
 	camera.position = focus + Vector3(sin(yaw) * cos(pitch), sin(pitch), -cos(yaw) * cos(pitch)) * distance
@@ -106,8 +136,14 @@ func _canopy(yaw: float, pitch: float) -> void:
 	var center := Vector3(0, 2.375, -3.75)
 	var distance := 3.8
 	if exterior_only:
-		center = Vector3(0, 3.31, -4.89) if from_assets else Vector3(0, 2.56, -4.36)
-		distance = 3.46 if from_assets else 3.5
+		center = Vector3(0, 3.29, -5.04) if from_assets else Vector3(0, 2.56, -4.36)
+		distance = 3.5
+		if from_assets:
+			var size := get_viewport().get_visible_rect().size
+			distance = maxf(3.46, 4.45 * minf(1.0, size.y / maxf(1.0, size.x)))
+	elif from_assets:
+		center = Vector3(0, 0.232, -3.896)
+		distance = 3.15
 	_orbit($Aircraft.to_global(center), distance, yaw, pitch)
 
 func _update_camera() -> void:
@@ -118,6 +154,10 @@ func _update_camera() -> void:
 	var size := get_viewport().get_visible_rect().size
 	# В узком окне открываем обзор по высоте. Так камера не уходит за границу теней.
 	camera.keep_aspect = Camera3D.KEEP_WIDTH if size.x < size.y else Camera3D.KEEP_HEIGHT
+	if _inside_source():
+		Interior.frame(camera, $Aircraft, view, yaw, pitch, zoom, size)
+		get_viewport().render_target_update_mode = SubViewport.UPDATE_ONCE
+		return
 	if view == View.CANOPY:
 		_canopy(yaw, pitch)
 	elif exterior_only or view == View.EXTERIOR:
@@ -152,7 +192,9 @@ func _update_camera() -> void:
 	get_viewport().render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func _drag(delta: Vector2) -> void:
-	if exterior_only or view in [View.EXTERIOR, View.CANOPY]:
+	if _inside_source():
+		angles = Interior.drag(view, angles, delta)
+	elif exterior_only or view in [View.EXTERIOR, View.CANOPY]:
 		angles.x = wrapf(angles.x - delta.x, -180, 180)
 		angles.y = clampf(angles.y + delta.y, 0, 86)
 	else:
@@ -182,6 +224,12 @@ func handle(event: InputEvent) -> void:
 			KEY_3, KEY_KP_3: select_view(View.PANEL)
 			KEY_4, KEY_KP_4: select_view(View.SEAT)
 			KEY_5, KEY_KP_5: select_view(View.CANOPY)
+			KEY_6, KEY_KP_6: select_view(View.FRONT)
+			KEY_7, KEY_KP_7: select_view(View.DETAIL)
+			KEY_8, KEY_KP_8: select_view(View.REAR)
+			KEY_V:
+				if ui.details:
+					ui.details.button_pressed = not ui.details.button_pressed
 			KEY_R: reset_view()
 			KEY_H: ui.visible = not ui.visible
 			_: return

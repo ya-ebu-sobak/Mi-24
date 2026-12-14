@@ -3,11 +3,15 @@ extends Control
 signal selected(index: int)
 signal reset
 
+const Aircraft = preload("res://aircraft.gd")
 const INK := Color("11202c")
 const PAPER := Color("e8eff3")
 const GOLD := Color("ffd387")
 const VIEWS := ["Снаружи", "Из кабины", "Приборы", "Кресло", "Фонарь"]
 const EXTERIORS := ["Общий вид", "Сбоку", "Сверху", "Сзади", "Фонарь"]
+const EXTRA := ["Впереди", "Панель", "Позади"]
+var from_assets := false
+var details: Button
 var exterior_only := false
 var buttons: Array[Button] = []
 var back := Button.new()
@@ -30,11 +34,18 @@ func _ready() -> void:
 		right.add_child(button)
 	restore.pressed.connect(func(): reset.emit())
 	back.text = "В меню  [Esc]"
-	var views := _bar(0.5, 0)
-	for i in VIEWS.size():
+	var tandem := exterior_only and from_assets
+	var views := _bar(0.5, -50 if tandem else 0, true) as GridContainer
+	var names := EXTERIORS.duplicate() if exterior_only else VIEWS.duplicate()
+	if tandem:
+		names.append_array(EXTRA)
+	for i in names.size():
 		var button := Button.new()
 		_style(button)
-		button.custom_minimum_size.x = 124
+		button.text = "%d   %s" % [i + 1, tr(names[i])]
+		button.custom_minimum_size.x = 79 if tandem else 124
+		if tandem:
+			button.add_theme_font_size_override("font_size", 14)
 		button.toggle_mode = true
 		button.pressed.connect(selected.emit.bind(i))
 		views.add_child(button)
@@ -53,15 +64,78 @@ func _ready() -> void:
 	help.offset_bottom = -18
 	title.text = "  Су-30  " if exterior_only else "  Су-25СМ3  "
 	restore.text = "R   Сброс"
-	for i in VIEWS.size():
-		buttons[i].text = "%d   %s" % [i + 1, tr(EXTERIORS[i] if exterior_only else VIEWS[i])]
-	help.text = "Мышь   ·   Обзор       Колесо   ·   Масштаб       H   ·   Интерфейс       1–5   ·   Ракурс"
+	if from_assets:
+		details = Button.new()
+		_style(details)
+		details.text = "Детали   [V]"
+		details.toggle_mode = true
+		details.button_pressed = true
+		details.custom_minimum_size.x = 143
+		var panel := _bar(0, 22)
+		var dock := panel.get_parent() as PanelContainer
+		dock.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		dock.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		dock.offset_top = -73
+		dock.offset_bottom = -18
+		panel.add_child(details)
+	else:
+		title.text = "  Су-30 · Эскиз  " if exterior_only else "  Су-25СМ3 · Эскиз  "
+		title.add_theme_font_size_override("font_size", 17)
+		var entry := Aircraft.info(Aircraft.Id.SU30 if exterior_only else Aircraft.Id.SU25)
+		var path: String = entry.models[0]
+		title.mouse_filter = MOUSE_FILTER_PASS
+		title.tooltip_text = tr("Для исходной модели положите файл в папку игры по этому пути") + "\n" + path.trim_prefix("res://")
+	if tandem:
+		help.text = "Мышь   ·   Обзор       Колесо   ·   Масштаб       H   ·   Интерфейс       1–8   ·   Ракурс"
+	else:
+		help.text = "Мышь   ·   Обзор       Колесо   ·   Масштаб       H   ·   Интерфейс       1–5   ·   Ракурс"
+	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	help.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	get_viewport().size_changed.connect(_fit.bind(views))
+	_fit(views)
+
+# На узких экранах оставляем подписи читаемыми. Меняем только интерфейс, без камеры.
+func _fit(views: GridContainer) -> void:
+	var factor := get_viewport().get_final_transform().get_scale().x
+	var area := get_viewport_rect().size
+	var boost := clampf(0.78 / maxf(factor, 0.01), 1.0, minf(area.x / 470, area.y / 440))
+	# В широком окне одна строка не закрывает верх панели.
+	if area.x >= area.y * 1.25:
+		boost = minf(boost, minf(area.x / 1160, area.y / 590))
+	var tandem := buttons.size() == 8
+	var separate := area.x < 1155 * boost
+	var panel := views.get_parent() as PanelContainer
+	for button in buttons:
+		button.add_theme_font_size_override("font_size", roundi((14 if tandem else 16) * boost))
+		button.custom_minimum_size = Vector2(79, 38) * boost if tandem else Vector2(124, 41) * boost
+	for button in [back, restore, details]:
+		if button:
+			button.add_theme_font_size_override("font_size", roundi(16 * boost))
+			button.custom_minimum_size = Vector2(143 if button == details else 58, 41) * boost
+	title.add_theme_font_size_override("font_size", roundi((21 if from_assets else 17) * boost))
+	title.custom_minimum_size.y = 40 * boost
+	var offset := -50.0 if tandem and not separate else 0.0
+	if boost > 1.0 and not separate:
+		var right := restore.get_combined_minimum_size().x + back.get_combined_minimum_size().x + 4
+		offset = (title.get_combined_minimum_size().x - right) * 0.5
+	var top := 46 * boost + 40 if separate else 20.0
+	panel.offset_left = offset
+	panel.offset_right = offset
+	panel.offset_top = top
+	panel.offset_bottom = top
+	views.columns = ceili(buttons.size() * 0.5) if area.x < (755 if tandem else 662) * boost else buttons.size()
+	var narrow := area.x < 1240 * boost
+	help.add_theme_font_size_override("font_size", roundi((13 if area.x < 730 * boost else 15) * boost))
+	help.offset_left = (155 * boost + 42 if details else 22) - area.x / 2 if narrow else -450
+	help.offset_right = area.x / 2 - 22 if narrow else 450
+	help.offset_top = -32 - 41 * boost if narrow else -58
+	help.offset_bottom = -18
 
 func highlight(index: int) -> void:
 	for i in buttons.size():
 		buttons[i].set_pressed_no_signal(i == index)
 
-func _bar(x: float, dx: float) -> HBoxContainer:
+func _bar(x: float, dx: float, grid := false) -> Container:
 	var panel := PanelContainer.new()
 	add_child(panel)
 	panel.add_theme_stylebox_override("panel", _box(Color("101d29fa"), 7))
@@ -70,7 +144,7 @@ func _bar(x: float, dx: float) -> HBoxContainer:
 	panel.offset_top = 20
 	panel.offset_bottom = 20
 	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH if x == 0.5 else (Control.GROW_DIRECTION_BEGIN if x == 1 else Control.GROW_DIRECTION_END)
-	var row := HBoxContainer.new()
+	var row: Container = GridContainer.new() if grid else HBoxContainer.new()
 	panel.add_child(row)
 	return row
 

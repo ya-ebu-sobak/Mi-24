@@ -27,15 +27,21 @@ Choose **Balkans · 3D view** in the main menu to start above the [Bay of Kotor]
 
 The build includes [NOAA terrain](tools/relief/SOURCES.md) and loads it only when you open the viewer. Local distances and heights use a 1∶1 scale. Grid points are roughly 300–460 m apart. Shorelines are approximate, fields and forests are illustrative, and some small islands, lakes and rivers are missing. The camera stops 37.5 km from the grid boundary. This separate landscape has no cities or traffic. Campaigns and saves stay unchanged.
 
-## Inspect the Su-30
+## Inspect the aircraft
 
-Choose **Inspect Su-30** next to the aircraft list. Press **1–4** for the [overview](studies/su30/overview-en.jpg), [side](studies/su30/side.jpg), [top](studies/su30/above.jpg) and [rear](studies/su30/rear.jpg) views. Press **5** for a [close-up of the canopy and both seats](studies/su30/canopy.jpg). Drag or use the arrow keys to orbit and scroll to zoom. **H** hides the controls, **R** resets the view and **Esc** returns to the menu.
+In the main menu, select **Inspect Su-25SM3** or **Inspect Su-30**. The Godot project loads the [original models from `assets`](docs/gallery/README.md). Press **V** to compare the original panels with the added trim from the same camera position.
 
-The Godot project opens the [model from assets](studies/su30/project.jpg). The Windows build shows the [original gallery model](tools/gallery/PROVENANCE.md). Both offer exterior views. Inspection preserves your aircraft selection for flight.
+- The **Su-25SM3** opens with a [view of the horizon](docs/gallery/su25-horizon.jpg). Press **1** for the [exterior on display stands](docs/gallery/su25-stand.jpg), **2** for the cockpit, **3** for a [panel close-up](docs/gallery/su25.jpg), **4** for the seat and **5** for the canopy.
+- On the **Su-30**, press **1–5** for overview, side, top, rear and canopy views. Press **6** for the [front seat](docs/gallery/su30.jpg), **7** for the [front panel](docs/gallery/su30-front.jpg) and **8** for the [rear seat](docs/gallery/su30-rear.jpg).
 
-## Inspect the Su-25SM3
+Drag or use the arrow keys to look around. Scroll to zoom. **H** hides the controls, **R** resets the view and **Esc** returns to the menu. Both aircraft are for inspection only. Opening the viewer preserves your aircraft selection for flight.
 
-In the main menu, choose **Inspect Su-25SM3** next to the aircraft list. The [model viewer](studies/su25/README.en.md) opens with a view of the horizon. Press **1** for the exterior, **2** for the cockpit, **3** for instruments, **4** for the seat or **5** for the [canopy from above](studies/su25/images/canopy.jpg). Press **Esc** to return. This aircraft is available for inspection only.
+On **Windows**, use either or both of the following files from the project. Keep these paths relative to the folder containing `Mi24.exe`. Leave the ZIP intact.
+
+- `assets/su-25/source/Su-25SM3.zip`
+- `assets/su-30/source/what.glb`
+
+If a file is missing, the viewer labels the built-in [Su-25SM3](studies/su25/README.en.md) or [Su-30](studies/su30/overview-en.jpg) as a **Study**. The Su-30 study offers exterior views only.
 
 ## Training flights
 

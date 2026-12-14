@@ -1,7 +1,9 @@
 extends RefCounted
 
+const Pedestals = preload("res://showroom/pedestals.gd")
+
 # Одинаковое дневное освещение во всех ракурсах, в том числе за стеклом.
-static func build(parent: Node3D, panorama: Texture2D, surface: Texture2D, shader: Shader) -> void:
+static func build(parent: Node3D, panorama: Texture2D, surface: Texture2D, shader: Shader, archive := false) -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = Sky.new()
@@ -33,9 +35,9 @@ static func build(parent: Node3D, panorama: Texture2D, surface: Texture2D, shade
 	sun.shadow_bias = 0.025
 	var fill := OmniLight3D.new()
 	parent.get_node("Aircraft").add_child(fill)
-	fill.position = Vector3(0, 2.41, -3.59)
+	fill.position = Vector3(0.02, 0.43, -3.46) if archive else Vector3(0, 2.41, -3.59)
 	fill.light_color = Color("fcfbf6")
-	fill.light_energy = 0.26
+	fill.light_energy = 0.48 if archive else 0.26
 	fill.light_specular = 0.12
 	fill.omni_range = 1.38
 	var ground := MeshInstance3D.new()
@@ -47,4 +49,8 @@ static func build(parent: Node3D, panorama: Texture2D, surface: Texture2D, shade
 	ground.mesh = concrete
 	ground.material_override = material
 	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if archive:
+		ground.position.y = Pedestals.FLOOR
+		material.set_shader_parameter("on_display", true)
+		Pedestals.build(parent)
 	parent.add_child(ground)

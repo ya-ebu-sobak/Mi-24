@@ -5,6 +5,9 @@ extends TextureRect
 signal closed
 const Controls = preload("res://showroom/controls.gd")
 const Viewer = preload("res://showroom/viewer.gd")
+const ModelSource = preload("res://showroom/model_source.gd")
+var _source: ModelSource
+var _scene_path := ""
 var viewer: Viewer
 var stage: SubViewport
 var ui: Controls
@@ -29,6 +32,7 @@ func _ready() -> void:
 	hide()
 	add_child(_message)
 	_message.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_message.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_message.add_theme_font_size_override("font_size", 22)
@@ -67,6 +71,7 @@ func open(path: String) -> void:
 	_message.show()
 	_back.show()
 	_message.text = "Загрузка модели…"
+	_bar.indeterminate = false
 	_bar.value = 0.0
 	_bar.show()
 	# Если при загрузке закрыли окно и тут же выбрали другую модель, сначала
@@ -81,15 +86,26 @@ func _load_model(path: String) -> void:
 	var child: String = PARALLEL.get(path, "")
 	if not child.is_empty() and ResourceLoader.load_threaded_request(child, "PackedScene") == OK:
 		_child_scene = child
-	_queued = ResourceLoader.load_threaded_request(path, "PackedScene") == OK
+	_scene_path = path
+	if ModelSource.is_source(path):
+		_source = ModelSource.new()
+		if not _source.start(path):
+			_source = null
+			_load_error()
+			return
+		_scene_path = ModelSource.STUDIO
+		_bar.indeterminate = true
+	_queued = ResourceLoader.load_threaded_request(_scene_path, "PackedScene") == OK
 	_pending = path
 	set_process(true)
 
 func _process(_dt: float) -> void:
 	var progress := []
-	if _queued and ResourceLoader.load_threaded_get_status(_pending, progress) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+	if _queued and ResourceLoader.load_threaded_get_status(_scene_path, progress) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		if visible and _requested == _pending and not progress.is_empty():
 			_bar.value = maxf(_bar.value, progress[0])
+		return
+	if _source and _source.busy():
 		return
 	# Освобождаем оба запроса даже после Esc или ошибки основной сцены.
 	if not _child_scene.is_empty():
@@ -101,17 +117,29 @@ func _process(_dt: float) -> void:
 	# После быстрого Esc забираем результат и освобождаем ресурсы без создания сцены.
 	var finished := _pending
 	_pending = ""
+	var scene := ResourceLoader.load_threaded_get(_scene_path) as PackedScene if _queued else null
+	var source := _source
+	_source = null
+	var loaded := not source or source.finish()
+	_bar.indeterminate = false
 	if not visible or finished != _requested:
-		if _queued:
-			ResourceLoader.load_threaded_get(finished)
+		scene = null
+		source = null
 		if visible:
 			_load_model(_requested)
+		else:
+			_finish_drawing()
+		return
+	if not scene or not loaded:
+		_load_error()
+		return
+	viewer = scene.instantiate()
+	if source and not source.attach(viewer):
+		viewer.free()
+		viewer = null
+		_load_error()
 		return
 	_bar.hide()
-	var scene := ResourceLoader.load_threaded_get(finished) as PackedScene if _queued else null
-	if not scene:
-		_message.text = "Не удалось открыть модель"
-		return
 	_message.hide()
 	_back.hide()
 	stage = SubViewport.new()
@@ -122,13 +150,18 @@ func _process(_dt: float) -> void:
 	add_child(stage)
 	_resize()
 	texture = stage.get_texture()
-	viewer = scene.instantiate()
 	ui = Controls.new()
+	ui.from_assets = viewer.from_assets
 	ui.exterior_only = viewer.exterior_only
 	add_child(ui)
 	ui.back.pressed.connect(close)
 	viewer.ui = ui
 	stage.add_child(viewer)
+
+func _load_error() -> void:
+	_bar.hide()
+	_message.text = ("Не удалось прочитать модель. Проверьте исходный файл в папке assets." if ModelSource.is_source(_requested)
+			else "Не удалось открыть модель")
 
 func _resize() -> void:
 	if stage:
@@ -149,7 +182,19 @@ func close() -> void:
 		ui.hide()
 		ui.queue_free()
 		ui = null
+		_finish_drawing()
 	closed.emit()
+
+# На паузе перерисовки редкие. После освобождения сцены даём рендереру
+# ещё один кадр, иначе текстуры останутся в видеопамяти до движения мыши.
+func _finish_drawing() -> void:
+	if not is_inside_tree() or not OS.low_processor_usage_mode:
+		return
+	var tree := get_tree()
+	await tree.process_frame
+	await tree.process_frame
+	if not visible and is_inside_tree() and get_parent() is Control:
+		get_parent().queue_redraw()
 
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree() or not event is InputEventKey:
@@ -167,6 +212,13 @@ func _gui_input(event: InputEvent) -> void:
 
 func _exit_tree() -> void:
 	# Если закрыли игру в процессе загрузки, завершаем запрос до выгрузки скриптов.
+	if not _child_scene.is_empty():
+		ResourceLoader.load_threaded_get(_child_scene)
+		_child_scene = ""
 	if not _pending.is_empty():
-		ResourceLoader.load_threaded_get(_pending)
+		if _queued:
+			ResourceLoader.load_threaded_get(_scene_path)
 		_pending = ""
+	if _source:
+		_source.finish()
+		_source = null

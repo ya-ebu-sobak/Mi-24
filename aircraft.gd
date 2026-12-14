@@ -6,7 +6,7 @@ extends RefCounted
 # Статус:
 #   mi24  — полностью реализована (cockpit.gd, Ми-35М из assets/mi-35m);
 #   su25  — доступен осмотр модели с кабиной. Летать на ней пока нельзя.
-#   su30  — доступен осмотр снаружи. Летать на нём пока нельзя.
+#   su30  — доступен осмотр снаружи и из обеих кабин исходной модели. Летать на нём пока нельзя.
 #
 # Выбор машины хранится статически (меню — единственный писатель, sim/view — читатели).
 
@@ -24,7 +24,7 @@ const REGISTRY := {
 		"showroom": "res://showroom/viewer.tscn",
 		"title": "Су-25СМ3 (одноместный)",
 		"seats": 1,                       # только пилот, кооп-место стрелка нет
-		"models": ["res://assets/su-25/source/Su-25SM3.obj"],
+		"models": ["res://assets/su-25/source/Su-25SM3.zip"],
 		"ready": false,
 	},
 	Id.SU30: {
@@ -43,14 +43,22 @@ static var current: int = Id.MI24
 static func info(id: int = -1) -> Dictionary:
 	return REGISTRY[current if id < 0 else id]
 
-# Полная модель из проекта и выставочная модель для сборки подгружаются
-# по отдельности. В экспорт не входят ни исходный GLB, ни его сцена.
+# Загружаем файлы проекта по требованию. В Windows можно использовать
+# неизменённую папку assets рядом с игрой. В самом EXE остаются эскизы.
 static func showroom(id: int) -> String:
 	var entry := info(id)
-	var gallery: String = entry.get("asset_showroom", "")
-	if not gallery.is_empty() and ResourceLoader.exists(gallery) and ResourceLoader.exists(entry.models[0]):
-		return gallery
-	return entry.get("showroom", "")
+	if not entry.has("showroom"):
+		return ""
+	var path: String = entry.models[0]
+	if entry.has("asset_showroom") and ResourceLoader.exists(entry.asset_showroom) and ResourceLoader.exists(path):
+		return entry.asset_showroom
+	if path.ends_with(".zip") and FileAccess.file_exists(path):
+		return path
+	if not OS.has_feature("editor"):
+		var external := OS.get_executable_path().get_base_dir().path_join(path.trim_prefix("res://"))
+		if FileAccess.file_exists(external):
+			return external
+	return entry.showroom
 
 static func title(id: int = -1) -> String:
 	return str(info(id).get("title", "?"))
