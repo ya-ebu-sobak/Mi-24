@@ -1384,3 +1384,165 @@ msgstr "Changes the aircraft’s appearance only."
 
 msgid "Отправляем итог полёта…"
 msgstr "Sending the flight results…"
+
+msgid "Липки"
+msgstr "Linden"
+
+msgid "Берёзки"
+msgstr "Birches"
+
+msgid "Мельница"
+msgstr "Mill"
+
+msgid "Дубки"
+msgstr "Oak Grove"
+
+msgid "Заречье"
+msgstr "Riverside"
+
+msgid "Роща"
+msgstr "Grove"
+
+msgid "Сады"
+msgstr "Orchards"
+
+msgid "Выселки"
+msgstr "Hamlet"
+
+msgid "Ключи"
+msgstr "Springs"
+
+msgid "Каменка"
+msgstr "Stone Creek"
+
+msgid "Вишнёвый"
+msgstr "Cherry Hill"
+
+msgid "Майский"
+msgstr "Mayfield"
+
+msgid "Парковый"
+msgstr "Park"
+
+msgid "Залесье"
+msgstr "Woodlands"
+
+msgid "Холмы"
+msgstr "Hills"
+
+msgid "Поляна"
+msgstr "Glade"
+
+msgid "Рассвет"
+msgstr "Dawn"
+
+msgid "Луговая"
+msgstr "Meadow"
+
+msgid "Верхний"
+msgstr "Uplands"
+
+msgid "Еловый"
+msgstr "Firs"
+
+msgid "Восточный"
+msgstr "East End"
+
+msgid "Сосны"
+msgstr "Pines"
+
+msgid "Светлый"
+msgstr "Sunny"
+
+msgid "Ручей"
+msgstr "Brook"
+
+msgid "Обрыв"
+msgstr "Bluff"
+
+msgid "Устье"
+msgstr "Estuary"
+
+msgid "Автобус"
+msgstr "Shuttle"
+
+msgid "Фургон"
+msgstr "Parcel van"
+
+msgid "Техпомощь"
+msgstr "Service truck"
+
+msgid "Маршрут по дорогам"
+msgstr "Road trip"
+
+msgid "Выбрать маршрут и посмотреть поездку в 3D"
+msgstr "Choose a route and watch the trip in 3D"
+
+msgid "Маршрут  [M]"
+msgstr "Route  [M]"
+
+msgid "Старт"
+msgstr "Start"
+
+msgid "Финиш"
+msgstr "Finish"
+
+msgid "Машина"
+msgstr "Vehicle"
+
+msgid "Поменять местами"
+msgstr "Swap stops"
+
+msgid "Выберите на карте место старта"
+msgstr "Pick a start on the map"
+
+msgid "Выберите на карте место финиша"
+msgstr "Pick a finish on the map"
+
+msgid "Нажмите на дорогу, чтобы закрыть или открыть её."
+msgstr "Click a road to close or reopen it."
+
+msgid "Задать объезд"
+msgstr "Add detour"
+
+msgid "Открыть все"
+msgstr "Reopen all"
+
+msgid "Выберите разные остановки."
+msgstr "Choose two different stops."
+
+msgid "Откройте дорогу или смените машину."
+msgstr "Reopen a road or change vehicle."
+
+msgid "Показать в 3D"
+msgstr "Watch in 3D"
+
+msgid "Закрыто дорог %d"
+msgstr "Closed roads %d"
+
+msgid "%.1f км"
+msgstr "%.1f km"
+
+msgid "%d км/ч"
+msgstr "%d km/h"
+
+msgid "До %d км/ч  ·  Уклон до %d%%"
+msgstr "Up to %d km/h  ·  Grade up to %d%%"
+
+msgid "Прибытие"
+msgstr "Arrived"
+
+msgid "Участок %d"
+msgstr "Road %d"
+
+msgid "Карта дорог"
+msgstr "Road map"
+
+msgid "Уклон %d%%"
+msgstr "Grade %d%%"
+
+msgid "Серым пунктиром показаны крутые участки."
+msgstr "Dashed roads are too steep for this vehicle."
+
+msgid "Закрыто дорог  %d"
+msgstr "Closed roads  %d"

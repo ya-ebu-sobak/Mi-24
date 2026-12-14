@@ -1,6 +1,6 @@
 extends CanvasLayer
 
-# Просмотр одного учебного рейса в уже загруженном мире. Локальные часы
+# Просмотр рейса в уже загруженном мире. Локальные часы
 # можно крутить в обе стороны. Состояние кампании остаётся за пределами сцены.
 signal closed
 signal activity_changed
@@ -14,7 +14,10 @@ const INK := Color("101f2bf2")
 const WHITE := Color("f1f7f7")
 const MUTED := Color("bccfd7")
 var camera := Camera3D.new()
-var aircraft := Traffic.new()
+var aircraft: Traffic
+var _duration := float(Route.FLIGHT)
+var _end_time: Label
+var _return_button: Button
 var pilot := 0
 var flight: Dictionary
 var seconds := 0.0
@@ -46,15 +49,13 @@ func open(index: int, menu, world, previous: Camera3D, hidden: Array) -> void:
 	_world.begin_preview()
 	_previous = previous
 	pilot = index
-	flight = Route.flight_at(index, menu.plan_map.state.get("war_clock", 0.0))
-	seconds = flight.seconds
 	for node: Node3D in hidden:
 		if node != null and node.visible:
 			_hidden.append(node)
 			node.hide()
 	_menu._ff_reset()
 	_menu.hide()
-	add_child(aircraft)
+	_setup_trip()
 	camera.fov = 37.0
 	camera.near = 0.25
 	camera.far = 22000.0
@@ -64,6 +65,13 @@ func open(index: int, menu, world, previous: Camera3D, hidden: Array) -> void:
 	_draw_flight()
 	_menu.visibility_changed.connect(_menu_changed)
 	activity_changed.emit()
+
+func _setup_trip() -> void:
+	_return_button = _menu.training._cards[pilot].watch
+	flight = Route.flight_at(pilot, _menu.plan_map.state.get("war_clock", 0.0))
+	seconds = flight.seconds
+	aircraft = Traffic.new()
+	add_child(aircraft)
 
 func _menu_changed() -> void:
 	if _menu.visible and not _closing:
@@ -81,11 +89,12 @@ func close() -> void:
 	for node in _hidden:
 		if is_instance_valid(node):
 			node.show()
-	aircraft.hide()
+	if aircraft:
+		aircraft.hide()
 	hide()
 	_menu.show()
-	if _menu.training and _menu.plan_open:
-		_menu.training._cards[pilot].watch.grab_focus()
+	if _menu.training and _menu.plan_open and is_instance_valid(_return_button):
+		_return_button.grab_focus()
 	closed.emit()
 	queue_free()
 
@@ -127,16 +136,19 @@ func _panel(preset: Control.LayoutPreset, offsets: Vector4) -> PanelContainer:
 	panel.add_theme_stylebox_override("panel", _frame(INK, 14))
 	return panel
 
-func _build(tint: Color) -> void:
-	add_child(_overlay)
-	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+func _build_header(tint: Color) -> void:
 	var top := _panel(Control.PRESET_TOP_LEFT, Vector4(26, 24, 360, 116))
 	var title := VBoxContainer.new()
 	top.add_child(title)
 	_label(title, tr("Ветер-07") + "   /   " + tr(Route.PILOTS[pilot]), 16, tint)
 	_label(title, tr(Route.FIELDS[flight.start]) + "  →  " + tr(Route.FIELDS[flight.end]), 23, WHITE)
 	_stats = _label(title, "", 14, MUTED)
+
+func _build(tint: Color) -> void:
+	add_child(_overlay)
+	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_build_header(tint)
 	var back := _panel(Control.PRESET_TOP_RIGHT, Vector4(-294, 24, -26, 88))
 	_button(back, "К планированию  [Esc]", 226, close)
 	var panel := _panel(Control.PRESET_BOTTOM_WIDE, Vector4(26, -131, -26, -24))
@@ -155,7 +167,7 @@ func _build(tint: Color) -> void:
 	_stamp = _label(row, "", 16, WHITE)
 	_stamp.custom_minimum_size.x = 52
 	_seek.min_value = 0
-	_seek.max_value = Route.FLIGHT
+	_seek.max_value = _duration
 	_seek.step = 0.01
 	_seek.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_seek.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -164,7 +176,7 @@ func _build(tint: Color) -> void:
 	_seek.drag_started.connect(func(): _drag = true)
 	_seek.drag_ended.connect(func(_changed): _drag = false)
 	row.add_child(_seek)
-	_label(row, _time(Route.FLIGHT), 16, MUTED)
+	_end_time = _label(row, _time(_duration), 16, MUTED)
 	_shot_button = _button(row, "Сменить ракурс", 166, _cycle_shot)
 	add_child(_loading)
 	_loading.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -177,16 +189,19 @@ func _time(t: float) -> String:
 
 func _cycle_shot() -> void:
 	_shot = (_shot + 1) % SHOTS.size()
+	_frame_shot()
+	_draw_flight()
+
+func _frame_shot() -> void:
 	_angle = SHOTS[_shot]
 	_distance = 16.0
-	_draw_flight()
 
 func _cycle_rate() -> void:
 	_speed = (_speed + 1) % RATES.size()
 	_rate.text = "×%d" % RATES[_speed]
 
 func _toggle_play() -> void:
-	if seconds >= Route.FLIGHT:
+	if seconds >= _duration:
 		seconds = 0.0
 		playing = true
 	else:
@@ -194,11 +209,11 @@ func _toggle_play() -> void:
 	_draw_flight()
 
 func _scrub(t: float) -> void:
-	seconds = clampf(t, 0.0, Route.FLIGHT)
+	seconds = clampf(t, 0.0, _duration)
 	_draw_flight()
 
 func _draw_flight() -> void:
-	var t := seconds / Route.FLIGHT
+	var t := seconds / _duration
 	var pose := Route.pose(pilot, flight.start, flight.end, t)
 	aircraft.display(pilot, pose, seconds, true)
 	var axis := -pose.basis.x
@@ -210,14 +225,17 @@ func _draw_flight() -> void:
 	p.y = maxf(p.y, Terrain.surface(p.x, p.z) + 4.0)
 	camera.global_position = p
 	camera.look_at(target)
+	_stats.text = tr("Высота %d м  ·  Рейс %d%%") % [roundi(pose.origin.y), floori(100.0 * t)]
+	_update_controls(p)
+
+func _update_controls(p: Vector3) -> void:
 	_world.stream(Vector2(p.x, p.z))
 	_loading.visible = not _world.has_view_ground()
 	_seek.set_value_no_signal(seconds)
 	_stamp.text = _time(seconds)
-	if seconds >= Route.FLIGHT:
+	if seconds >= _duration:
 		playing = false
-	_play.text = "Сначала" if seconds >= Route.FLIGHT else ("Пауза" if playing else "Продолжить")
-	_stats.text = tr("Высота %d м  ·  Рейс %d%%") % [roundi(pose.origin.y), floori(100.0 * t)]
+	_play.text = "Сначала" if seconds >= _duration else ("Пауза" if playing else "Продолжить")
 	_update_activity()
 
 # На паузе ещё дожидаемся дальних участков. Смена ракурса и перемотка
@@ -229,7 +247,7 @@ func _update_activity() -> void:
 		activity_changed.emit()
 
 func _advance_time(dt: float) -> void:
-	seconds = minf(Route.FLIGHT, GameClock.advance(seconds, dt, RATES[_speed]))
+	seconds = minf(_duration, GameClock.advance(seconds, dt, RATES[_speed]))
 
 func _process(dt: float) -> void:
 	if _loading.visible:

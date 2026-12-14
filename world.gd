@@ -434,6 +434,8 @@ func _build_water() -> void:
 
 # Дороги и мосты: единый меш из профилей Terrain.profiles() (шаг 10 м,
 # высота = реальный меш + 15 см, мокрые участки — настил моста).
+var road_surface: Mesh
+
 func _build_roads() -> void:
 	# Профили нужны миру и при чтении готового меша.
 	Terrain.profiles()
@@ -441,6 +443,7 @@ func _build_roads() -> void:
 	var roads := MeshInstance3D.new()
 	var ready := RoadCache.read(detailed)
 	roads.mesh = ready if ready else RoadMesh.generate(detailed)
+	road_surface = roads.mesh
 	if detailed:
 		var asphalt := ShaderMaterial.new()
 		asphalt.shader = load("res://road.gdshader")
