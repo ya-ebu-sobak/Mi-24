@@ -4,6 +4,8 @@ extends SceneTree
 # плотность и порядок всех отсчётов, включая отрицательные высоты.
 const Grid = preload("res://height_grid.gd")
 const Map = preload("res://map.gd")
+const TerrainMesh = preload("res://terrain_mesh.gd")
+const TerrainCache = preload("res://terrain_cache.gd")
 const RoadMesh = preload("res://road_mesh.gd")
 const RoadCache = preload("res://road_cache.gd")
 
@@ -41,7 +43,7 @@ func _initialize() -> void:
 		return
 	print("Подложка карты %d байт" % FileAccess.get_size(Map.BACKGROUND_PATH))
 	Grid.Terrain.set_grid(heights)
-	if not _roads(false) or not _roads(true):
+	if not _roads(false) or not _roads(true) or not _terrain(heights):
 		quit(1)
 		return
 	print("HEIGHTS_OK")
@@ -63,4 +65,41 @@ func _roads(detailed: bool) -> bool:
 		push_error("Готовый меш дорог отличается от исходного")
 		return false
 	print("Дороги %s, размер %d байт" % [file, FileAccess.get_size(file)])
+	return true
+
+func _terrain(heights: PackedFloat32Array) -> bool:
+	var status := DirAccess.make_dir_recursive_absolute(TerrainCache.FOLDER)
+	if status != OK:
+		push_error("Не удалось создать каталог рельефа. " + error_string(status))
+		return false
+	var builder := TerrainMesh.new()
+	var files := {}
+	var total := 0
+	for x in TerrainMesh.CHUNKS:
+		for z in TerrainMesh.CHUNKS:
+			var key := Vector2i(x, z)
+			builder.fill(heights, key, 0, 0x7fffffffffffffff)
+			var mesh := builder.commit()
+			mesh.set_meta("cell", key)
+			var file := TerrainCache.path(key)
+			status = ResourceSaver.save(mesh, file, ResourceSaver.FLAG_COMPRESS)
+			if status != OK:
+				push_error("Не удалось сохранить участок %s. %s" % [key, error_string(status)])
+				return false
+			files[key] = FileAccess.get_sha256(file)
+			var copy := TerrainCache.load_mesh(key, files[key])
+			if not copy or copy.surface_get_arrays(0) != mesh.surface_get_arrays(0):
+				push_error("Сохранённый участок %s отличается от исходного" % key)
+				return false
+			total += FileAccess.get_size(file)
+	var index := Resource.new()
+	index.set_meta("files", files)
+	index.set_meta("grid", Grid.digest(heights.to_byte_array()))
+	for source in TerrainCache.SOURCES:
+		index.set_meta(source, FileAccess.get_sha256("res://%s.gd" % source))
+	status = ResourceSaver.save(index, TerrainCache.INDEX, ResourceSaver.FLAG_COMPRESS)
+	if status != OK or TerrainCache.read(heights) != files:
+		push_error("Не удалось проверить список участков рельефа")
+		return false
+	print("Участков рельефа %d, размер %d байт" % [files.size(), total + FileAccess.get_size(TerrainCache.INDEX)])
 	return true
