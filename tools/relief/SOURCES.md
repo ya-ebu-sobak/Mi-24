@@ -31,3 +31,21 @@ The overview uses the same NOAA tiles. Color represents elevation and ocean dept
 ```sh
 python tools/relief/make_overview.py --tiles ../relief-cache
 ```
+
+## Города на карте · Place names
+
+[Natural Earth, Populated Places 1:10m, 5.1.2](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-populated-places/) · [Public domain](https://www.naturalearthdata.com/about/terms-of-use/) · [ZIP](https://naturalearth.s3.amazonaws.com/5.1.2/10m_cultural/ne_10m_populated_places.zip) · 2026-12-14.
+
+В справочнике 243 города в пределах движения камеры. У первых 11 подписей сохранены прежние точки на карте. Для остальных взяты долгота и широта из Natural Earth. Названия на русском и английском дополнены вариантами написания для поиска. Две записи Адапазары объединены. Ранг помогает выбрать подписи при нехватке места. Границы и административные данные в таблицу не входят.
+
+The offline index covers 243 places within the camera limits. The first 11 labels keep their original map positions. The other points use Natural Earth longitude and latitude. Search includes alternate spellings of the Russian and English names. Two records for Adapazarı share one entry. Scale rank helps prioritize labels on a crowded map. The table omits borders and administrative data.
+
+Для пересборки достаточно Python 3.10+. Архив храните вне проекта. Уберите `--download` для работы без сети и добавьте `--check` для проверки без перезаписи.
+
+Rebuild with Python 3.10+ and its standard library. Keep the ZIP outside the project. Omit `--download` for offline use and add `--check` to verify the table without rewriting it.
+
+```sh
+python tools/relief/make_places.py --download --archive ../relief-cache/ne_10m_populated_places.zip
+```
+
+ZIP SHA-256 · `cd149186f03d2603e0410da399b980a4357d0ac32d3a2305a49ed3dffcc41d7b`

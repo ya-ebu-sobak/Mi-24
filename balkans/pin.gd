@@ -28,6 +28,24 @@ func move_key(event: InputEventKey, bounds: Rect2) -> bool:
 	show()
 	return true
 
+func _coordinates() -> String:
+	return tr("%.3f° с. ш.   %.3f° в. д.") % [point.y, point.x]
+
+func _box(label: String) -> Rect2:
+	var chart := get_parent() as Control
+	var font := chart.get_theme_default_font()
+	var width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 18
+	var x := clampf(position.x - width * 0.5, 4, chart.size.x - width - 4) - position.x
+	return Rect2(Vector2(x, 32 if position.y < 65.0 else -60).round(), Vector2(width, 28))
+
+func obstacles() -> Array[Rect2]:
+	if not visible:
+		return []
+	var box := _box(_coordinates())
+	box.position += position
+	var pin := Rect2(position + Vector2(-12, -29 if position.y >= 65.0 else -2), Vector2(24, 31))
+	return [pin, box.grow(2.0)]
+
 func _draw() -> void:
 	var chart := get_parent() as Control
 	var flip := position.y < 65.0
@@ -39,10 +57,7 @@ func _draw() -> void:
 	draw_circle(head, 10, GOLD, true, -1, true)
 	draw_circle(head, 10, INK, false, 2.0, true)
 	draw_circle(head, 4, INK, true, -1, true)
-	var label := tr("%.3f° с. ш.   %.3f° в. д.") % [point.y, point.x]
-	var font := chart.get_theme_default_font()
-	var width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 18
-	var x := clampf(position.x - width * 0.5, 4, chart.size.x - width - 4) - position.x
-	var corner := Vector2(x, 32 if flip else -60).round()
-	draw_rect(Rect2(corner, Vector2(width, 28)), INK)
-	draw_string(font, corner + Vector2(9, 19), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, PAPER)
+	var label := _coordinates()
+	var box := _box(label)
+	draw_rect(box, INK)
+	draw_string(chart.get_theme_default_font(), box.position + Vector2(9, 19), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, PAPER)

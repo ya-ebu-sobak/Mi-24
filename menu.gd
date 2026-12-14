@@ -42,6 +42,7 @@ var _inspect_30 := Button.new()
 var _previous: Button
 var balkans
 var _balkans_button := Button.new()
+var _plan_region := Button.new()
 var _pages := {}
 var _navigation := preload("res://menu_navigation.gd").new()
 var _lobby := preload("res://lobby_fields.gd").new()
@@ -116,6 +117,7 @@ func _ready() -> void:
 	root.add_child(_build_campaign())
 	root.add_child(_build_map())
 	root.add_child(_build_plan())
+	_plan_region.pressed.connect(_open_region.bind(center, true))
 	root.add_child(_build_newcamp())
 	root.add_child(_build_log())
 	root.add_child(_build_controls())
@@ -193,16 +195,19 @@ func _build_main() -> VBoxContainer:
 	return v
 
 # Не загружаем карту, шейдеры и рельеф при обычном запуске игры.
-func _open_region(center: Control) -> void:
-	if balkans or not _pages.main.is_visible_in_tree():
+func _open_region(center: Control, planning := false) -> void:
+	var button := _plan_region if planning else _balkans_button
+	if balkans or not button.is_visible_in_tree():
 		return
 	balkans = load("res://balkans/atlas.gd").new()
+	balkans.planning = planning
 	balkans.activity_changed.connect(region_activity_changed.emit)
 	balkans.closed.connect(func():
 		balkans = null
 		center.show()
-		if _pages.main.is_visible_in_tree():
-			_balkans_button.grab_focus())
+		if button.is_visible_in_tree():
+			button.grab_focus()
+		region_activity_changed.emit())
 	center.hide()
 	add_child(balkans)
 	region_activity_changed.emit()
@@ -431,6 +436,8 @@ func _back() -> void:
 		_show(_navigation.PARENT[page])
 
 func _show(which: String) -> void:
+	if balkans and balkans.planning:
+		balkans.close()
 	_navigation.change(which, get_viewport().gui_get_focus_owner(), _pages)
 	for k in _pages:
 		_pages[k].visible = k == which
@@ -563,7 +570,7 @@ func _build_plan() -> VBoxContainer:
 	_pages["plan"] = v
 	plan_map = Map.new()
 	var header: HBoxContainer = plan_map.with_title(lbl("Меню планирования", 26))
-	header.add_theme_constant_override("separation", 20)
+	header.add_theme_constant_override("separation", 10)
 	v.add_child(header)
 	training_toggle = CheckButton.new()
 	training_toggle.name = "TrainingFlights"
@@ -574,6 +581,11 @@ func _build_plan() -> VBoxContainer:
 	training_toggle.add_theme_color_override("font_pressed_color", Color("8de6d6"))
 	training_toggle.toggled.connect(_toggle_training)
 	header.add_child(training_toggle)
+	_plan_region.name = "BalkansGeography"
+	_plan_region.text = "Балканы 3D"
+	_plan_region.tooltip_text = "Карта и пейзажи Балкан. Просмотр не меняет кампанию."
+	_plan_region.custom_minimum_size = Vector2(96, 40)
+	header.add_child(_plan_region)
 	plan_info = lbl("", 14)
 	plan_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	plan_info.custom_minimum_size = Vector2(700, 0)
@@ -640,10 +652,18 @@ func _build_newcamp() -> VBoxContainer:
 	hint.add_theme_color_override("font_color", Color("b7d9d0"))
 	v.add_child(hint)
 	v.add_child(HSeparator.new())
-	v.add_child(lbl("Ползунки усиления — меняют стартовый мир, а не формулы:", 14))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var label := lbl("Стартовые условия", 16)
+	label.custom_minimum_size.x = 360
+	row.add_child(label)
+	v.add_child(row)
 	_new_slider(v, "eco", "Экономика (заводы и склады)")
 	_new_slider(v, "army", "Стартовые армии (резерв в тылу)")
 	_new_slider(v, "terr", "Территория (контроль узлов у фронта)")
+	var preset := preload("res://campaign_profiles.gd").new(_new_sliders)
+	row.add_child(preset)
+	preset.accessibility_labeled_by_nodes = [preset.get_path_to(label)]
 	v.add_child(btn("Создать и в планирование", _create_campaign))
 	v.add_child(btn("Назад", _back))
 	return v
@@ -677,10 +697,7 @@ func _cancel_page() -> void:
 	elif showroom.visible:
 		showroom.close()
 	elif balkans:
-		if balkans.mode == balkans.Mode.MAP:
-			balkans.toggle_map()
-		else:
-			balkans.close()
+		balkans.go_back()
 	elif _navigation.page == "ctr" and bindings and not bindings.binding.is_empty():
 		bindings.cancel_bind()
 	elif not _navigation.PARENT.has(_navigation.page) or not _pages[_navigation.page].is_visible_in_tree():
@@ -703,7 +720,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if event.keycode == KEY_ESCAPE or event.physical_keycode == KEY_ESCAPE:
 		_cancel_page()
 		return
-	if plan_open and (event.keycode == KEY_T or event.physical_keycode == KEY_T):
+	if plan_open and not balkans and (event.keycode == KEY_T or event.physical_keycode == KEY_T):
 		training_toggle.button_pressed = not training_toggle.button_pressed
 		get_viewport().set_input_as_handled()
 
@@ -763,10 +780,11 @@ func _new_slider(v: VBoxContainer, key: String, title: String) -> void:
 	sl.value = 0
 	sl.custom_minimum_size = Vector2(220, 24)
 	row.add_child(sl)
+	sl.accessibility_labeled_by_nodes = [sl.get_path_to(name_lbl)]
 	var val := lbl("0", 13)
 	val.custom_minimum_size = Vector2(40, 0)
 	row.add_child(val)
-	sl.value_changed.connect(func(x: float): val.text = "%+d" % int(x))
+	sl.value_changed.connect(func(x: float): val.text = "0" if x == 0 else "%+d" % int(x))
 	v.add_child(row)
 	_new_sliders[key] = sl
 	_new_vals[key] = val
