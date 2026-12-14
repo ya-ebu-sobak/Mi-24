@@ -72,13 +72,23 @@ func end_preview() -> void:
 	_return_cell = Vector2i(-1, -1)
 	stream(point)
 
+func is_streaming() -> bool:
+	return not _chunk_queue.is_empty()
+
 func has_view_ground() -> bool:
 	# Очередь отсортирована по расстоянию. Ждём только центральные 3×3.
 	return _chunks.has(_stream_cell) and (_chunk_queue.is_empty() or _stream_cell.distance_squared_to(_chunk_queue[0]) > 2)
 
 # Проверяем бюджет между рядами, а не только между целыми чанками.
-const CHUNK_BUDGET_US := 5500
+const CHUNK_BUDGET_US := 4900
 const CHUNK_COMMIT_US := 4000
+const SEA_FLOOR := Color("2c351c")
+const SAND := Color("8a7a58")
+const GRASS := Color("61753f")
+const FIELD := Color("5f6b3a")
+const HILL := Color("6e6a5e")
+const RIDGE := Color("7b7466")
+const SNOW := Color("cfd4d8")
 var _pending := Vector2i(-1, -1)
 var _row := 0
 var _vertices := PackedVector3Array()
@@ -111,7 +121,7 @@ func _build_chunk(cx: int, cz: int, deadline: int) -> bool:
 	var n := Terrain.GRID_N
 	var stride := n + 1
 	var hs := _hs
-	var seabed := Color(tcol(Terrain.SEA_DEPTH), 0.0)
+	var seabed := Color(SEA_FLOOR, 0.0)
 	for i in range(_row, cells + 1):
 		var x := cx * cells + i
 		var row := x * stride
@@ -141,7 +151,20 @@ func _build_chunk(cx: int, cz: int, deadline: int) -> bool:
 			var wet := h < Terrain.WATER_LEVEL
 			if not wet and h < 6.0 and x > 0 and x < n and z > 0 and z < n:
 				wet = minf(minf(hs[k - stride], hs[k + stride]), minf(hs[k - 1], hs[k + 1])) < Terrain.WATER_LEVEL
-			var tint := tcol(h)
+			# Смешиваем цвета здесь, чтобы не вызывать функцию для каждой вершины.
+			var tint: Color
+			if h < 0.0:
+				tint = SEA_FLOOR.lerp(SAND, smoothstep(-4.0, 0.0, h))
+			elif h < 10.0:
+				tint = SAND.lerp(GRASS, smoothstep(0.5, 10.0, h))
+			elif h < 100.0:
+				tint = GRASS.lerp(FIELD, smoothstep(10.0, 100.0, h))
+			elif h < 250.0:
+				tint = FIELD.lerp(HILL, smoothstep(100.0, 250.0, h))
+			elif h < 420.0:
+				tint = HILL.lerp(RIDGE, smoothstep(250.0, 420.0, h))
+			else:
+				tint = RIDGE.lerp(SNOW, smoothstep(420.0, 580.0, h))
 			_colors[idx] = Color(tint, 0.0) if wet else tint
 		if i > 0 and _indices.size() < i * cells * 6:
 			# Та же диагональ, что в Terrain.surface(). Добавляем по одному ряду.
@@ -174,22 +197,8 @@ func _build_chunk(cx: int, cz: int, deadline: int) -> bool:
 	_pending = Vector2i(-1, -1)
 	return true
 
-func tcol(h: float) -> Color:
-	if h < 0.0:
-		return Color("2c351c").lerp(Color("8a7a58"), smoothstep(-4.0, 0.0, h))
-	if h < 10.0:
-		return Color("8a7a58").lerp(Color("61753f"), smoothstep(0.5, 10.0, h))
-	if h < 100.0:
-		return Color("61753f").lerp(Color("5f6b3a"), smoothstep(10.0, 100.0, h))
-	if h < 250.0:
-		return Color("5f6b3a").lerp(Color("6e6a5e"), smoothstep(100.0, 250.0, h))
-	if h < 420.0:
-		return Color("6e6a5e").lerp(Color("7b7466"), smoothstep(250.0, 420.0, h))
-	return Color("7b7466").lerp(Color("cfd4d8"), smoothstep(420.0, 580.0, h))
-
 # Достаточно ли пологое место (чтобы деревья и здания не висели на крутых склонах)
-func _flat_spot(x: float, z: float, d := 40.0, maxd := 16.0) -> bool:
-	var h0 := Terrain.height(x, z)
+func _flat_spot(x: float, z: float, h0: float, d := 40.0, maxd := 16.0) -> bool:
 	return absf(Terrain.height(x + d, z) - h0) < maxd \
 		and absf(Terrain.height(x - d, z) - h0) < maxd \
 		and absf(Terrain.height(x, z + d) - h0) < maxd \
@@ -339,7 +348,7 @@ func build(world_seed: int) -> void:
 	for i in 1100:
 		var p := Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(90.0, 4800.0)
 		var h := Terrain.height(p.x, p.y)
-		while p.length() < 90.0 or h < 1.0 or h > 80.0 or not _flat_spot(p.x, p.y):
+		while p.length() < 90.0 or h < 1.0 or h > 80.0 or not _flat_spot(p.x, p.y, h):
 			p = Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(90.0, 4800.0)
 			h = Terrain.height(p.x, p.y)
 		var s := rng.randf_range(0.7, 1.7)
@@ -363,7 +372,7 @@ func build(world_seed: int) -> void:
 	for i in 70:
 		var p := Vector2(rng.randf_range(-3000, 3000), rng.randf_range(-3000, 3000))
 		var h := Terrain.height(p.x, p.y)
-		while p.length() < 120.0 or h < 1.0 or h > 80.0 or not _flat_spot(p.x, p.y):
+		while p.length() < 120.0 or h < 1.0 or h > 80.0 or not _flat_spot(p.x, p.y, h):
 			p = Vector2(rng.randf_range(-3000, 3000), rng.randf_range(-3000, 3000))
 			h = Terrain.height(p.x, p.y)
 		var sc := Vector3(rng.randf_range(8, 26), rng.randf_range(5, 16), rng.randf_range(8, 26))

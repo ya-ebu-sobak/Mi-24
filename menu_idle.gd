@@ -17,29 +17,49 @@ func bind(game) -> void:
 		var page: Control = game.menu._pages[name]
 		_pages.append(page)
 		page.visibility_changed.connect(_update)
+	_pages.append(game.menu.showroom)
+	game.menu.showroom.visibility_changed.connect(_update)
 	game.join_dialog.visibility_changed.connect(_update)
+	game.menu.region_activity_changed.connect(_update)
 	game.net.state_changed.connect(_update)
 	game.tree_exiting.connect(restore)
 	_update()
+
+func bind_watch(watch) -> void:
+	if not _game:
+		return
+	watch.activity_changed.connect(_update)
+	watch.closed.connect(_update)
 
 func _update() -> void:
 	# Две сцены могут ненадолго сосуществовать при смене игры.
 	if _owner and _owner != _game:
 		return
 	var waiting: bool = _game.net.state == _game.Net.State.CONNECTING and _game.menu._pages.coop.is_visible_in_tree()
-	if _game.started or _game.join_dialog.visible or not (_game.net.is_solo() or waiting):
+	var watching: bool = _game.watch != null and _game.menu.plan_open and _game.net.is_solo()
+	if (_game.started and not watching) or _game.join_dialog.visible or not (_game.net.is_solo() or waiting):
 		restore()
 		return
+	var region = _game.menu.balkans
+	var exploring: bool = region != null and region.is_visible_in_tree()
+	if not watching and not exploring and not _page_visible():
+		restore()
+		return
+	if not _owner:
+		_owner = _game
+		_mode = _game.sim.process_mode
+		_low = OS.low_processor_usage_mode
+		_game.sim.process_mode = Node.PROCESS_MODE_DISABLED
+	# В обзорном окне нет активной игры. Частоту кадров снижаем,
+	# только когда камера и рельеф уже остановились.
+	var moving: bool = (watching and _game.watch.is_processing()) or (exploring and region.is_processing())
+	OS.low_processor_usage_mode = _low or not moving
+
+func _page_visible() -> bool:
 	for page in _pages:
 		if page.is_visible_in_tree():
-			if not _owner:
-				_owner = _game
-				_mode = _game.sim.process_mode
-				_low = OS.low_processor_usage_mode
-				_game.sim.process_mode = Node.PROCESS_MODE_DISABLED
-				OS.low_processor_usage_mode = true
-			return
-	restore()
+			return true
+	return false
 
 func restore() -> void:
 	if _owner and _owner == _game:

@@ -123,6 +123,11 @@ func _run() -> void:
 		assert(menu.plan_open and menu.ff_mult == 1 and not menu.visible)
 		assert(watch.seconds == Route.flight_at(i % 2, seconds).seconds)
 		assert(not game.sim.targets.visible)
+		assert(not OS.low_processor_usage_mode and not game.sim.can_process())
+		_key(KEY_TAB)
+		assert(watch._play.has_focus())
+		_key(KEY_TAB)
+		assert(watch._rate.has_focus())
 		assert(game.world._chunks.has(home))
 		var old: WeakRef = weakref(watch)
 		_key(KEY_SPACE)
@@ -140,7 +145,21 @@ func _run() -> void:
 		_key(KEY_H)
 		assert(not watch._overlay.visible)
 		_key(KEY_H)
-		assert(watch._overlay.visible)
+		assert(watch._overlay.visible and watch._rate.has_focus())
+		if i == 0:
+			for step in 500:
+				if not game.world.is_streaming():
+					break
+				game.world._process(0.0)
+			watch._process(0.0)
+			assert(not watch.is_processing() and OS.low_processor_usage_mode)
+			var paused: float = watch.seconds
+			_key(KEY_SPACE)
+			assert(watch.is_processing() and not OS.low_processor_usage_mode)
+			watch._process(0.1)
+			assert(watch.seconds > paused)
+			_key(KEY_SPACE)
+			assert(not watch.playing)
 		for frame in 3:
 			await process_frame
 		for panel in watch._overlay.get_children():
@@ -152,6 +171,7 @@ func _run() -> void:
 		assert(game.campaign.state == before)
 		_key(KEY_ESCAPE)
 		assert(game.watch == null and menu.visible and menu.plan_open)
+		assert(not OS.low_processor_usage_mode and game.sim.can_process() and button.has_focus())
 		assert(game.world._stream_cell == home and game.world.has_view_ground())
 		assert(root.disable_3d and game.view.cam.current and game.sim.targets.visible)
 		await process_frame

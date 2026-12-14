@@ -13,7 +13,12 @@ const DIRECTORY := "res://balkans/data"
 
 # Можно вызвать из рабочего потока. При любой ошибке возвращаем пустую сетку.
 static func load_grid(cancel: Semaphore = null, completed: Semaphore = null) -> PackedByteArray:
-	var grid := PackedByteArray()
+	# Пишем сразу в готовый буфер. Хеш считаем по порядку полос,
+	# чтобы после последней полосы не читать заново всю сетку.
+	var grid := StreamPeerBuffer.new()
+	var digest := HashingContext.new()
+	if digest.start(HashingContext.HASH_SHA256) != OK:
+		return PackedByteArray()
 	for i in HASHES.size():
 		if cancel and cancel.try_wait():
 			return PackedByteArray()
@@ -21,12 +26,15 @@ static func load_grid(cancel: Semaphore = null, completed: Semaphore = null) -> 
 		var part := _read_band(path, i)
 		if part.is_empty():
 			return PackedByteArray()
-		grid.append_array(part)
+		if i == 0:
+			grid.resize(SIZE)
+		if grid.put_data(part) != OK or digest.update(part) != OK:
+			return PackedByteArray()
 		if completed:
 			completed.post()
-	if grid.size() != SIZE or _digest(grid) != SHA256:
+	if grid.get_position() != SIZE or digest.finish().hex_encode() != SHA256:
 		return PackedByteArray()
-	return grid
+	return grid.data_array
 
 static func _read_band(path: String, index: int) -> PackedByteArray:
 	if not FileAccess.file_exists(path):

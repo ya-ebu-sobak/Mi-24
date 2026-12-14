@@ -30,6 +30,19 @@ func _grid() -> void:
 	assert(heights.sample(12.5, 34.5) == 350 and heights.sample(12, 34) == 400)
 	assert(heights.sample(13.2, 34.5) > 0 and heights.sample(13.6, 34.5) < 0)
 	assert(heights.sample(14, 34) < 0 and heights.sample(11, 35) < 0)
+	# В узлах получается тот же результат, что при отдельных запросах.
+	var row := PackedFloat32Array([-9, 0, 0, 0, -9])
+	assert(heights.sample_node_row(12, 35, 1, row, 1, 3))
+	assert(row == PackedFloat32Array([-9, 200, 300, Elevation.SEA_FLOOR, -9]))
+	assert(heights.sample_node_row(12, 34, 2, row, 1, 2))
+	assert(row[1] == heights.sample(12, 34) and row[2] == heights.sample(14, 34))
+	var before := row.duplicate()
+	assert(not heights.sample_node_row(12.5, 34, 1, row, 1, 2))
+	assert(not heights.sample_node_row(12, 34.5, 1, row, 1, 2))
+	assert(not heights.sample_node_row(12, 34, 0.5, row, 1, 3))
+	assert(not heights.sample_node_row(12, 34, 1, row, 1, 4))
+	assert(not heights.sample_node_row(12, 34, 1, row, 4, 2))
+	assert(row == before)
 	assert(not heights.set_grid(area, 2, 3, raw.slice(0, 11)))
 	assert(not heights.set_grid(Rect2(), 3, 2, raw))
 	assert(heights.sample(12, 35) == 200)
@@ -157,6 +170,25 @@ func _heights(world: Stream) -> void:
 			var h: float = world._source.sample(lon, lat)
 			assert(absf(h - data[i].y) < 0.001)
 
+# Обычный материал использует палитру, а шейдер обзора читает только
+# прозрачность. На обоих путях береговая линия должна совпадать.
+func _shore() -> void:
+	var coast := Hills.new()
+	coast.offset = -450
+	var regular := Ring.new(Vector2i.ZERO, 20, 2, 0)
+	var scenic := Ring.new(Vector2i.ZERO, 20, 2, 0, null, false)
+	var layouts := {}
+	for ring in [regular, scenic]:
+		assert(ring.advance(coast, layouts, 0x7fffffffffffffff))
+	assert(regular._vertices == scenic._vertices and regular._normals == scenic._normals)
+	assert(regular._uv == scenic._uv and regular._colors != scenic._colors)
+	var sea := 0
+	for i in regular._colors.size():
+		assert(regular._colors[i].a == scenic._colors[i].a)
+		if scenic._colors[i].a == 0:
+			sea += 1
+	assert(sea > 0 and sea < scenic._colors.size())
+
 func _exercise(low: bool) -> void:
 	var world := Stream.new()
 	var hills := Hills.new()
@@ -214,6 +246,7 @@ func _exercise(low: bool) -> void:
 
 func _run() -> void:
 	_grid()
+	_shore()
 	_exercise(false)
 	_exercise(true)
 	print("BALKANS_OK")

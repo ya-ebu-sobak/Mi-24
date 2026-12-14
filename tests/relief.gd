@@ -14,8 +14,13 @@ func _run() -> void:
 	var grid: PackedByteArray = thread.wait_to_finish()
 	var elapsed := Time.get_ticks_msec() - start
 	assert(grid.size() == 34576802)
+	assert(Relief._digest(grid) == Relief.SHA256)
 	for i in Relief.HASHES.size():
 		assert(completed.try_wait())
+	assert(not completed.try_wait())
+	var cancel := Semaphore.new()
+	cancel.post()
+	assert(Relief.load_grid(cancel, completed).is_empty())
 	assert(not completed.try_wait())
 	assert(Relief.BOUNDS == Rect2(12, 34, 20, 15))
 	assert(Relief.WIDTH == 4801 and Relief.HEIGHT == 3601)

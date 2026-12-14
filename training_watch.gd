@@ -3,6 +3,7 @@ extends CanvasLayer
 # Просмотр одного учебного рейса в уже загруженном мире. Локальные часы
 # можно крутить в обе стороны. Состояние кампании остаётся за пределами сцены.
 signal closed
+signal activity_changed
 const Terrain = preload("res://terrain.gd")
 const Route = preload("res://training_route.gd")
 const Traffic = preload("res://training_traffic.gd")
@@ -31,6 +32,8 @@ var _seek := HSlider.new()
 var _stamp: Label
 var _stats: Label
 var _play: Button
+var _shot_button: Button
+var _last_focus: Control
 var _rate: Button
 var _drag := false
 var _closing := false
@@ -59,6 +62,7 @@ func open(index: int, menu, world, previous: Camera3D, hidden: Array) -> void:
 	_build(menu.training.COLORS[index])
 	_draw_flight()
 	_menu.visibility_changed.connect(_menu_changed)
+	activity_changed.emit()
 
 func _menu_changed() -> void:
 	if _menu.visible and not _closing:
@@ -160,7 +164,7 @@ func _build(tint: Color) -> void:
 	_seek.drag_ended.connect(func(_changed): _drag = false)
 	row.add_child(_seek)
 	_label(row, _time(Route.FLIGHT), 16, MUTED)
-	_button(row, "Сменить ракурс", 166, _cycle_shot)
+	_shot_button = _button(row, "Сменить ракурс", 166, _cycle_shot)
 	add_child(_loading)
 	_loading.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_loading.color = Color("101f2b")
@@ -213,14 +217,35 @@ func _draw_flight() -> void:
 		playing = false
 	_play.text = "Сначала" if seconds >= Route.FLIGHT else ("Пауза" if playing else "Продолжить")
 	_stats.text = tr("Высота %d м  ·  Рейс %d%%") % [roundi(pose.origin.y), floori(100.0 * t)]
+	_update_activity()
+
+# На паузе ещё дожидаемся дальних участков. Смена ракурса и перемотка
+# доступны и без _process, при переходе в другой участок они его вернут.
+func _update_activity() -> void:
+	var active: bool = playing or _loading.visible or _world.is_streaming()
+	if is_processing() != active:
+		set_process(active)
+		activity_changed.emit()
 
 func _process(dt: float) -> void:
 	if _loading.visible:
 		_loading.visible = not _world.has_view_ground()
+		_update_activity()
 		return
 	if playing and not _drag:
 		seconds = minf(Route.FLIGHT, seconds + dt * RATES[_speed])
 		_draw_flight()
+	elif not playing:
+		_update_activity()
+
+func _toggle_overlay() -> void:
+	if _overlay.visible:
+		_last_focus = get_viewport().gui_get_focus_owner()
+		_overlay.hide()
+	else:
+		_overlay.show()
+		if is_instance_valid(_last_focus) and _overlay.is_ancestor_of(_last_focus):
+			_last_focus.grab_focus()
 
 func _input(e: InputEvent) -> void:
 	if not e is InputEventKey or not e.pressed or e.echo or e.alt_pressed or e.ctrl_pressed or e.meta_pressed:
@@ -230,14 +255,18 @@ func _input(e: InputEvent) -> void:
 			close()
 		KEY_SPACE:
 			_toggle_play()
+		KEY_TAB:
+			if not _overlay.visible or get_viewport().gui_get_focus_owner():
+				return
+			(_shot_button if e.shift_pressed else _play).grab_focus()
 		KEY_H:
-			_overlay.visible = not _overlay.visible
+			_toggle_overlay()
 		KEY_LEFT, KEY_RIGHT:
 			_scrub(seconds + (10.0 if e.keycode == KEY_RIGHT else -10.0))
 		_:
 			if e.physical_keycode != KEY_H:
 				return
-			_overlay.visible = not _overlay.visible
+			_toggle_overlay()
 	get_viewport().set_input_as_handled()
 
 func _unhandled_input(e: InputEvent) -> void:

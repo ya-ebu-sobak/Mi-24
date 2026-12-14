@@ -17,6 +17,7 @@ static func apply(camera: Camera3D, stream: Stream, low_quality := false) -> voi
 	stream.terrain_material = ground
 	# Морское дно и берег входят в тот же меш, координаты волн привязаны к суше.
 	stream.include_water = false
+	stream.use_palette = false
 	var sky := Sky.new()
 	sky.radiance_size = Sky.RADIANCE_SIZE_32
 	sky.sky_material = clouds

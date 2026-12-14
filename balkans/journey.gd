@@ -75,14 +75,18 @@ static func longitude(east: float, north: float, bounds: Rect2) -> float:
 	var edge := MARGIN / METRES / cos(deg_to_rad(north))
 	return clampf(east, bounds.position.x + edge, bounds.end.x - edge)
 
-func turn(degrees: Vector2) -> void:
+func turn(degrees: Vector2) -> bool:
+	var old_heading := heading
+	var old_pitch := pitch
 	heading = wrapf(heading + degrees.x, 0.0, 360.0)
 	pitch = clampf(pitch + degrees.y, -87.0, 36.0)
+	return old_heading != heading or old_pitch != pitch
 
-func climb(factor: float) -> void:
+func climb(factor: float) -> bool:
 	var was := height
 	height = clampf(height * factor, MIN_HEIGHT, MAX_HEIGHT)
 	altitude = maxf(ground + MIN_HEIGHT, altitude + height - was)
+	return was != height
 
 func advance(delta: float, axes: Vector2, fast: bool) -> bool:
 	var seconds := clampf(delta, 0.0, 0.1)
