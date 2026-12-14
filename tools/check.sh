@@ -46,6 +46,7 @@ run_check training_flights TRAINING_OK
 run_check training_flights TRAINING_OK --training-flights
 run_check training_traffic TRAFFIC_OK
 run_check showroom SHOWROOM_OK
+run_check registered REGISTERED_OK
 run_check source_models SOURCES_OK --require-models
 run_check relief RELIEF_OK
 run_check overview OVERVIEW_OK

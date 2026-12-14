@@ -61,6 +61,8 @@ func _verify(room: Room, tandem: bool, raw_glb := false) -> void:
 	var relief := viewer.get_node("Aircraft/Relief") as Node3D
 	assert(relief.visible and relief.has_node("Glazing"))
 	assert(not original.is_ancestor_of(relief))
+	assert(relief.transform == (Transform3D.IDENTITY if tandem else original.transform))
+	assert(relief.get_node("Glazing").transform == Transform3D.IDENTITY)
 	assert(not ResourceLoader.has_cached("res://showroom/cabin.glb"))
 	assert(not ResourceLoader.has_cached("res://showroom/display.glb"))
 	var expected := Signature.GLB_SHA256 if tandem else Signature.OBJ_SHA256
