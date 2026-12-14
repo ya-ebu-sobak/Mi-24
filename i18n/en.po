@@ -830,8 +830,11 @@ msgstr "R   Reset"
 msgid "  Су-25СМ3  "
 msgstr "  Su-25SM3  "
 
-msgid "Мышь   ·   Обзор       Колесо   ·   Масштаб       H   ·   Интерфейс       1–4   ·   Ракурс"
-msgstr "Drag   ·   Look around       Wheel   ·   Zoom       H   ·   Controls       1–4   ·   View"
+msgid "Фонарь"
+msgstr "Canopy"
+
+msgid "Мышь   ·   Обзор       Колесо   ·   Масштаб       H   ·   Интерфейс       1–5   ·   Ракурс"
+msgstr "Drag   ·   Look around       Wheel   ·   Zoom       H   ·   Controls       1–5   ·   View"
 
 msgid "Осмотреть Су-30"
 msgstr "Inspect Su-30"

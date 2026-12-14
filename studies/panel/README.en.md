@@ -2,9 +2,11 @@
 
 [Русский](README.md)
 
-The new left console mirrors the angle of the right one. The clock, dial, two knobs and eight buttons are decorative. Highlights on the mirrors follow the camera. The mirrors do not show live reflections.
+The sloping left console fills the frame from the upper grille down to the lower trim. The clock, dial, two knobs and eight buttons are decorative. Highlights on the mirrors follow the camera. The mirrors do not show live reflections.
 
-![Left console in the game](left-console.jpg)
+![Left console in the game](slope.jpg)
+
+[Close-up](trim.jpg) · [Previous version](left-console.jpg)
 
 [Left window](left-window.jpg) · [Right door](door.jpg) · [Both consoles](both.jpg) · [Knee map](knee-now.jpg)
 

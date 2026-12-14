@@ -25,13 +25,13 @@ The build includes [NOAA terrain](tools/relief/SOURCES.md) and loads it only whe
 
 ## Inspect the Su-30
 
-Choose **Inspect Su-30** next to the aircraft list. Press **1–4** for the [overview](studies/su30/overview-en.jpg), [side](studies/su30/side.jpg), [top](studies/su30/above.jpg) and [rear](studies/su30/rear.jpg) views. Drag or use the arrow keys to orbit and scroll to zoom. **H** hides the controls, **R** resets the view and **Esc** returns to the menu.
+Choose **Inspect Su-30** next to the aircraft list. Press **1–4** for the [overview](studies/su30/overview-en.jpg), [side](studies/su30/side.jpg), [top](studies/su30/above.jpg) and [rear](studies/su30/rear.jpg) views. Press **5** for a [close-up of the canopy and both seats](studies/su30/canopy.jpg). Drag or use the arrow keys to orbit and scroll to zoom. **H** hides the controls, **R** resets the view and **Esc** returns to the menu.
 
-The [original model and paintwork](tools/gallery/PROVENANCE.md) are available for exterior viewing. Inspection preserves your aircraft selection for flight.
+The Godot project opens the [model from assets](studies/su30/project.jpg). The Windows build shows the [original gallery model](tools/gallery/PROVENANCE.md). Both offer exterior views. Inspection preserves your aircraft selection for flight.
 
 ## Inspect the Su-25SM3
 
-In the main menu, choose **Inspect Su-25SM3** next to the aircraft list. The [model viewer](studies/su25/README.en.md) opens with a view of the horizon. Press **1** for the exterior, **2** for the cockpit, **3** for instruments or **4** for the seat. Press **Esc** to return. This aircraft is available for inspection only.
+In the main menu, choose **Inspect Su-25SM3** next to the aircraft list. The [model viewer](studies/su25/README.en.md) opens with a view of the horizon. Press **1** for the exterior, **2** for the cockpit, **3** for instruments, **4** for the seat or **5** for the [canopy from above](studies/su25/images/canopy.jpg). Press **Esc** to return. This aircraft is available for inspection only.
 
 ## Training flights
 

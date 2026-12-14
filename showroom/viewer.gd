@@ -4,20 +4,22 @@ extends Node3D
 const Controls = preload("res://showroom/controls.gd")
 var ui: Controls
 @export var exterior_only := false
+@export var from_assets := false
+@export var weave: Texture2D
 @export var sky_texture: Texture2D
 @export var ground_texture: Texture2D
 @export var ground_shader: Shader
 
-enum View { EXTERIOR, COCKPIT, PANEL, SEAT }
+enum View { EXTERIOR, COCKPIT, PANEL, SEAT, CANOPY }
 const FOCUS := Vector3(0, 2.10, 0)
 const EYES := {
 	View.COCKPIT: Vector3(0, 2.405, -3.31),
 	View.PANEL: Vector3(0, 2.19, -3.53),
 	View.SEAT: Vector3(0.003, 2.385, -4.175),
 }
-const ANGLES := [Vector2(-39, 9), Vector2(0, -4.8), Vector2(0, -17.9), Vector2(0, -18.5)]
-const ORBITS := [Vector2(-39, 11), Vector2(-90, 6), Vector2(0, 86), Vector2(138, 15)]
-const FOV := [32.0, 74.0, 49.5, 70.0]
+const ANGLES := [Vector2(-39, 9), Vector2(0, -4.8), Vector2(0, -17.9), Vector2(0, -18.5), Vector2(0, 59)]
+const ORBITS := [Vector2(-39, 11), Vector2(-90, 6), Vector2(0, 86), Vector2(138, 15), Vector2(55, 31)]
+const FOV := [32.0, 74.0, 49.5, 70.0, 38.0]
 
 @onready var camera: Camera3D = $Camera
 var view := View.COCKPIT
@@ -35,7 +37,9 @@ func _ready() -> void:
 		var screen: MeshInstance3D = $Aircraft/Center.find_children("*", "MeshInstance3D", true, false).front()
 		screen.material_override = base.get_active_material(0)
 	_prepare_materials()
-	if not exterior_only:
+	if exterior_only:
+		preload("res://showroom/upholstery.gd").new().apply($Aircraft, $Aircraft/Exterior, from_assets, weave)
+	else:
 		_trim = preload("res://showroom/frame.gd").new().build()
 		$Aircraft.add_child(_trim)
 	preload("res://showroom/apron.gd").build(self, sky_texture, ground_texture, ground_shader)
@@ -93,22 +97,36 @@ func reset_view() -> void:
 	ui.highlight(view)
 	_update_camera()
 
+func _orbit(focus: Vector3, distance: float, yaw: float, pitch: float) -> void:
+	camera.position = focus + Vector3(sin(yaw) * cos(pitch), sin(pitch), -cos(yaw) * cos(pitch)) * distance
+	camera.look_at(focus)
+
+func _canopy(yaw: float, pitch: float) -> void:
+	# Центр держим на фонаре. Самолёты стоят под разными углами к перрону.
+	var center := Vector3(0, 2.375, -3.75)
+	var distance := 3.8
+	if exterior_only:
+		center = Vector3(0, 3.31, -4.89) if from_assets else Vector3(0, 2.56, -4.36)
+		distance = 3.46 if from_assets else 3.5
+	_orbit($Aircraft.to_global(center), distance, yaw, pitch)
+
 func _update_camera() -> void:
 	if _trim:
-		_trim.visible = view != View.EXTERIOR
+		_trim.visible = view != View.EXTERIOR and view != View.CANOPY
 	var yaw := deg_to_rad(angles.x)
 	var pitch := deg_to_rad(angles.y)
 	var size := get_viewport().get_visible_rect().size
 	# В узком окне открываем обзор по высоте. Так камера не уходит за границу теней.
 	camera.keep_aspect = Camera3D.KEEP_WIDTH if size.x < size.y else Camera3D.KEEP_HEIGHT
-	if exterior_only or view == View.EXTERIOR:
+	if view == View.CANOPY:
+		_canopy(yaw, pitch)
+	elif exterior_only or view == View.EXTERIOR:
 		# При взгляде сверху в кадр должны помещаться и крылья, и хвост.
 		var height_fit := 19.5 + 16.0 * smoothstep(ANGLES[View.EXTERIOR].y, 60.0, angles.y)
 		if exterior_only:
 			height_fit += 2.5 * smoothstep(30.0, 78.0, angles.y)
 		var distance := maxf(height_fit, 33.0 * minf(1.0, size.y / maxf(size.x, 1.0)))
-		camera.position = FOCUS + Vector3(sin(yaw)*cos(pitch), sin(pitch), -cos(yaw)*cos(pitch)) * distance
-		camera.look_at(FOCUS)
+		_orbit(FOCUS, distance, yaw, pitch)
 	else:
 		var eye: Vector3 = EYES[view]
 		if view == View.COCKPIT:
@@ -124,7 +142,7 @@ func _update_camera() -> void:
 		camera.transform = $Aircraft.transform * Transform3D(look, eye)
 		if view == View.COCKPIT:
 			camera.basis = Basis.from_euler(Vector3(pitch - deg_to_rad(ANGLES[View.COCKPIT].y), yaw, 0))
-	var fov: float = FOV[View.EXTERIOR] if exterior_only else FOV[view]
+	var fov: float = FOV[View.EXTERIOR] if exterior_only and view != View.CANOPY else FOV[view]
 	if not exterior_only and view == View.PANEL:
 		# При сужении окна сохраняем оба края панели. Широкое окно не режет её снизу.
 		var half_width := 0.84
@@ -134,7 +152,7 @@ func _update_camera() -> void:
 	get_viewport().render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func _drag(delta: Vector2) -> void:
-	if exterior_only or view == View.EXTERIOR:
+	if exterior_only or view in [View.EXTERIOR, View.CANOPY]:
 		angles.x = wrapf(angles.x - delta.x, -180, 180)
 		angles.y = clampf(angles.y + delta.y, 0, 86)
 	else:
@@ -163,6 +181,7 @@ func handle(event: InputEvent) -> void:
 			KEY_2, KEY_KP_2: select_view(View.COCKPIT)
 			KEY_3, KEY_KP_3: select_view(View.PANEL)
 			KEY_4, KEY_KP_4: select_view(View.SEAT)
+			KEY_5, KEY_KP_5: select_view(View.CANOPY)
 			KEY_R: reset_view()
 			KEY_H: ui.visible = not ui.visible
 			_: return

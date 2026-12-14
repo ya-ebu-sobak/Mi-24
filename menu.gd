@@ -689,7 +689,7 @@ func _ff_label_refresh() -> void:
 
 # Выбор машины (подготовка к Су-25СМ3/Су-30): список из aircraft.gd
 func _inspect_aircraft(id: int) -> void:
-	var path: String = Aircraft.info(id).get("showroom", "")
+	var path := Aircraft.showroom(id)
 	if not path.is_empty() and _pages.main.is_visible_in_tree():
 		_previous = _inspect_30 if id == Aircraft.Id.SU30 else _inspect
 		showroom.open(path)
