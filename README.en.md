@@ -57,6 +57,8 @@ With the layer enabled, you can see the planes within 2.6 km during a campaign f
 
 Restart the game after changing this setting. Run `Mi24.exe -- --simple-ground` to use the [simpler terrain](docs/planning/plain.jpg) for one session. This mode skips the new building and tree textures.
 
+**Smoke and flames**. On the regular map, [flames](docs/countryside/flame.jpg) fade over 18 seconds. [Smoke](docs/countryside/smoke.jpg) rises, [drifts with the wind](docs/countryside/plume.jpg) and clears within 90 seconds. Low quality keeps the original particles. You can also choose the effect separately in graphics settings. Restart the game to apply the change. Use `Mi24.exe -- --simple-smoke` for the simpler effect for one session.
+
 ## Campaign factions
 
 In **New campaign**, [choose Coast or Highlands](docs/planning/factions-en.jpg). Your side stays blue. The choice sets the name and emblem in [planning](docs/planning/sides-en.jpg), on the map and in the journal. The sliders set the starting conditions.

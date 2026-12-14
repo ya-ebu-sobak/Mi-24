@@ -683,6 +683,9 @@ msgstr "Clouds"
 msgid "Рябь на воде"
 msgstr "Water ripples"
 
+msgid "Дым и пламя"
+msgstr "Smoke and flames"
+
 msgid "Новая отделка кабины"
 msgstr "New cockpit finish"
 

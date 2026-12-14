@@ -200,7 +200,7 @@ const TINT_ALLY := Color(0.22, 0.22, 0.24)
 var _bake_boxes: Array = []
 var _grid := {}                    # пространственная сетка целей (hit_segment)
 var _wreck_cache := {}             # ArrayMesh остовов по типу (tank/brdm/...)
-var smoke_mesh: SphereMesh
+var _smoke := preload("res://assets/scenery/smoke.gd").new()
 var soldier_mesh: BoxMesh
 var _sep_t := 0.0
 var _last_dt := 0.0              # dt последнего физтика (для перестроения колонны)
@@ -212,16 +212,6 @@ func _ready() -> void:
 	bake_mat.vertex_color_is_srgb = true
 	bake_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	bake_mat.roughness = 1.0
-	smoke_mesh = SphereMesh.new()
-	smoke_mesh.radius = 0.5
-	smoke_mesh.height = 1.0
-	smoke_mesh.radial_segments = 6
-	smoke_mesh.rings = 3
-	var pm := StandardMaterial3D.new()
-	pm.vertex_color_use_as_albedo = true
-	pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	pm.roughness = 1.0
-	smoke_mesh.material = pm
 	soldier_mesh = BoxMesh.new()
 	soldier_mesh.size = Vector3(0.45, 1.5, 0.35)
 	var sm := StandardMaterial3D.new()
@@ -517,6 +507,7 @@ func _clear_world() -> void:
 	targets.clear()
 	regiments.clear()
 	clock = 0.0
+	_smoke.clear()
 	_sep_t = 0.0
 	specs_used = []
 	_grid.clear()
@@ -651,6 +642,7 @@ func _make_node(kind: String, rng: RandomNumberGenerator) -> Node3D:
 
 func _physics_process(dt: float) -> void:
 	clock += dt
+	_smoke.advance(dt)
 	_last_dt = dt
 	_lod_n += 1
 	_update_regiments(dt)
@@ -1285,41 +1277,7 @@ func _destroy(tg: Target) -> void:
 	_make_wreck(tg)
 	if _fx_far(tg.pos):
 		return
-	var sm := CPUParticles3D.new()
-	sm.one_shot = true
-	sm.explosiveness = 0.6
-	sm.amount = 24
-	sm.lifetime = 3.0
-	sm.direction = Vector3.UP
-	sm.spread = 20.0
-	sm.initial_velocity_min = 2.0
-	sm.initial_velocity_max = 4.0
-	sm.gravity = Vector3(0, 1.0, 0)
-	sm.scale_amount_min = 1.5
-	sm.scale_amount_max = 3.0
-	sm.color = Color(0.1, 0.1, 0.1, 0.7)
-	sm.mesh = smoke_mesh
-	sm.position = Vector3(0, 2.0, 0)
-	sm.local_coords = false
-	tg.node.add_child(sm)
-	# остов слегка дымит, пока лежит
-	var sm2 := CPUParticles3D.new()
-	sm2.amount = 6
-	sm2.lifetime = 5.0
-	sm2.direction = Vector3.UP
-	sm2.spread = 12.0
-	sm2.initial_velocity_min = 1.0
-	sm2.initial_velocity_max = 2.0
-	sm2.gravity = Vector3(0, 0.8, 0)
-	sm2.scale_amount_min = 1.5
-	sm2.scale_amount_max = 2.5
-	sm2.color = Color(0.15, 0.15, 0.15, 0.35)
-	sm2.mesh = smoke_mesh
-	sm2.position = Vector3(0, 2.0, 0)
-	sm2.local_coords = false
-	tg.node.add_child(sm2)
-	sm.emitting = true
-	get_tree().create_timer(4.0).timeout.connect(sm.queue_free)
+	_smoke.show_at(tg.node, FX_DIST)
 
 # Замена модели юнита на обгоревший остов (без колёс/гусениц, плоский на земле).
 # Остов лежит на земле там, где стоял, с детерминированным небольшим поворотом.

@@ -24,11 +24,12 @@ func _run() -> void:
 	var cfg := ConfigFile.new()
 	# На старом профиле низкого качества дополнительный материал не включается сам.
 	cfg.set_value("graphics", "choice", Vector2i.ZERO)
-	assert(not Scenery.saved(cfg, "ground"))
+	assert(not Scenery.saved(cfg, "ground") and not Scenery.saved(cfg, "smoke"))
 	cfg.set_value("graphics", "choice", "bad")
 	assert(Scenery.saved(cfg, "ground"))
 	cfg.set_value("graphics", "choice", Vector2i(1, 1))
 	cfg.set_value("scenery", "ground", true)
+	cfg.set_value("scenery", "smoke", true)
 	assert(cfg.save(Scenery.PATH) == OK)
 	var menu := Graphics.new()
 	root.add_child(menu)
@@ -74,6 +75,12 @@ func _run() -> void:
 			_check_display(false)
 	assert(Scenery.land_material() is StandardMaterial3D)
 	menu._choose(2)
+	assert(menu.details.smoke.button_pressed == not menu.details.smoke.disabled)
+	if not menu.details.smoke.disabled:
+		menu.details.smoke.button_pressed = false
+		assert(menu.preset.selected == 3 and not Scenery.enabled("smoke"))
+		menu._choose(2)
+		assert(menu.preset.selected == 2 and Scenery.enabled("smoke"))
 	assert(menu.details.ground.button_pressed == not menu.details.ground.disabled)
 	if not menu.details.ground.disabled:
 		var material := Scenery.land_material() as ShaderMaterial

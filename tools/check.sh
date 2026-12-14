@@ -82,5 +82,6 @@ run_check bezels BEZELS_OK --original-panel
 run_check scenery SCENERY_OK --original-panel --flight-display
 run_check scenery SCENERY_OK
 run_check scenery SCENERY_OK --flight-display
-run_check scenery SCENERY_OK --no-clouds --simple-water --simple-ground --original-panel
+run_check scenery SCENERY_OK --no-clouds --simple-water --simple-ground --simple-smoke --original-panel
+run_check smoke SMOKE_OK
 run_check session SESSION_OK 2
