@@ -1,23 +1,8 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=3 format=3]
 
-[ext_resource type="Script" path="res://showroom/viewer.gd" id="1"]
-[ext_resource type="PackedScene" path="res://showroom/display.glb" id="3"]
-[ext_resource type="Texture2D" path="res://showroom/daylight.jpg" id="6"]
-[ext_resource type="Texture2D" path="res://showroom/concrete.jpg" id="7"]
-[ext_resource type="Shader" path="res://showroom/apron.gdshader" id="8"]
+[ext_resource type="PackedScene" path="res://showroom/studio.tscn" id="1"]
+[ext_resource type="PackedScene" path="res://showroom/display.glb" id="2"]
 
-[node name="Study" type="Node3D"]
-script = ExtResource("1")
-exterior_only = true
-sky_texture = ExtResource("6")
-ground_texture = ExtResource("7")
-ground_shader = ExtResource("8")
+[node name="Study" instance=ExtResource("1")]
 
-[node name="Aircraft" type="Node3D" parent="."]
-
-[node name="Exterior" parent="Aircraft" instance=ExtResource("3")]
-
-[node name="Camera" type="Camera3D" parent="."]
-current = true
-near = 0.02
-far = 1800.0
+[node name="Exterior" parent="Aircraft" index="0" instance=ExtResource("2")]

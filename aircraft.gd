@@ -30,6 +30,7 @@ const REGISTRY := {
 	Id.SU30: {
 		"preview_title": "Су-30 · Осмотр",
 		"showroom": "res://showroom/display.tscn",
+		"asset_showroom": "res://assets/su-30/gallery.tscn",
 		"title": "Су-30 (двухместный, кооп)",
 		"seats": 2,                       # пилот + оператор (кооп)
 		"models": ["res://assets/su-30/source/what.glb"],
@@ -41,6 +42,15 @@ static var current: int = Id.MI24
 
 static func info(id: int = -1) -> Dictionary:
 	return REGISTRY[current if id < 0 else id]
+
+# Полная модель из проекта и выставочная модель для сборки подгружаются
+# по отдельности. В экспорт не входят ни исходный GLB, ни его сцена.
+static func showroom(id: int) -> String:
+	var entry := info(id)
+	var gallery: String = entry.get("asset_showroom", "")
+	if not gallery.is_empty() and ResourceLoader.exists(gallery) and ResourceLoader.exists(entry.models[0]):
+		return gallery
+	return entry.get("showroom", "")
 
 static func title(id: int = -1) -> String:
 	return str(info(id).get("title", "?"))

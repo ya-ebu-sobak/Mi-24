@@ -6,8 +6,8 @@ signal reset
 const INK := Color("11202c")
 const PAPER := Color("e8eff3")
 const GOLD := Color("ffd387")
-const VIEWS := ["Снаружи", "Из кабины", "Приборы", "Кресло"]
-const EXTERIORS := ["Общий вид", "Сбоку", "Сверху", "Сзади"]
+const VIEWS := ["Снаружи", "Из кабины", "Приборы", "Кресло", "Фонарь"]
+const EXTERIORS := ["Общий вид", "Сбоку", "Сверху", "Сзади", "Фонарь"]
 var exterior_only := false
 var buttons: Array[Button] = []
 var back := Button.new()
@@ -34,7 +34,7 @@ func _ready() -> void:
 	for i in VIEWS.size():
 		var button := Button.new()
 		_style(button)
-		button.custom_minimum_size.x = 145
+		button.custom_minimum_size.x = 124
 		button.toggle_mode = true
 		button.pressed.connect(selected.emit.bind(i))
 		views.add_child(button)
@@ -55,7 +55,7 @@ func _ready() -> void:
 	restore.text = "R   Сброс"
 	for i in VIEWS.size():
 		buttons[i].text = "%d   %s" % [i + 1, tr(EXTERIORS[i] if exterior_only else VIEWS[i])]
-	help.text = "Мышь   ·   Обзор       Колесо   ·   Масштаб       H   ·   Интерфейс       1–4   ·   Ракурс"
+	help.text = "Мышь   ·   Обзор       Колесо   ·   Масштаб       H   ·   Интерфейс       1–5   ·   Ракурс"
 
 func highlight(index: int) -> void:
 	for i in buttons.size():

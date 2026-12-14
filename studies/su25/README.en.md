@@ -6,13 +6,13 @@ Choose **Inspect Su-25SM3** from the [main menu](images/menu-en.jpg) or the airc
 
 ![Looking forward from the cockpit](images/frame-en.jpg)
 
-[Window frame](images/window.jpg) · [Upper trim](images/arch.jpg) · [Previous view](images/forward-en.jpg)
+[Canopy from above](images/canopy.jpg) · [Three-quarter view](images/quarter.jpg) · [Window frame](images/window.jpg) · [Upper trim](images/arch.jpg) · [Previous view](images/forward-en.jpg)
 
 [Outside](images/apron.jpg) · [Instruments](images/gauges.jpg) · [Seat](images/seat-now.jpg)
 
 ## Earlier comparisons
 
-The cockpit and panel pairs compare 35bd93d on the left with the previous standalone viewer on the right. Both were captured at 1280×720 with the default views for **2** and **3** in each version. A lower viewpoint and a new brow hide the shelf above the instruments. A second decorative screen sits above the central dials. The new mesh in center.glb shares the cabin material. Both cabin.glb and exterior.glb are unchanged.
+The cockpit and panel pairs compare 35bd93d on the left with the previous standalone viewer on the right. Both were captured at 1280×720 with the default views for **2** and **3** in each version. A lower viewpoint and a new brow hide the shelf above the instruments. A second decorative screen sits above the central dials. The new mesh in center.glb shares the cabin material. At that stage, cabin.glb and exterior.glb were unchanged.
 
 [4∶3 instrument view](images/narrow.jpg) · [Ultrawide cockpit](images/wide.jpg)
 
@@ -28,7 +28,7 @@ The exterior and seat comparisons show the earlier rebuild from a18062a.
 
 ## Controls
 
-- Press **1** for exterior, **2** for cockpit, **3** for instruments or **4** for seat. The buttons at the top select the same views.
+- Press **1** for exterior, **2** for cockpit, **3** for instruments, **4** for the seat or **5** for the canopy from above. The buttons at the top select the same views.
 - Drag with the left mouse button or use the arrow keys to look around. Scroll or press **+** and **−** to zoom.
 - **R** resets the current view. **H** toggles the interface. **Esc** returns to the main menu, even during loading. The viewer follows the game language.
 

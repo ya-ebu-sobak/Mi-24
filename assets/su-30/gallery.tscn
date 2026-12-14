@@ -1,0 +1,16 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://showroom/studio.tscn" id="1"]
+[ext_resource type="PackedScene" path="res://assets/su-30/source/what.glb" id="2"]
+
+[node name="Study" instance=ExtResource("1")]
+from_assets = true
+
+[node name="Aircraft" parent="." index="0"]
+position = Vector3(0, -0.006282, 0)
+rotation_degrees = Vector3(-0.14665, 0, 0)
+scale = Vector3(0.756, 0.756, 0.756)
+
+[node name="Exterior" parent="Aircraft" index="0" instance=ExtResource("2")]
+position = Vector3(0.016453, -0.1549077, 1.300471)
+scale = Vector3(0.44, 0.44, 0.44)

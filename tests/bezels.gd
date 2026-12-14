@@ -108,7 +108,8 @@ func _check_console(console: MeshInstance3D, hull: Mesh) -> void:
 	# На крохотных треугольниках колпачков пересечения считаем в миллиметрах.
 	assert(plate.create_from_faces(Transform3D.IDENTITY.scaled(Vector3.ONE * 1000) * trim))
 	var normal := Trim.ACROSS.cross(Trim.DOWN).normalized()
-	assert(normal.dot(Vector3(-0.332, 0.363, -0.871)) > 0.999)
+	# Пластина параллельна нижней грани левого скоса.
+	assert(normal.dot(Vector3(-0.479, 0.339, -0.810)) > 0.999)
 	for i in Trim.BORDER.size():
 		var a: Vector2 = Trim.BORDER[i]
 		var b: Vector2 = Trim.BORDER[(i + 1) % Trim.BORDER.size()]
@@ -127,3 +128,19 @@ func _check_console(console: MeshInstance3D, hull: Mesh) -> void:
 		assert(not cap.is_empty() and cap.position.distance_to(p) > 5.0, str([mm, cap]))
 		var face := plate.intersect_segment(p - normal, p + normal * 3.0)
 		assert(not face.is_empty() and face.position.distance_to(p) < 0.2)
+	# Контур скоса в исходной модели. Раньше над часами и у пола
+	# оставались видны края старой обшивки. Проверяем взгляд из кресла.
+	var shell := [
+		Vector3(305, -564, 3782), Vector3(259, -875, 3680), Vector3(490, -875, 3543),
+		Vector3(490, -527, 3689), Vector3(319, -473, 3841), Vector3(450, -281, 3877),
+		Vector3(490, -283, 3850),
+	]
+	for face in [[0, 1, 2], [2, 3, 0], [4, 0, 3], [5, 4, 3], [3, 6, 5]]:
+		var a: Vector3 = shell[face[0]]
+		var b: Vector3 = shell[face[1]]
+		var c: Vector3 = shell[face[2]]
+		for i in range(1, 8):
+			for j in range(1, 8 - i):
+				var point := (a * (8 - i - j) + b * i + c * j) / 8.0
+				for eye in [Vector3(28, 210, 3450), Vector3(130, 66, 3439), Vector3(266, 106, 3444)]:
+					assert(not plate.intersect_segment(eye, point).is_empty(), "Виден старый скос %s" % point)
