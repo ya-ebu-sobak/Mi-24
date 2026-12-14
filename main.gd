@@ -10,6 +10,7 @@ const Sim = preload("res://sim.gd")
 const World = preload("res://world.gd")
 const View = preload("res://view.gd")
 const Menu = preload("res://menu.gd")
+const GameClock = preload("res://game_clock.gd")
 const Campaign = preload("res://campaign.gd")
 
 const WORLD_SEED := 12345                  # общий seed: у всех клиентов мир одинаковый
@@ -761,7 +762,7 @@ func _plan_tick(d: float) -> void:
 		return
 	var mult: int = menu.ff_mult if menu.ff_mult > 1 else 0
 	if mult > 0:
-		_ff_acc += d * float(mult)   # ×N → N тактов войны в реальную секунду
+		_ff_acc = GameClock.advance(_ff_acc, d, mult)
 		var ticks := int(_ff_acc)
 		if ticks > 0:
 			_ff_acc -= float(ticks)

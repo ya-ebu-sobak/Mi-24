@@ -140,14 +140,21 @@ void fragment() {
 	vec3 dye = texture(paint, UV).rgb;
 	if (UV2.y > 1.5) {
 		vec2 xy = UV2 - vec2(0.0, 4.0);
-		vec3 reflected = reflect(-VIEW, NORMAL);
+		// При повороте камеры без смещения глаза блик на стекле
+		// остаётся на месте. Направление берём в мировых координатах.
+		vec3 ray = mat3(INV_VIEW_MATRIX) * reflect(-VIEW, NORMAL);
 		float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
 		float shade = smoothstep(0.83, 1.0, max(abs(xy.x), abs(xy.y)));
-		float sky = smoothstep(-0.09, 0.35, reflected.y - 0.21 * xy.y - 0.12 * xy.x);
+		// Рассеянный свет от открытого неба гаснет у рамки.
+		float horizon = ray.y + ray.x * (0.70 * ray.x + 0.17);
+		float sky = smoothstep(-0.174, -0.135, horizon);
+		float gloss = sky * (1.0 - smoothstep(-0.14, 0.25, horizon));
 		dye += vec3(0.28, 0.36, 0.433) * (0.08 + 0.11 * sky + 0.27 * fresnel);
 		dye *= 1.0 - 0.48 * shade;
-		ROUGHNESS = 0.24;
-		SPECULAR = 0.25;
+		vec3 sheen = vec3(0.017, 0.025, 0.033) * gloss * (1.0 - 0.72 * shade);
+		EMISSION = OUTPUT_IS_SRGB ? sqrt(sheen) * 0.81 : sheen;
+		ROUGHNESS = 0.19 + 0.10 * shade;
+		SPECULAR = 0.32;
 	} else {
 		vec2 unit = 1.0 / vec2(textureSize(paint, 0));
 		vec2 delta = fwidth(UV) / unit;

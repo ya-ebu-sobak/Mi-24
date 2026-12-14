@@ -385,6 +385,8 @@ static var _bridges: Array = []        # [{pts, y, lo, hi}] — пролёты �
 static var _road_hash: Dictionary = {} # пространственный хэш точек профиля (ячейка 128 м)
 static var _flat_hash: Dictionary = {} # хэш точек дорог для выравнивания рельефа (ячейка 256 м)
 static var _flat_ready := false
+const _SPAN_CELL := 64.0
+static var _road_spans := {}
 const _ROAD_CELL := 128.0
 
 # Полилиния ребра дороги — чистая геометрия (одна и та же для отрисовки и выравнивания рельефа)
@@ -426,6 +428,7 @@ static func _build_profiles() -> void:
 	_profiles.clear()
 	_bridges.clear()
 	_road_hash.clear()
+	_road_spans.clear()
 	var mg := int(ceil(BRIDGE_MARGIN / PROFILE_STEP))
 	for src in _roads:
 		var pts := PackedVector2Array()
@@ -502,6 +505,7 @@ static func _build_profiles() -> void:
 	for pr in _profiles:
 		var pp: PackedVector2Array = pr["pts"]
 		var py: PackedFloat32Array = pr["y"]
+		var flags: PackedByteArray = pr["deck"]
 		for i in pp.size():
 			var cx := int(floor(pp[i].x / _ROAD_CELL))
 			var cz := int(floor(pp[i].y / _ROAD_CELL))
@@ -509,6 +513,8 @@ static func _build_profiles() -> void:
 			if not _road_hash.has(key):
 				_road_hash[key] = []
 			_road_hash[key].append([pp[i].x, pp[i].y, py[i]])
+			if i + 1 < pp.size():
+				_index_span(pp, py, i, flags[i] == 1 and flags[i + 1] == 1)
 
 # Минимальная дистанция до дороги (для долины вдоль дорог и выравнивания полотна).
 # Радиус поиска покрывает ROAD_VALLEY_HALF, иначе долина обрывалась бы на границе ячеек.
@@ -559,25 +565,74 @@ static func _flat_build() -> void:
 				_flat_hash[key].append(groups[source])
 	_flat_ready = true
 
-# Высота дорожного полотна в точке (или -1e9 если дороги нет). Надмножество bridge_y:
-# включает и настил мостов, и обычные дороги. Хэш 3x3 ячейки вокруг точки.
-static func road_y(x: float, z: float) -> float:
+# Высоты интерполируем по отрезкам, а точки в _road_hash сохраняем
+# для размещения объектов. Ширину отрезка учитываем при построении индекса.
+static func _index_span(pts: PackedVector2Array, ys: PackedFloat32Array, i: int, deck: bool) -> void:
+	var a := pts[i]
+	var b := pts[i + 1]
+	var step := b - a
+	var scale := 1.0 / maxf(step.length_squared(), 0.000001)
+	# В ячейку кладём три вектора на отрезок. Первый хранит начало и две высоты,
+	# второй — шаг, обратный квадрат длины и признак настила, третий — оси срезов.
+	var edge := Vector4(a.x, a.y, ys[i], ys[i + 1])
+	var axis := Vector4(step.x, step.y, scale, float(deck))
+	# На повороте соседние участки разделяет общий поперечный срез,
+	# как при построении ленты. Проекции на оси срезов считаем в долях шага.
+	var u := b - pts[maxi(i - 1, 0)]
+	var v := pts[mini(i + 2, pts.size() - 1)] - a
+	u = u / u.dot(step) if u.dot(step) > 0.000001 else step * scale
+	v = v / v.dot(step) if v.dot(step) > 0.000001 else step * scale
+	var cuts := Vector4(u.x, u.y, v.x, v.y)
+	var radius := Vector2.ONE * maxf(ROAD_HALF, BRIDGE_HALF)
+	var lo := Vector2i(((a.min(b) - radius) / _SPAN_CELL).floor())
+	var hi := Vector2i(((a.max(b) + radius) / _SPAN_CELL).floor())
+	for cx in range(lo.x, hi.x + 1):
+		for cz in range(lo.y, hi.y + 1):
+			var cell: Array = _road_spans.get_or_add(Vector2i(cx, cz), [])
+			cell.append(edge)
+			cell.append(axis)
+			cell.append(cuts)
+
+# У торца берём ближайшую точку только вне ленты, иначе на склоне
+# высокая точка перекроет соседний участок. На пересечении видна верхняя дорога.
+static func _span_y(x: float, z: float, bridge: bool) -> float:
 	if _roads.is_empty():
 		roads()
-	if _road_hash.is_empty():
+	var key := Vector2i(floori(x / _SPAN_CELL), floori(z / _SPAN_CELL))
+	if not _road_spans.has(key):
 		return -1e9
-	var cx := int(floor(x / _ROAD_CELL))
-	var cz := int(floor(z / _ROAD_CELL))
+	var spans: Array = _road_spans[key]
+	var r2 := BRIDGE_HALF * BRIDGE_HALF if bridge else ROAD_HALF * ROAD_HALF
 	var best := -1e9
-	for dx in range(-1, 2):
-		for dz in range(-1, 2):
-			var arr: Array = _road_hash.get((cx + dx) * 100000 + (cz + dz), [])
-			for p in arr:
-				var ddx: float = p[0] - x
-				var ddz: float = p[1] - z
-				if ddx * ddx + ddz * ddz <= ROAD_HALF * ROAD_HALF and p[2] > best:
-					best = p[2]
-	return best
+	var cap := -1e9
+	var nearest := INF
+	for i in range(0, spans.size(), 3):
+		var axis: Vector4 = spans[i + 1]
+		if bridge and axis.w == 0.0:
+			continue
+		var edge: Vector4 = spans[i]
+		var delta := Vector2(x - edge.x, z - edge.y)
+		var step := Vector2(axis.x, axis.y)
+		var foot := clampf(delta.dot(step) * axis.z, 0.0, 1.0)
+		var d2 := (delta - step * foot).length_squared()
+		if d2 > r2 or (bridge and d2 == r2):
+			continue
+		var cuts: Vector4 = spans[i + 2]
+		var u := delta.dot(Vector2(cuts.x, cuts.y))
+		var v := (step - delta).dot(Vector2(cuts.z, cuts.w))
+		if u >= 0.0 and v >= 0.0 and u + v > 0.000001:
+			best = maxf(best, lerpf(edge.z, edge.w, u / (u + v)))
+		else:
+			var d := delta.length_squared() if u < v else (step - delta).length_squared()
+			var y := edge.z if u < v else edge.w
+			if d < nearest or (d == nearest and y > cap):
+				nearest = d
+				cap = y
+	return cap if best == -1e9 else best
+
+# Высота полотна, включая мосты. Вне дороги возвращаем -1e9.
+static func road_y(x: float, z: float) -> float:
+	return _span_y(x, z, false)
 
 # Проверка: находится ли точка на дороге или её обочине (для спавна деревьев/объектов)
 static func is_road(x: float, z: float, half_width := 22.0) -> bool:
@@ -652,23 +707,7 @@ static func road_dir(x: float, z: float, max_r := 4000.0) -> Vector2:
 
 # Высота настила в точке (или -1e9 вне моста)
 static func bridge_y(x: float, z: float) -> float:
-	if _roads.is_empty():
-		roads()
-	var p := Vector2(x, z)
-	for br in _bridges:
-		var lo: Vector2 = br["lo"]
-		var hi: Vector2 = br["hi"]
-		if x < lo.x or x > hi.x or z < lo.y or z > hi.y:
-			continue
-		var bp: PackedVector2Array = br["pts"]
-		var by: PackedFloat32Array = br["y"]
-		for i in bp.size() - 1:
-			var a := bp[i]
-			var ab := bp[i + 1] - a
-			var t := clampf((p - a).dot(ab) / maxf(0.001, ab.length_squared()), 0.0, 1.0)
-			if p.distance_to(a + ab * t) < BRIDGE_HALF:
-				return lerpf(by[i], by[i + 1], t)
-	return -1e9
+	return _span_y(x, z, true)
 
 # Ходовая высота под юнитом: земля или дорожное полотно (включая мосты) — что выше
 static func ground_height(x: float, z: float) -> float:

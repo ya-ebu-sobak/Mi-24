@@ -5,6 +5,7 @@ extends CanvasLayer
 signal closed
 signal activity_changed
 const Terrain = preload("res://terrain.gd")
+const GameClock = preload("res://game_clock.gd")
 const Route = preload("res://training_route.gd")
 const Traffic = preload("res://training_traffic.gd")
 const RATES := [1, 4, 12]
@@ -227,13 +228,16 @@ func _update_activity() -> void:
 		set_process(active)
 		activity_changed.emit()
 
+func _advance_time(dt: float) -> void:
+	seconds = minf(Route.FLIGHT, GameClock.advance(seconds, dt, RATES[_speed]))
+
 func _process(dt: float) -> void:
 	if _loading.visible:
 		_loading.visible = not _world.has_view_ground()
 		_update_activity()
 		return
 	if playing and not _drag:
-		seconds = minf(Route.FLIGHT, seconds + dt * RATES[_speed])
+		_advance_time(dt)
 		_draw_flight()
 	elif not playing:
 		_update_activity()

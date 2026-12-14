@@ -61,6 +61,7 @@ run_check planning_geography PLAN_GEOGRAPHY_OK
 run_check arena_flight ARENA_FLIGHT_OK
 run_check arena_vista ARENA_VISTA_OK
 run_check arena_shore ARENA_SHORE_OK
+run_check arena_traffic ARENA_TRAFFIC_OK
 run_check arena_menu ARENA_MENU_OK
 run_check planning_clock PLANNING_OK --training-flights
 run_check planning_return PLANNING_RETURN_OK
@@ -77,6 +78,7 @@ run_check terrain_interrupt INTERRUPT_OK
 run_check terrain_interrupt INTERRUPT_OK --simple-buildings --simple-trees
 run_check terrain_interrupt INTERRUPT_OK --simple-ground
 run_check road_surface ROAD_OK --expect-grid
+run_check road_height ROAD_HEIGHT_OK
 run_check split_loading SPLIT_LOADING_OK
 run_check split_preview SPLIT_PREVIEW_OK --split-preview=user://missing.hgt
 run_check observer_stream OBSERVER_OK

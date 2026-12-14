@@ -19,6 +19,7 @@ func _run() -> void:
 	else:
 		assert(not ResourceLoader.has_cached("res://assets/scenery/needle.png"))
 	_check_tree_bases()
+	_check_roadside(world)
 	_check_foundations(world)
 	var edge := Terrain.SIZE * 0.49
 	var origin := Vector2(-edge, -edge)
@@ -93,6 +94,22 @@ func _check_tree_bases() -> void:
 
 # В безоконном режиме MultiMesh возвращает единичное преобразование.
 # Проверяем реальные координаты, сохранённые при расстановке всех домов.
+# В headless нельзя читать итоговые позиции деревьев из MultiMesh.
+# Проверяем размещение по тем же входным данным, что в обычной сцене.
+func _check_roadside(world: World) -> void:
+	var before := world.rng.state
+	var home := Vector2(2275.296, -2364.746)
+	var pine := Vector2(2989.739, -2128.378)
+	for sample: Vector4 in [Vector4(home.x, home.y, 14.8, 120.0), Vector4(pine.x, pine.y, 3.2, 90.0)]:
+		var p := Vector2(sample.x, sample.y)
+		assert(Terrain.is_road(p.x, p.y, Terrain.ROAD_HALF))
+		var q := world._beside_road(p, sample.z, sample.w)
+		assert(q != p and not Terrain.is_road(q.x, q.y, sample.z + Terrain.ROAD_HALF))
+		assert(q == world._beside_road(q, sample.z, sample.w))
+		assert(q == world._beside_road(p, sample.z, sample.w))
+		assert(q.distance_to(p) < 50.0 and q.length() >= sample.w)
+	assert(before == world.rng.state)
+
 func _check_foundations(world: World) -> void:
 	var placed := 0
 	var houses := world.building_boxes.slice(-70)
@@ -101,6 +118,7 @@ func _check_foundations(world: World) -> void:
 	for house in houses:
 		var center: Vector3 = house[0]
 		var half: Vector3 = house[1]
+		assert(not Terrain.is_road(center.x, center.z, Terrain.ROAD_HALF + Vector2(half.x, half.z).length()))
 		var floor_y := center.y - half.y
 		var bounds := World._foundation_range(Vector2(center.x, center.z), Vector2(half.x, half.z))
 		var bottom := bounds[0]
