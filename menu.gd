@@ -7,6 +7,7 @@ extends Control
 
 signal mode_selected(mode: int, hard: bool, save: String)
 signal save_requested()
+signal quit_requested()
 signal saves_deleted()
 signal comfort_changed(volume: float, vibration: float)
 
@@ -174,7 +175,7 @@ func _build_main() -> VBoxContainer:
 	v.add_child(btn("Совместная игра…", func(): _show("coop")))
 	v.add_child(btn("Настройки управления…", func(): _show("ctr")))
 	v.add_child(btn("Графика…", func(): _show("graphics")))
-	v.add_child(btn("Выход", func(): get_tree().quit()))
+	v.add_child(btn("Выход", quit_requested.emit))
 	var hint := lbl("На Ми-35М можно летать, а Су-25СМ3 и Су-30 — осмотреть на стоянке.\nСоздать игру или подключиться можно в «Совместной игре» или по F1 в полёте.\nTab и стрелки · выбор      Enter · открыть      Esc · назад", 13)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(hint)
@@ -437,6 +438,10 @@ func _show(which: String) -> void:
 # Главное меню с начала: сбрасывает страницу на выбор режима (после «Выйти в меню»)
 func show_main() -> void:
 	_show("main")
+
+func after_retry() -> void:
+	_refresh_saves()
+	_navigation.enter(_pages)
 
 func _refresh_saves() -> void:
 	for c in _save_list.get_children():

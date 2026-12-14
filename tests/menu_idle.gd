@@ -50,13 +50,29 @@ func _run() -> void:
 		_expect(true)
 	menu._show("plan")
 	_expect(false)
-	menu.show_lobby(true, "")
-	_expect(false)
-	menu._back()
-	_expect(false)
+	menu._show("coop")
+	_expect(true)
+	# Локальный порт не отвечает. Проверяем ожидание, отмену и тайм-аут без внешней сети.
+	var sink := PacketPeerUDP.new()
+	assert(sink.bind(0, "127.0.0.1") == OK)
+	menu._join_ip.text = "127.0.0.1"
+	menu._join_port.text = str(sink.get_local_port())
+	for cancel in [true, false]:
+		menu._join_btn.pressed.emit()
+		_expect(true)
+		assert(game.net.is_client() and game.net.is_processing() and menu._coop_back.has_focus())
+		if cancel:
+			menu._back()
+		else:
+			game.net._join_deadline = Time.get_ticks_msec()
+			await process_frame
+			await process_frame
+		_expect(true)
+		assert(game.net.is_solo() and menu._join_btn.has_focus())
+	sink.close()
 	menu._back()
 	_expect(true)
-	game.join_dialog.request("localhost", 1234, true)
+	game.join_dialog.popup_centered()
 	_expect(false)
 	await process_frame
 	game.join_dialog.get_cancel_button().pressed.emit()

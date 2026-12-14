@@ -55,11 +55,15 @@ In co-op, guests see the host’s choice. Older hosts show generic labels. Older
 
 Returning from a flight adds one entry to the log and pauses the campaign clock. Choose **Save and pause** to write progress to disk. **Back** opens the campaign list without saving. Returning also resets double speed. The game saves automatically after a crash and when a campaign ends. You can retry a failed write without logging another flight. A completed campaign allows no further departures.
 
+If you have unsaved changes, you can save before switching campaigns, starting a standalone game or [quitting](docs/menus/quit-en.jpg). **Esc** cancels the switch. To revert to your last save in the same slot, choose **Load Saved Version**. This discards changes since that save.
+
 Loading a renamed copy gives it a separate save slot and journal. Saving keeps both the original and the manual copy intact.
 
 ## Joining a co-op game
 
 When both players update, the host automatically compresses state updates and splits large ones into smaller packets. A missing packet does not hold up the next update. Older builds still use the previous format.
+
+To invite a friend into your current flight, open [**F1**](docs/menus/session-en.jpg) and choose **Host in current seat**. Share the port shown in that panel. To change connections, choose **Leave co-op** first. Hosting a separate game from the main menu prompts you to save any campaign changes.
 
 When you join from the co-op menu or **F1** with unsaved campaign progress, choose **Save and Join** or **Cancel**. A failed save leaves you in the local game. Wait in the lobby for the host to send the world and assign your seat. If the connection fails or the host leaves, you return to the lobby. You can stay connected for consecutive flights.
 

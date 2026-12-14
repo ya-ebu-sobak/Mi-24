@@ -728,9 +728,6 @@ msgstr "Cancel"
 msgid "Сохранить кампанию перед подключением к другой игре?"
 msgstr "Save your campaign before joining another game?"
 
-msgid "Запись не удалась. Повторите попытку или отмените подключение."
-msgstr "Save failed. Try again or cancel joining."
-
 msgid "Отменить подключение"
 msgstr "Cancel connection"
 
@@ -991,3 +988,42 @@ msgstr "Arrows and Enter · Tab for the list"
 
 msgid "%.3f° с. ш.   %.3f° в. д."
 msgstr "%.3f° N   %.3f° E"
+
+msgid "Не сохранять"
+msgstr "Don't save"
+
+msgid "Сохранить кампанию перед выходом?"
+msgstr "Save your campaign before quitting?"
+
+msgid "Сохранить и выйти"
+msgstr "Save and Quit"
+
+msgid "Загрузить с диска? Изменения после последней записи будут потеряны."
+msgstr "Load the saved version? Changes since your last save will be lost."
+
+msgid "Загрузить с диска"
+msgstr "Load Saved Version"
+
+msgid "Сохранить текущую кампанию перед загрузкой другой?"
+msgstr "Save your current campaign before loading another one?"
+
+msgid "Сохранить и загрузить"
+msgstr "Save and Load"
+
+msgid "Сохранить кампанию перед отдельной игрой?"
+msgstr "Save your campaign before starting a standalone game?"
+
+msgid "Сохранить и продолжить"
+msgstr "Save and Continue"
+
+msgid "Сохранить текущую кампанию перед созданием новой?"
+msgstr "Save your current campaign before creating a new one?"
+
+msgid "Сохранить и создать"
+msgstr "Save and Create"
+
+msgid "Сохранить кампанию перед созданием совместной игры?"
+msgstr "Save your campaign before hosting a co-op game?"
+
+msgid "Не удалось сохранить. Попробуйте ещё раз."
+msgstr "Could not save. Please try again."

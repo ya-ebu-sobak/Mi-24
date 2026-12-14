@@ -30,6 +30,33 @@ func theme() -> Theme:
 	result.set_icon("unchecked", "CheckBox", ImageTexture.create_from_image(box))
 	return result
 
+# Окно использует ту же обводку фокуса, что и меню. Кнопки не сливаются
+# с заголовком и текстом вопроса ни в одном из двух переводов.
+func dialog_theme() -> Theme:
+	var result := theme()
+	var base := ThemeDB.get_default_theme()
+	var frame := base.get_stylebox("embedded_border", "Window").duplicate() as StyleBoxFlat
+	frame.bg_color = Color("24373b")
+	frame.set_corner_radius_all(6)
+	frame.shadow_color = Color(0, 0, 0, 0.52)
+	frame.shadow_size = 14
+	result.set_stylebox("embedded_border", "Window", frame)
+	result.set_stylebox("embedded_unfocused_border", "Window", frame)
+	var panel := StyleBoxFlat.new()
+	panel.bg_color = Color("1b272a")
+	panel.set_content_margin_all(16)
+	result.set_stylebox("panel", "AcceptDialog", panel)
+	result.set_constant("buttons_separation", "AcceptDialog", 12)
+	for state in ["normal", "hover", "pressed", "hover_pressed"]:
+		var button := base.get_stylebox(state, "Button").duplicate() as StyleBoxFlat
+		button.content_margin_left = 14
+		button.content_margin_right = 14
+		button.content_margin_top = 8
+		button.content_margin_bottom = 8
+		button.bg_color = Color("31464a") if state == "normal" else Color("426468")
+		result.set_stylebox(state, "Button", button)
+	return result
+
 func change(next: String, focus: Control, pages: Dictionary) -> void:
 	if page == next:
 		return
@@ -80,16 +107,19 @@ func _reveal(item) -> void:
 func scroll_log(code: Key) -> bool:
 	if page != "log" or not journal.is_visible_in_tree():
 		return false
-	var step := int(journal.size.y * 0.9)
+	return scroll_page(journal, code)
+
+static func scroll_page(panel: ScrollContainer, code: Key) -> bool:
+	var step := int(panel.size.y * 0.9)
 	match code:
 		KEY_PAGEUP:
-			journal.scroll_vertical -= step
+			panel.scroll_vertical -= step
 		KEY_PAGEDOWN:
-			journal.scroll_vertical += step
+			panel.scroll_vertical += step
 		KEY_HOME:
-			journal.scroll_vertical = 0
+			panel.scroll_vertical = 0
 		KEY_END:
-			journal.scroll_vertical = int(journal.get_v_scroll_bar().max_value)
+			panel.scroll_vertical = int(panel.get_v_scroll_bar().max_value)
 		_:
 			return false
 	return true

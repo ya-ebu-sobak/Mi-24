@@ -4,6 +4,13 @@ extends SceneTree
 # tmp=$(mktemp -d) && XDG_DATA_HOME="$tmp" MI24_TEST_DIR="$tmp" godot --headless --quit-after 10 -s tests/save_integrity.gd
 const Campaign = preload("res://campaign.gd")
 
+# Тестовая запись в журнал позволяет проверить откат, не запуская мир.
+class Session extends "res://campaign.gd":
+	func record_outcome(_targets, _totals: Dictionary = {}) -> int:
+		state.sorties += 1
+		log_event("Итог вылета")
+		return 1
+
 func _initialize() -> void:
 	var profile := OS.get_environment("MI24_TEST_DIR")
 	if profile.is_empty() or not OS.get_user_data_dir().begins_with(profile + "/") or not Campaign.list_saves().is_empty():
@@ -29,6 +36,7 @@ func _initialize() -> void:
 	_write(manual, first)
 	var imported := Campaign.new()
 	assert(imported.load_save("copy") and imported.has_unsaved_changes())
+	assert(imported.load_save("copy", true) and imported.has_unsaved_changes())
 	var other := imported.save_name()
 	assert(other != slot and not Campaign.list_saves().has(other))
 	imported.log_event("Копия")
@@ -41,10 +49,28 @@ func _initialize() -> void:
 	assert(DirAccess.remove_absolute(manual) == OK)
 	assert(DirAccess.remove_absolute(Campaign.SAVE_DIR + "/" + other + ".json") == OK)
 	assert(not c.has_unsaved_changes())
+	# Отмена после ошибки оставляет вылет открытым и журнал на диске целым.
+	var live := Session.new()
+	assert(live.load_save(slot))
+	live.sortie_pending = true
+	var live_state := live.state
 	assert(DirAccess.make_dir_absolute(path + ".tmp") == OK)
+	for i in 2:
+		assert(not live.save_before_leaving(null, {}))
+		assert(is_same(live.state, live_state) and live.state.sorties == 2)
+		assert(live.sortie_pending and live.last_losses == 0)
+		assert(FileAccess.get_file_as_string(original_log) == "original")
+		assert(FileAccess.get_file_as_string(path) == second)
 	assert(not c.save())
 	assert(FileAccess.get_file_as_string(path) == second)
 	assert(DirAccess.remove_absolute(path + ".tmp") == OK)
+	assert(live.save_before_leaving(null, {}) and not live.sortie_pending)
+	assert(live.last_losses == 1 and live.state.sorties == 3)
+	assert(live.save_before_leaving(null, {}) and live.state.sorties == 3)
+	assert(FileAccess.get_file_as_string(original_log).count("Итог вылета") == 1)
+	assert(live.load_save(slot) and live.log_text().count("Итог вылета") == 1)
+	_write(path, second)
+	_write(path + ".bak", first)
 	# Корректный JSON с повреждённым составом не должен вытеснить рабочую копию.
 	var damaged: Dictionary = JSON.parse_string(second)
 	for units in [null, {}, [null], [{}], [{"uid": [], "kind": "truck", "alive": true}],
@@ -99,6 +125,7 @@ func _initialize() -> void:
 	assert(FileAccess.get_file_as_string(path) == future)
 	assert(FileAccess.get_file_as_string(path + ".bak") == first)
 	_write(path, "{")
+	assert(c.load_save(slot, true) and c.state.sorties == 0 and c.has_unsaved_changes())
 	assert(c.load_save(slot) and c.state.sorties == 0)
 	assert(c.save())
 	assert(FileAccess.get_file_as_string(path + ".bak") == first)

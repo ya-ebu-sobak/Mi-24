@@ -41,6 +41,7 @@ run_check() {
 MI24_TEST=1 run_check campaign CAMPAIGN_OK
 run_check factions FACTIONS_OK
 run_check save_integrity SAVE_OK
+run_check campaign_guard GUARD_OK
 run_check training_flights TRAINING_OK
 run_check training_flights TRAINING_OK --training-flights
 run_check training_traffic TRAFFIC_OK
@@ -55,6 +56,7 @@ run_check planning_return PLANNING_RETURN_OK
 run_check snapshot_transport SNAPSHOT_OK
 run_check menu_navigation NAVIGATION_OK
 run_check menu_idle IDLE_OK
+run_check settings_panel SETTINGS_OK
 run_check lobby_fields LOBBY_FIELDS_OK
 run_check coop_lobby LOBBY_OK
 run_check delete_campaign DELETE_OK

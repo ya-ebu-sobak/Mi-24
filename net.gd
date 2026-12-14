@@ -76,6 +76,8 @@ signal campaign_changed()          # клиент: применена дельт
 var mode := Mode.SOLO
 var role: int = Roles.Seat.PILOT   # роль локального игрока (на хосте/клиенте)
 var state := State.OFF
+var session_ip := ""
+var session_port := 0
 var status := "Кооп: одиночная игра"
 var sim                            # sim.gd, выставляет net.step
 var view                           # view.gd, для звука событий на клиенте (пуш/пушка)
@@ -135,9 +137,10 @@ func host_game(port: int, seat: int = Roles.Seat.PILOT) -> bool:
 		return false
 	multiplayer.multiplayer_peer = peer
 	mode = Mode.HOST
+	session_port = peer.host.get_local_port()
 	role = seat
 	state = State.HOSTING
-	status = tr("Кооп: хост (%s), порт %d — ждём напарника") % [_seat_name(seat), port]
+	status = tr("Кооп: хост (%s), порт %d — ждём напарника") % [_seat_name(seat), session_port]
 	_apply_role_flags()
 	state_changed.emit()
 	return true
@@ -151,6 +154,8 @@ func join_game(ip: String, port: int) -> void:
 		return
 	multiplayer.multiplayer_peer = peer
 	mode = Mode.CLIENT
+	session_ip = ip
+	session_port = port
 	role = Roles.Seat.GUNNER   # место назначит хост (событие "w") — хостит пилот или стрелок
 	state = State.CONNECTING
 	_join_deadline = Time.get_ticks_msec() + JOIN_TIMEOUT_MS
@@ -170,6 +175,8 @@ func leave() -> void:
 		return
 	_close_peer()
 	mode = Mode.SOLO
+	session_ip = ""
+	session_port = 0
 	role = Roles.Seat.PILOT
 	state = State.OFF
 	status = "Кооп: одиночная игра"
