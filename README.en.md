@@ -82,6 +82,14 @@ Choose **Watch in 3D** on either pilot’s card. If the plane is parked, you’l
 
 With the layer enabled, you can see the planes within 2.6 km during a campaign flight. They follow the campaign clock. Each player can opt in separately. To enable the layer at startup, including as a co-op guest, run `Mi24.exe -- --training-flights`.
 
+### Road trip
+
+Press **T** in planning and choose **Road trip** below the schedule. The [shuttle](docs/countryside/shuttle-en.jpg) starts in view just before a bridge. The playback controls are the same as for training flights.
+
+- Press **M** or choose **Route**. Pick the shuttle, [parcel van](docs/countryside/parcel.jpg) or [service truck](docs/countryside/service.jpg). Choose two of the 27 stops in the lists, or click a start and a finish on the map. Dashed roads are too steep for the selected vehicle.
+- Click a road to close it. The [map](docs/countryside/bypass-en.jpg) shows the detour, distance and travel time. Click again to reopen the road. **Add detour** closes the middle section of the current route.
+- **Watch in 3D** starts the new trip from zero. **Esc** cancels edits or returns from playback to planning. Closures only affect the preview. Campaign time, supplies and saves stay unchanged.
+
 ## Terrain detail
 
 **Terrain detail** adds [fields and rocky slopes](docs/planning/fields.jpg) and softens the [waterline](docs/planning/shore.jpg). On the regular map it also adds [house façades](docs/countryside/house.jpg), [evergreens](docs/countryside/pine.jpg) and [road markings](docs/countryside/road.jpg). [Hillside homes](docs/countryside/hill.jpg) place windows and doors according to the slope. Lane markings continue over [bridges](docs/countryside/bridge.jpg) and break at [junctions](docs/countryside/junction.jpg).

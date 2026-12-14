@@ -81,6 +81,7 @@ var plan_launch_button: Button
 var plan_speed_button: Button
 const Training = preload("res://training_flights.gd")
 signal preview_requested(pilot: int)
+signal road_requested
 signal region_activity_changed()
 var training: Training
 var training_toggle: CheckButton
@@ -702,6 +703,7 @@ func _toggle_training(on: bool) -> void:
 	if on and training == null:
 		training = Training.new()
 		training.preview_requested.connect(preview_requested.emit)
+		training.road_requested.connect(road_requested.emit)
 		_chart_row.add_child(training)
 		if training.is_node_ready():
 			training.update_clock(float(plan_map.state.get("war_clock", 0.0)))

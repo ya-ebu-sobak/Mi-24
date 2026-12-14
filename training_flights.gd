@@ -1,6 +1,8 @@
 extends VBoxContainer
 
 signal preview_requested(pilot: int)
+signal road_requested
+var road := Button.new()
 
 const Route = preload("res://training_route.gd")
 const FIELDS := Route.FIELDS
@@ -26,6 +28,12 @@ func _ready() -> void:
 	_clock = _label(header, "", 16, Color("b1c7c9"))
 	for i in PILOTS.size():
 		_cards.append(_card(i))
+	road.text = "Маршрут по дорогам"
+	road.tooltip_text = "Выбрать маршрут и посмотреть поездку в 3D"
+	road.custom_minimum_size.y = 34
+	road.add_theme_font_size_override("font_size", 15)
+	road.pressed.connect(road_requested.emit)
+	add_child(road)
 	update_clock(0.0)
 
 func _label(parent: Node, value: String, points: int, tint: Color) -> Label:

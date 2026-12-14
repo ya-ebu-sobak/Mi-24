@@ -87,6 +87,7 @@ func _ready() -> void:
 	add_child(traffic)
 	menu.visibility_changed.connect(traffic.clear)
 	menu.preview_requested.connect(_watch_flight)
+	menu.road_requested.connect(_watch_flight.bind(0, true))
 	menu.retry_save.reparent(view.hud, false)
 	menu.retry_save.pressed.connect(_retry_save)
 	join_dialog = preload("res://campaign_guard.gd").new()
@@ -702,10 +703,10 @@ func campaign_return_to_planning() -> void:
 var _menu_t := 0.0                 # накопитель: карта/журнал в меню обновляются 5 раз/с
 var _ff_acc := 0.0                 # накопитель ускорения войны (этап 7): 64 такта/с реального времени
 
-func _watch_flight(i: int) -> void:
+func _watch_flight(i: int, road := false) -> void:
 	if watch != null or not menu.plan_open or not menu.training or not menu.visible:
 		return
-	watch = preload("res://training_watch.gd").new()
+	watch = preload("res://courier/watch.gd").new() if road else preload("res://training_watch.gd").new()
 	add_child(watch)
 	watch.closed.connect(func(): watch = null)
 	_idle.bind_watch(watch)
