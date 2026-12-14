@@ -42,6 +42,8 @@ var _inspect_30 := Button.new()
 var _previous: Button
 var balkans
 var _balkans_button := Button.new()
+var arena
+var _arena_button := Button.new()
 var _plan_region := Button.new()
 var _pages := {}
 var _navigation := preload("res://menu_navigation.gd").new()
@@ -113,6 +115,7 @@ func _ready() -> void:
 	panel.add_child(root)
 	root.add_child(_build_main())
 	_balkans_button.pressed.connect(_open_region.bind(center))
+	_arena_button.pressed.connect(_open_arena.bind(center))
 	root.add_child(_build_coop())
 	root.add_child(_build_campaign())
 	root.add_child(_build_map())
@@ -168,7 +171,15 @@ func _build_main() -> VBoxContainer:
 	_inspect_30.pressed.connect(_inspect_aircraft.bind(Aircraft.Id.SU30))
 	aircraft_row.add_child(_inspect_30)
 	v.add_child(aircraft_row)
-	v.add_child(btn("Случайная битва", func(): _select(Mode.BATTLE, "")))
+	var flights := HBoxContainer.new()
+	flights.add_theme_constant_override("separation", 10)
+	var battle := btn("Случайная битва", func(): _select(Mode.BATTLE, ""))
+	battle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	flights.add_child(battle)
+	_arena_button.text = "Воздушная арена"
+	_arena_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	flights.add_child(_arena_button)
+	v.add_child(flights)
 	var worlds := HBoxContainer.new()
 	worlds.add_theme_constant_override("separation", 10)
 	var campaign := btn("Кампания…", func(): _show("camp"))
@@ -193,6 +204,22 @@ func _build_main() -> VBoxContainer:
 	language.item_selected.connect(_change_language)
 	v.add_child(language)
 	return v
+
+# Мир арены создаём по запросу и освобождаем при возврате в меню.
+func _open_arena(center: Control) -> void:
+	if arena or not _arena_button.is_visible_in_tree():
+		return
+	arena = load("res://arena/arena.gd").new()
+	arena.activity_changed.connect(region_activity_changed.emit)
+	arena.closed.connect(func():
+		arena = null
+		center.show()
+		if _arena_button.is_visible_in_tree():
+			_arena_button.grab_focus()
+		region_activity_changed.emit())
+	center.hide()
+	add_child(arena)
+	region_activity_changed.emit()
 
 # Не загружаем карту, шейдеры и рельеф при обычном запуске игры.
 func _open_region(center: Control, planning := false) -> void:
@@ -436,6 +463,8 @@ func _back() -> void:
 		_show(_navigation.PARENT[page])
 
 func _show(which: String) -> void:
+	if arena:
+		arena.close()
 	if balkans and balkans.planning:
 		balkans.close()
 	_navigation.change(which, get_viewport().gui_get_focus_owner(), _pages)

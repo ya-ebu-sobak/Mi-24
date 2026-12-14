@@ -1123,3 +1123,147 @@ msgstr "Choose a location to explore in 3D"
 
 msgid "К карте  [Esc]"
 msgstr "Back to map  [Esc]"
+
+msgid "Воздушная арена"
+msgstr "Air arena"
+
+msgid "Три касания импульсом дают очко команде. Возврат в полёт через 2,5 секунды. Итоги при выходе."
+msgstr "Three pulse hits earn your team a point. Rejoin after 2.5 seconds. See results when you leave."
+
+msgid "Синие"
+msgstr "Blue"
+
+msgid "Янтарные"
+msgstr "Amber"
+
+msgid "Темп ботов"
+msgstr "AI pace"
+
+msgid "Обычный"
+msgstr "Normal"
+
+msgid "Высокий"
+msgstr "Fast"
+
+msgid "Неуязвимость игроков"
+msgstr "Invulnerable players"
+
+msgid "Лететь за синих"
+msgstr "Fly for Blue"
+
+msgid "Наблюдать"
+msgstr "Spectate"
+
+msgid "Число пилотов включает игрока."
+msgstr "The pilot count includes you."
+
+msgid "Tab или A    Сменить камеру\nR или X    Скорость от ×1 до ×8\nH    Скрыть интерфейс"
+msgstr "Tab or A    Switch camera\nR or X    Speed from ×1 to ×8\nH    Hide the HUD"
+
+msgid "WASD, стрелки, мышь или стик    Полёт\nПробел, правая кнопка мыши или A    Импульс\nShift или X    Ускорение\nCtrl или Y    Тормоз\nC    Вид назад     H    Скрыть интерфейс"
+msgstr "WASD, arrows, mouse drag or stick    Fly\nSpace, right mouse button or A    Pulse\nShift or X    Boost\nCtrl or Y    Brake\nC    Look back     H    Hide the HUD"
+
+msgid "Выйти и посмотреть итог"
+msgstr "Leave and see results"
+
+msgid "Итоги полёта"
+msgstr "Flight results"
+
+msgid "Очки"
+msgstr "Points"
+
+msgid "Потери"
+msgstr "Losses"
+
+msgid "Серия"
+msgstr "Best streak"
+
+msgid "Импульсы"
+msgstr "Pulses"
+
+msgid "Касания"
+msgstr "Hits"
+
+msgid "  (вы)"
+msgstr "  (you)"
+
+msgid "Ещё раз"
+msgstr "Fly again"
+
+msgid "Сменить условия"
+msgstr "Change settings"
+
+msgid "В главное меню"
+msgstr "Main menu"
+
+msgid "Импульс"
+msgstr "Pulse"
+
+msgid "Ускорение"
+msgstr "Boost"
+
+msgid "Неуязвимость"
+msgstr "Invulnerable"
+
+msgid "Стик  Полёт     A  Импульс     X  Ускорение     Y  Тормоз     B  Меню"
+msgstr "Stick  Fly     A  Pulse     X  Boost     Y  Brake     B  Menu"
+
+msgid "WASD  Полёт     Пробел  Импульс     Shift  Ускорение     Ctrl  Тормоз     Esc  Меню"
+msgstr "WASD  Fly     Space  Pulse     Shift  Boost     Ctrl  Brake     Esc  Menu"
+
+msgid "Возврат на старт"
+msgstr "Rejoining"
+
+msgid "Край арены · авторазворот"
+msgstr "Arena boundary · auto turn"
+
+msgid "Импульс действует вблизи"
+msgstr "Pulse affects nearby rivals"
+
+msgid "A  Камера     X  Скорость     Y  Состав     B  Меню"
+msgstr "A  Camera     X  Speed     Y  Roster     B  Menu"
+
+msgid "Tab  Камера     R  Скорость     I  Состав     Esc  Меню"
+msgstr "Tab  Camera     R  Speed     I  Roster     Esc  Menu"
+
+msgid "Манёвр"
+msgstr "Action"
+
+msgid "Запас"
+msgstr "Boost"
+
+msgid "К центру"
+msgstr "Inbound"
+
+msgid "По дуге"
+msgstr "Arc"
+
+msgid "Поворот"
+msgstr "Turning"
+
+msgid "Возврат"
+msgstr "Rejoin"
+
+msgid "Очко команде"
+msgstr "Team point"
+
+msgid "Касание"
+msgstr "Pulse hit"
+
+msgid "Вид самолёта"
+msgstr "Aircraft style"
+
+msgid "Число пилотов"
+msgstr "Pilot count"
+
+msgid "Меняет только внешний вид самолёта."
+msgstr "Affects the look of the aircraft only."
+
+msgid "Спорт"
+msgstr "Sport"
+
+msgid "Классика"
+msgstr "Classic"
+
+msgid "Мотопланёр"
+msgstr "Motor glider"

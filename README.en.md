@@ -16,6 +16,25 @@ To join a co-op game, enter the host address and a port from **1** to **65535**.
 
 The Windows build includes the height grid and campaign map background. When running from source, the game generates both as needed. To prepare them in advance, run `godot --headless -s res://tools/bake_heights.gd` after import.
 
+## Air arena
+
+Choose [Air arena](docs/arena/setup-en.jpg) in the main menu. Each team has one to four pilots. Blue includes your seat. Choose an aircraft style for each team, the AI pace, and whether players are invulnerable. All three styles fly the same way.
+
+- **Fly for Blue**. A [pulse](docs/arena/bank-en.jpg) affects nearby rivals. The third hit on the same aircraft earns a point for your team. Pilots rejoin after 2.5 seconds. Your aircraft turns back automatically at the edge of the lake. There are no capture zones, time limits or score limits.
+- **Spectate**. Both teams fly under AI control. Press **Tab** to cycle between the [overview](docs/arena/overview-en.jpg) and each pilot. **R** changes the speed from ×1 to ×8. **I** toggles the roster. On a controller use **A**, **X** and **Y**, respectively.
+- **Esc** or **B** opens the pause menu. Choose **Leave and see results** to see your [flight statistics](docs/arena/results-en.jpg). Play again or change the settings. The arena leaves campaign time and saves untouched.
+
+The [island ferry](docs/arena/shore.jpg) and road traffic follow the arena clock. They stop while paused.
+
+| Action | Keyboard or mouse | Controller |
+| --- | --- | --- |
+| Turn and climb or descend | WASD, arrow keys or drag with the left button | Left stick or D-pad |
+| Pulse | Space or right button | A |
+| Boost | Shift | X |
+| Brake | Ctrl | Y |
+| Look back | C | RB |
+| Hide HUD | H | Back |
+
 ## Explore the Balkans
 
 Choose **Balkans · 3D view** in the main menu to start above the [Bay of Kotor](docs/balkans/kotor-en.jpg). Press **M** and click a spot on the [map](docs/balkans/atlas-en.jpg). Keys **1–8** take you to eight views, including [Split](docs/balkans/split.jpg) and the [Alps](docs/balkans/alps.jpg).
