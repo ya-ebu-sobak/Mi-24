@@ -302,6 +302,27 @@ msgstr "Reset"
 msgid "ВЫЛЕТ"
 msgstr "FLY"
 
+msgid "Стартовые условия"
+msgstr "Starting conditions"
+
+msgid "Равный старт"
+msgstr "Even start"
+
+msgid "Сильная экономика"
+msgstr "Stronger economy"
+
+msgid "Больше территории"
+msgstr "More territory"
+
+msgid "Малая территория"
+msgstr "Compact territory"
+
+msgid "Большой резерв"
+msgstr "Large reserves"
+
+msgid "Трудный старт"
+msgstr "Difficult start"
+
 msgid "Ползунки усиления — меняют стартовый мир, а не формулы:"
 msgstr "Adjust the starting conditions without changing the rules:"
 
@@ -1063,3 +1084,42 @@ msgstr "Could not load the model. Check the original file in the assets folder."
 
 msgid "Для исходной модели положите файл в папку игры по этому пути"
 msgstr "To view the original model, place the file at this path in the game folder"
+
+msgid "Найти город   [Ctrl+F]"
+msgstr "Find city   [Ctrl+F]"
+
+msgid "Поиск города"
+msgstr "Find a city"
+
+msgid "Название на русском или английском"
+msgstr "Name in English or Russian"
+
+msgid "↑ ↓  Выбрать     Enter  Открыть"
+msgstr "↑ ↓  Select     Enter  Open"
+
+msgid "Ничего не найдено. Измените запрос."
+msgstr "No matches. Try a different name."
+
+msgid "Предыдущая страница"
+msgstr "Previous page"
+
+msgid "Следующая страница"
+msgstr "Next page"
+
+msgid "Назад к карте  [Esc]"
+msgstr "Back to map  [Esc]"
+
+msgid "Балканы 3D"
+msgstr "Balkans 3D"
+
+msgid "Карта и пейзажи Балкан. Просмотр не меняет кампанию."
+msgstr "Explore the Balkans map and scenery without changing the campaign."
+
+msgid "К карте  [M / Esc]"
+msgstr "Back to map  [M / Esc]"
+
+msgid "Выберите место для просмотра в 3D"
+msgstr "Choose a location to explore in 3D"
+
+msgid "К карте  [Esc]"
+msgstr "Back to map  [Esc]"

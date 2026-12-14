@@ -756,7 +756,8 @@ func _lost_return() -> void:
 # Планирование: такты ускорения (этап 7, «＋ ускорить» ×2…×64) и обновление
 # карты/сводки 5 раз/с; вызывается из _process
 func _plan_tick(d: float) -> void:
-	if menu == null or not menu.plan_open or campaign == null or net.is_client() or not campaign.war_over().is_empty():
+	# Географический обзор сохраняет выбранную скорость и долю текущего такта.
+	if menu == null or not menu.plan_open or menu.balkans or campaign == null or net.is_client() or not campaign.war_over().is_empty():
 		return
 	var mult: int = menu.ff_mult if menu.ff_mult > 1 else 0
 	if mult > 0:

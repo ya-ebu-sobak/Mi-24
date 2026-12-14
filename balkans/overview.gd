@@ -8,23 +8,12 @@ const IMAGE_PATH := "res://balkans/data/overview.png"
 var _background: Texture2D
 var _requested := false
 var _failed := false
+const Journey = preload("res://balkans/journey.gd")
 const BOUNDS := preload("res://balkans/relief.gd").BOUNDS
 const ASPECT := 20.0 * cos(deg_to_rad(42.0)) / 15.0
 const INK := Color("122f3b")
 const PAPER := Color("fff6e5")
-const CITIES := {
-	"Вена": Vector2(16.37, 48.21),
-	"Будапешт": Vector2(19.04, 47.50),
-	"Загреб": Vector2(15.98, 45.81),
-	"Белград": Vector2(20.46, 44.81),
-	"Бухарест": Vector2(26.10, 44.43),
-	"Сараево": Vector2(18.41, 43.86),
-	"Сплит": Vector2(16.44, 43.51),
-	"София": Vector2(23.32, 42.70),
-	"Тирана": Vector2(19.82, 41.33),
-	"Стамбул": Vector2(28.98, 41.01),
-	"Афины": Vector2(23.73, 37.98),
-}
+var _layout := preload("res://balkans/labels.gd").new()
 # Долгота, широта и угол подписи на карте.
 const SEAS := {
 	"Адриатика": Vector3(15.74, 42.76, 32),
@@ -40,8 +29,8 @@ const RANGES := {
 var _location := BOUNDS.get_center()
 var _heading := 0.0
 var _marker: Node2D
+var prefer_pin := false
 var cursor := preload("res://balkans/pin.gd").new()
-var _layout_at := Vector2(-100, -100)
 
 func _ready() -> void:
 	focus_mode = FOCUS_ALL
@@ -56,6 +45,7 @@ func _ready() -> void:
 	add_child(_marker)
 	_marker.draw.connect(_draw_marker)
 	add_child(cursor)
+	cursor.visibility_changed.connect(_pin_changed)
 	cursor.reset(_location)
 	resized.connect(_place_marker)
 	_place_marker()
@@ -83,11 +73,14 @@ static func _load_image(tree: SceneTree, chart_ref: WeakRef) -> void:
 	if chart:
 		chart._background = texture
 		chart._failed = texture == null
-		chart._marker.visible = texture != null
+		chart._marker.visible = texture != null and not (chart.prefer_pin and chart.cursor.visible)
 		chart.queue_redraw()
 
 func set_view(lonlat: Vector2, heading_degrees: float) -> void:
-	_location = lonlat.clamp(BOUNDS.position, BOUNDS.end)
+	var next := lonlat.clamp(BOUNDS.position, BOUNDS.end)
+	if next != _location:
+		_location = next
+		_layout.select_near(next)
 	_heading = heading_degrees
 	cursor.reset(_location)
 	_place_marker()
@@ -143,13 +136,31 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	# Не выбираем точку случайным щелчком по заглушке во время загрузки.
 	if _background and _has_point(point):
-		set_view(location_at(point), _heading)
+		# Координаты края карты нужны для сетки. Ограничиваем только выбор,
+		# чтобы метка совпадала с камерой и с указателем клавиатуры.
+		var target := location_at(point)
+		target.y = Journey.latitude(target.y, BOUNDS)
+		target.x = Journey.longitude(target.x, target.y, BOUNDS)
+		set_view(target, _heading)
 		picked.emit(_location)
 		accept_event()
+
+func show_pin(point: Vector2) -> void:
+	cursor.point = point
+	cursor.show()
+	_place_cursor()
 
 func _place_cursor() -> void:
 	cursor.position = point_for(cursor.point)
 	cursor.queue_redraw()
+	_pin_changed()
+
+func _pin_changed() -> void:
+	# В справочнике булавка обозначает само место, поэтому второй знак не нужен.
+	if prefer_pin:
+		_marker.visible = _background != null and not cursor.visible
+	if _layout.cover(cursor.obstacles()):
+		queue_redraw()
 
 func _place_marker() -> void:
 	if not _marker:
@@ -160,8 +171,7 @@ func _place_marker() -> void:
 	_marker.rotation_degrees = _heading
 	_marker.scale = Vector2.ONE * clampf(map_rect().size.x / 720.0, 0.84, 1.26)
 	# Поворот стрелки не требует перерисовки подписей.
-	if _layout_at.distance_squared_to(_marker.position) > 9:
-		_layout_at = _marker.position
+	if not _layout.frame.has_area() or _layout.arrow.get_center().distance_squared_to(_marker.position) > 9:
 		queue_redraw()
 
 func _draw_marker() -> void:
@@ -184,57 +194,62 @@ func _draw() -> void:
 	draw_texture_rect(_background, rect, false)
 	if has_focus():
 		draw_rect(rect.grow(3.0), Color("8fe5de"), false, 2.0)
-	var pt := clampi(roundi(rect.size.x * 0.020), 13, 19)
-	_grid(rect, maxi(10, pt - 4))
-	_names(SEAS, pt - 2, Color("e6fcf6"), Color("1039529e"))
-	_names(RANGES, pt - 1, Color("4e4d34"), Color("fff4dab3"))
-	for name_ru: String in CITIES:
-		var p := point_for(CITIES[name_ru])
-		var radius := pt * 0.18
-		draw_circle(p, radius + 1.4, PAPER, true, -1, true)
-		draw_circle(p, radius, INK, true, -1, true)
-		var sign := -1 if name_ru in ["Сплит", "Афины"] else 1
-		var name_local := tr(name_ru)
-		var width := _width(name_local, pt)
-		var gap := radius + 4.0
-		var delta := _marker.position - p
-		var reach := _marker.scale.x * 19.0 + 4.0
-		# Освобождаем место для стрелки, когда выбран сам город.
-		if absf(delta.y) < reach and absf(delta.x) < width + reach:
-			if absf(delta.x) > gap:
-				sign = -1 if delta.x > 0 else 1
-			gap = maxf(gap, reach + sign * delta.x)
-			if p.x + gap + width > rect.end.x:
-				sign = -1
-		var dx := sign * (width * 0.5 + gap)
-		var dy := -pt * 0.52 if name_ru == "Сплит" and sign < 0 else 0.0
-		_label(name_local, p + Vector2(dx, dy), pt, INK, Color("fff6e5ea"))
+	_grid(rect)
+	_ensure_layout(rect)
+	for item in _layout.items:
+		if item.hidden:
+			continue
+		if item.radius > 0.0:
+			var dot: Vector2 = item.dot.get_center()
+			draw_circle(dot, item.radius + 1.4, PAPER, true, -1, true)
+			draw_circle(dot, item.radius, item.face, true, -1, true)
+		if item.index >= 0 and item.selected:
+			var plate: Rect2 = item.areas[0]
+			draw_rect(plate, INK)
+			draw_rect(plate.grow(-1.0), Color("ffd98e"))
+			_label(item.text, item.center, item.pt, INK, Color("ffd98e"), 0.0, 1)
+		else:
+			_label(item.text, item.center, item.pt, item.face, item.edge, item.angle, 4 if item.index >= 0 else 3)
 
-func _grid(rect: Rect2, pt: int) -> void:
+func _grid(rect: Rect2) -> void:
 	var color := Color("123e5430")
-	var halo := Color("fff9e0d0")
 	for lon in range(15, 31, 5):
 		var p := point_for(Vector2(lon, 49))
 		draw_line(p, p + Vector2.DOWN * rect.size.y, color, 1.0, true)
-		_label("%d°" % lon, p + Vector2(0, pt), pt, INK, halo)
 	for lat in range(35, 46, 5):
 		var p := point_for(Vector2(12, lat))
 		draw_line(p, p + Vector2.RIGHT * rect.size.x, color, 1.0, true)
-		_label("%d°" % lat, p + Vector2(pt * 1.5, 0), pt, INK, halo)
+
+func _ensure_layout(rect: Rect2) -> void:
+	if _layout.frame == rect and _layout.language == TranslationServer.get_locale() \
+			and _layout.font == get_theme_default_font() and _layout.arrow.get_center().distance_squared_to(_marker.position) <= 9:
+		return
+	_layout.begin(rect, get_theme_default_font(), _marker)
+	var pt := clampi(roundi(rect.size.x * 0.020), 13, 19)
+	var small := maxi(10, pt - 4)
+	var halo := Color("fff9e0d0")
+	for lon in range(15, 31, 5):
+		_layout.feature("%d°" % lon, point_for(Vector2(lon, 49)) + Vector2(0, small), small, INK, halo)
+	for lat in range(35, 46, 5):
+		_layout.feature("%d°" % lat, point_for(Vector2(12, lat)) + Vector2(small * 1.5, 0), small, INK, halo)
+	_names(SEAS, pt - 2, Color("e6fcf6"), Color("1039529e"))
+	_names(RANGES, pt - 1, Color("4e4d34"), Color("fff4dab3"))
+	_layout.cities(self, pt)
+	_layout.cover(cursor.obstacles())
 
 func _names(names: Dictionary, pt: int, face: Color, edge: Color) -> void:
 	for name_ru: String in names:
 		var coord: Vector3 = names[name_ru]
 		var line := "\u200a".join(tr(name_ru).to_upper().split(""))
-		_label(line, point_for(Vector2(coord.x, coord.y)), pt, face, edge, coord.z)
+		_layout.feature(line, point_for(Vector2(coord.x, coord.y)), pt, face, edge, coord.z)
 
 func _width(line: String, pt: int) -> float:
 	return get_theme_default_font().get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, pt).x
 
-func _label(line: String, p: Vector2, pt: int, face: Color, edge: Color, angle := 0.0) -> void:
+func _label(line: String, p: Vector2, pt: int, face: Color, edge: Color, angle := 0.0, outline := 3) -> void:
 	var font := get_theme_default_font()
 	var base := Vector2(-_width(line, pt) * 0.5, (font.get_ascent(pt) - font.get_descent(pt)) * 0.5).round()
 	draw_set_transform(p.round(), deg_to_rad(angle))
-	draw_string_outline(font, base, line, HORIZONTAL_ALIGNMENT_LEFT, -1, pt, 3, edge)
+	draw_string_outline(font, base, line, HORIZONTAL_ALIGNMENT_LEFT, -1, pt, outline, edge)
 	draw_string(font, base, line, HORIZONTAL_ALIGNMENT_LEFT, -1, pt, face)
 	draw_set_transform(Vector2.ZERO)

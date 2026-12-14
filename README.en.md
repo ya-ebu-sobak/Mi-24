@@ -20,6 +20,9 @@ The Windows build includes the height grid and campaign map background. When run
 
 Choose **Balkans · 3D view** in the main menu to start above the [Bay of Kotor](docs/balkans/kotor-en.jpg). Press **M** and click a spot on the [map](docs/balkans/atlas-en.jpg). Keys **1–8** take you to eight views, including [Split](docs/balkans/split.jpg) and the [Alps](docs/balkans/alps.jpg).
 
+From the planning screen, choose **Balkans 3D**. Select a town or click a point on the map to [explore the surrounding terrain](docs/balkans/coast-en.jpg). Press **M** or **Esc** to return to your pin and **Esc** again to return to planning. The campaign clock pauses while you explore. Your campaign map and save stay unchanged.
+
+- Press **Ctrl+F** to [search 243 places](docs/balkans/search-en.jpg) in English or Russian. Type part of a name. Use **↑ ↓** to select a result and **PgUp** or **PgDn** to change pages. **Enter** opens the terrain in 3D. **Esc** cancels the search and restores the previous pin. On a controller, choose **Find city** and press left or right on the D-pad to change pages.
 - On the [map](docs/balkans/pin-en.jpg), use the arrow keys to move the pin. Hold **Shift** for large steps or **Ctrl** for small ones. **Enter** opens the view, **Home** clears the pin, and **Esc** returns without moving. Press **Tab** to reach the presets and the terrain detail setting.
 - Drag with the left mouse button or use the arrows to look around. Move with **WASD** and hold **Shift** to move faster. Adjust height with the wheel or **Q** and **E**.
 - Press **Space** to start or pause a flyover. **H** hides the controls. **Esc** closes the map, then returns to the main menu.
@@ -61,7 +64,9 @@ Restart the game after changing this setting. Run `Mi24.exe -- --simple-ground` 
 
 ## Campaign factions
 
-In **New campaign**, [choose Coast or Highlands](docs/planning/factions-en.jpg). Your side stays blue. The choice sets the name and emblem in [planning](docs/planning/sides-en.jpg), on the map and in the journal. The sliders set the starting conditions.
+In **New campaign**, [choose Coast or Highlands](docs/planning/factions-en.jpg). Your side stays blue. The choice sets the name and emblem in [planning](docs/planning/sides-en.jpg), on the map and in the journal.
+
+Choose your [starting conditions](docs/planning/profiles-en.jpg). **Even start** sets all three sliders to zero. **Stronger economy** and **More territory** each change a single slider. **Compact territory** gives you more factories and depots on less land. **Large reserves** trades economic strength for a larger reserve. **Difficult start** lowers all three sliders. Adjust any slider to switch to **Custom**.
 
 In co-op, guests see the host’s choice. Older hosts show generic labels. Older saves default to Coast.
 

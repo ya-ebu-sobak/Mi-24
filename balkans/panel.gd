@@ -9,6 +9,7 @@ signal back
 signal atlas
 
 const Journey = preload("res://balkans/journey.gd")
+const Places = preload("res://balkans/places.gd")
 const Overview = preload("res://balkans/overview.gd")
 const NIGHT := Color("0c1f2cf2")
 const SEA := Color("1d3946")
@@ -16,6 +17,7 @@ const TEAL := Color("8fe5de")
 const PAPER := Color("f4f7f5")
 const MUTED := Color("b9ced2")
 const SUN := Color("ffd78b")
+var planning := false
 var chrome := Control.new()
 var sheet := ColorRect.new()
 var chart := Overview.new()
@@ -27,6 +29,14 @@ var detail := Button.new()
 var locations: Array[Button] = []
 var shortcut := Button.new()
 var page_back := Button.new()
+var find_city := Button.new()
+var finder := preload("res://balkans/city_search.gd").new()
+var _side := VBoxContainer.new()
+var _return_focus: Control
+var _origin := Vector2.ZERO
+var _bearing := 0.0
+var _pin := Vector2.INF
+var _city := -1
 var home := Button.new()
 var _status := Label.new()
 var _bar := ProgressBar.new()
@@ -92,6 +102,8 @@ func _button(button: Button, caption: String, action: Callable, accent := false)
 		button.add_theme_color_override("font_" + key + "_color", NIGHT)
 	button.add_theme_color_override("font_color", NIGHT if accent else PAPER)
 	button.add_theme_color_override("font_hover_color", NIGHT if accent else Color.WHITE)
+	if accent:
+		button.add_theme_color_override("font_focus_color", NIGHT)
 	button.pressed.connect(action)
 	return button
 
@@ -114,6 +126,9 @@ func _build_top() -> void:
 	_card(chrome, Vector2(1, 0), Vector2(-22, 20), right)
 	right.add_child(_button(shortcut, "Карта  [M]", atlas.emit, true))
 	right.add_child(_button(home, "В меню  [Esc]", back.emit))
+	if planning:
+		shortcut.text = "К карте  [M / Esc]"
+		home.hide()
 
 func _build_base() -> void:
 	var dock := VBoxContainer.new()
@@ -160,16 +175,18 @@ func _build_atlas() -> void:
 	outline.set_expand_margin_all(3)
 	outline.set_corner_radius_all(8)
 	outline.border_color = SUN
+	chart.prefer_pin = planning
 	chart.custom_minimum_size = Vector2(618, 624)
-	chart.picked.connect(picked.emit)
-	chart.resume.connect(atlas.emit)
+	chart.picked.connect(_pick_point)
+	chart.resume.connect(_resume)
 	row.add_child(chart)
-	var side := VBoxContainer.new()
+	var side := _side
 	row.add_child(side)
 	side.custom_minimum_size.x = 364
-	side.add_theme_constant_override("separation", 6)
+	side.add_theme_constant_override("separation", 4)
 	side.add_child(_label("Балканы", 30))
-	side.add_child(_label("Выберите точку на карте или один из видов", 15, MUTED))
+	var hint := "Выберите место для просмотра в 3D" if planning else "Выберите точку на карте или один из видов"
+	side.add_child(_label(hint, 15, MUTED))
 	side.add_child(_label("Стрелки и Enter · Tab к списку", 14, TEAL))
 	side.add_spacer(false)
 	for i in Journey.STOPS.size():
@@ -177,18 +194,68 @@ func _build_atlas() -> void:
 		_button(choice, "%02d      %s" % [i + 1, tr(Journey.STOPS[i][0])], visit.emit.bind(i))
 		choice.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		choice.toggle_mode = true
+		choice.custom_minimum_size.y = 38
 		side.add_child(choice)
 		locations.append(choice)
+	side.add_child(_button(find_city, "Найти город   [Ctrl+F]", open_search))
+	find_city.add_theme_color_override("font_color", TEAL)
 	side.add_spacer(false)
 	side.add_child(_label("Высоты и глубины · NOAA ETOPO 2022", 13, MUTED))
 	side.add_child(_label("Камера останавливается в 37,5 км от края карты", 13, MUTED))
 	side.add_spacer(false)
 	side.add_child(_button(detail, "", quality.emit))
-	side.add_child(_button(page_back, "К пейзажу  [Esc]", atlas.emit, true))
-	for button: Button in locations + [detail, page_back]:
+	side.add_child(_button(page_back, "К планированию  [Esc]" if planning else "К пейзажу  [Esc]", atlas.emit, true))
+	for button: Button in locations + [find_city, detail, page_back, shortcut]:
 		button.focus_mode = FOCUS_ALL
 		button.add_theme_stylebox_override("focus", outline)
+	row.add_child(finder)
+	finder.build(self, outline)
+	finder.preview.connect(_preview)
+	finder.chosen.connect(_pick_city)
+	finder.canceled.connect(_cancel_search)
 	sheet.hide()
+
+func open_search() -> void:
+	if not sheet.visible:
+		return
+	if not finder.visible:
+		_pin = chart.cursor.point if chart.cursor.visible else Vector2.INF
+		_return_focus = get_viewport().gui_get_focus_owner()
+		chart.focus_mode = FOCUS_NONE
+		_side.hide()
+	finder.start()
+
+func _preview(index: int) -> void:
+	chart.set_view(Places.point(index) if index >= 0 else _origin, _bearing)
+
+func _end_search() -> void:
+	finder.hide()
+	_side.show()
+	chart.focus_mode = FOCUS_ALL
+
+func _cancel_search() -> void:
+	_end_search()
+	chart.set_view(_origin, _bearing)
+	if is_instance_valid(_return_focus) and _return_focus.is_visible_in_tree():
+		_return_focus.grab_focus()
+	else:
+		chart.grab_focus()
+	if _pin.is_finite() and chart.has_focus():
+		chart.show_pin(_pin)
+
+func _pick_point(point: Vector2) -> void:
+	if finder.visible:
+		_end_search()
+	if not planning or point != _origin:
+		_city = -1
+	_last = -2
+	picked.emit(point)
+
+func _pick_city(index: int) -> void:
+	_end_search()
+	_city = index
+	_last = -2
+	picked.emit(Places.point(index))
 
 func _build_wait() -> void:
 	add_child(_wait)
@@ -212,7 +279,7 @@ func _build_wait() -> void:
 	_bar.show_percentage = false
 	_bar.add_theme_stylebox_override("fill", _box(TEAL, 2, 0, 0))
 	_bar.add_theme_stylebox_override("background", _box(SEA, 2, 0, 0))
-	column.add_child(_button(Button.new(), "В меню  [Esc]", back.emit))
+	column.add_child(_button(Button.new(), "К карте  [Esc]" if planning else "В меню  [Esc]", back.emit))
 
 func wait_for(caption: String, fraction: float) -> void:
 	chrome.hide()
@@ -227,19 +294,48 @@ func show_view() -> void:
 	sheet.hide()
 	chrome.show()
 
+func _resume() -> void:
+	if planning:
+		picked.emit(_origin)
+	else:
+		atlas.emit()
+
 func show_map(path: Journey, low: bool) -> void:
+	show_chart(path.location(), path.heading, path.index, low)
+
+func current_city() -> int:
+	return _city
+
+func show_places(point: Vector2, heading: float, index: int, city: int, low: bool) -> void:
+	_city = city
+	_last = -2
+	show_chart(point, heading, index, low)
+	if index < 0:
+		chart.show_pin(point)
+
+func show_chart(point: Vector2, heading: float, index: int, low: bool) -> void:
 	chrome.hide()
+	_wait.hide()
 	sheet.show()
-	chart.set_view(path.location(), path.heading)
+	_origin = point
+	_bearing = heading
+	chart.set_view(_origin, _bearing)
 	chart.grab_focus()
 	for i in locations.size():
-		locations[i].set_pressed_no_signal(path.index == i)
+		locations[i].set_pressed_no_signal(index == i)
+	set_quality(low)
+
+func set_quality(low: bool) -> void:
 	detail.text = "Детали рельефа · низкие" if low else "Детали рельефа · обычные"
 
 func update_view(path: Journey, flying: bool, clearance: float) -> void:
+	# Как и у готовых видов, после 20 км пути показываем свободный обзор.
+	if _city >= 0 and (path.index >= 0 or path.distance > 20000.0):
+		_city = -1
+		_last = -2
 	if _last != path.index:
 		_last = path.index
-		title.text = tr(path.title())
+		title.text = Places.label(_city) if _city >= 0 else tr(path.title())
 	if _was_flying != flying:
 		_was_flying = flying
 		cruise.text = "Пауза  [Пробел]" if flying else "Пролёт  [Пробел]"
