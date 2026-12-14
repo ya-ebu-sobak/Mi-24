@@ -1,8 +1,11 @@
 extends Node3D
 
 # Нос смотрит вдоль −Z. Все участники делят одну сетку на каждый силуэт.
-enum Style { SPORT, CLASSIC, CLUB }
+enum Style { SPORT, CLASSIC, CLUB, RESCUE }
 const LIVERY := preload("res://arena/livery.gdshader")
+const SPIN := 13.37
+const CABIN := preload("res://arena/cabin.gdshader")
+const BLADES := preload("res://arena/rotors.gdshader")
 const GLOW := preload("res://arena/glow.gdshader")
 const SKY := preload("res://arena/sky.gdshader")
 
@@ -12,13 +15,14 @@ var _finish: ShaderMaterial
 var _pulse: ShaderMaterial
 var _thrust := 0.0
 var _phase := 0.0
+var _rotary := false
+var _origin := 0.0
 
 func configure(team: int, number: int, hull: ArrayMesh, light: ArrayMesh) -> void:
 	if not _body:
 		_body = MeshInstance3D.new()
 		_body.name = "Shell"
 		_finish = ShaderMaterial.new()
-		_finish.shader = LIVERY
 		_body.material_override = _finish
 		add_child(_body)
 		_tail = MeshInstance3D.new()
@@ -26,17 +30,25 @@ func configure(team: int, number: int, hull: ArrayMesh, light: ArrayMesh) -> voi
 		_tail.extra_cull_margin = 0.67
 		_tail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_pulse = ShaderMaterial.new()
-		_pulse.shader = GLOW
 		_tail.material_override = _pulse
 		add_child(_tail)
 	_body.mesh = hull
-	_tail.mesh = light
-	_pulse.set_shader_parameter("size_factor", hull.get_meta(&"wake", 1.0))
+	_rotary = hull.has_meta(&"rotors")
+	var finish := CABIN if _rotary else LIVERY
+	if _finish.shader != finish:
+		_finish.shader = finish
+		_pulse.shader = BLADES if _rotary else GLOW
+	_tail.mesh = hull.get_meta(&"rotors") if _rotary else light
+	if _rotary:
+		_pulse.set_shader_parameter("gold", team == 1)
+	else:
+		_pulse.set_shader_parameter("size_factor", hull.get_meta(&"wake", 1.0))
+		_pulse.set_shader_parameter("power", 0.0)
 	_finish.set_shader_parameter("gold", team == 1)
 	_finish.set_shader_parameter("number", clampi(number, 1, 4))
 	_phase = fposmod(float(number) * 1.73, TAU)
+	_origin = _phase
 	_thrust = 0.0
-	_pulse.set_shader_parameter("power", 0.0)
 	_pulse.set_shader_parameter("phase", _phase)
 	if is_inside_tree():
 		_sky()
@@ -58,8 +70,19 @@ func _sky() -> void:
 			_finish.set_shader_parameter(key, sky.get_shader_parameter(key))
 		_finish.set_shader_parameter("clouds", true)
 
-func animate(speed_fraction: float, dt: float, boost: bool) -> void:
-	if not _pulse or dt <= 0.0:
+func animate(speed_fraction: float, dt: float, boost: bool, simulation_seconds := -1.0) -> void:
+	if not _pulse:
+		return
+	if _rotary:
+		# Угол привязан к времени симуляции, а не к системным часам.
+		var angle := (_origin + simulation_seconds * SPIN if simulation_seconds >= 0.0
+				else _phase + maxf(dt, 0.0) * SPIN)
+		var next := fposmod(angle, TAU)
+		if next != _phase:
+			_phase = next
+			_pulse.set_shader_parameter("phase", _phase)
+		return
+	if dt <= 0.0:
 		return
 	var speed := clampf(speed_fraction, 0.0, 1.0)
 	var target := 1.0 if boost else speed * 0.56
@@ -71,6 +94,7 @@ func animate(speed_fraction: float, dt: float, boost: bool) -> void:
 	_pulse.set_shader_parameter("power", _thrust)
 
 class Shape:
+	const Rescue := preload("res://arena/rescue.gd")
 	const Frames := preload("res://arena/airframes.gd")
 	# Номер поверхности в UV2.x выбирает материал в livery.gdshader.
 	# Младший бит вершины указывает сторону, старший — следующий ряд.
@@ -133,6 +157,16 @@ class Shape:
 		_style = kind
 		st.clear()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		if kind == Style.RESCUE:
+			_tube(Rescue.CABIN, 10)
+			_tube(Rescue.ROOF, 11)
+			_tube(Rescue.BOOM, 12)
+			for side in [-1.0, 1.0]:
+				_wing(Rescue.TAIL, side, 4)
+			Rescue.new().details(st)
+			var shell := _finish_hull()
+			shell.set_meta(&"rotors", Rescue.discs())
+			return shell
 		var body := BODY.duplicate()
 		var wing := WING
 		var tail := TAIL
@@ -156,11 +190,16 @@ class Shape:
 		_wing(fin, 1.0, 6)
 		if kind == Style.CLASSIC:
 			_wing(fin, -1.0, 6)
+		var mesh := _finish_hull()
+		mesh.set_meta(&"wake", wake)
+		return mesh
+
+	func _finish_hull() -> ArrayMesh:
 		st.generate_normals()
 		st.index()
 		var mesh := st.commit()
-		mesh.set_meta(&"wake", wake)
-		_hulls[kind] = mesh
+		st.clear()
+		_hulls[_style] = mesh
 		return mesh
 
 	func _vertex(p: Vector3, uv: Vector2, layer: int) -> void:
@@ -185,6 +224,8 @@ class Shape:
 					var u := float(k + (id & 1)) / COUNT
 					var angle := fposmod(u, 1.0) * TAU
 					var point := Vector3(sin(angle) * s.z, s.y + cos(angle) * s.w, s.x)
+					if layer == 10:
+						point = Rescue.cabin_point(s, angle)
 					if layer == 1 and _style != Style.SPORT:
 						# Оставляем окраску стекла в исходных координатах.
 						_vertex(_canopy(point), Vector2(point.y, point.z), layer)

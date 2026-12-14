@@ -1267,3 +1267,120 @@ msgstr "Classic"
 
 msgid "Мотопланёр"
 msgstr "Motor glider"
+
+msgid "Локальная сеть"
+msgstr "Local network"
+
+msgid "Для двоих"
+msgstr "Two players"
+
+msgid "Создать игру"
+msgstr "Host a game"
+
+msgid "Порт"
+msgstr "Port"
+
+msgid "Для доверенной сети. Один гость, без пароля."
+msgstr "Trusted networks only. One guest, no password."
+
+msgid "Оба игрока неуязвимы."
+msgstr "Both players are invulnerable."
+
+msgid "Неуязвимость выключена."
+msgstr "Invulnerability is off."
+
+msgid "Ваш адрес"
+msgstr "Your address"
+
+msgid "Адрес ведущего"
+msgstr "Host address"
+
+msgid "Начать за синих"
+msgstr "Host as Blue"
+
+msgid "Войти за янтарных"
+msgstr "Join as Amber"
+
+msgid "Введите адрес и порт ведущего. Вы займёте место бота. Правила общие, их выбирает ведущий."
+msgstr "Enter the host’s address and port. You take over an AI seat. The host sets the rules for both players."
+
+msgid "Можно войти и во время полёта."
+msgstr "You can join a flight in progress."
+
+msgid "Игра на одном компьютере. Для второго компьютера выберите адрес своей сети."
+msgstr "This PC only. To play on two PCs, select your local network address."
+
+msgid "Сообщите гостю адрес и порт. Пока его нет, за янтарных летает бот."
+msgstr "Share this address and port with your guest. An AI pilot flies for Amber until they join."
+
+msgid "Укажите локальный адрес IPv4."
+msgstr "Enter a local IPv4 address."
+
+msgid "Укажите порт от 1024 до 65535."
+msgstr "Enter a port from 1024 to 65535."
+
+msgid "Отменить"
+msgstr "Cancel"
+
+msgid "Подключение к игре…"
+msgstr "Joining the game…"
+
+msgid "Не удалось создать игру. Проверьте адрес или смените порт."
+msgstr "Could not host. Check the address or try another port."
+
+msgid "Нет ответа. Проверьте адрес, порт и версию игры. Возможно, место уже занято."
+msgstr "No reply. Check the address, port and game version. The seat may be taken."
+
+msgid "По сети"
+msgstr "Network"
+
+msgid "Не удалось подтвердить отправку итогов гостю."
+msgstr "Could not confirm receipt of the results by the guest."
+
+msgid "Меню гостя"
+msgstr "Guest menu"
+
+msgid "Янтарные 01  ·  Гость"
+msgstr "Amber 01  ·  Guest"
+
+msgid "Синие 01  ·  Вдвоём"
+msgstr "Blue 01  ·  Guest joined"
+
+msgid "Гость вышел  ·  Играет бот"
+msgstr "Guest left  ·  AI took over"
+
+msgid "Синие 01  ·  Жду гостя"
+msgstr "Blue 01  ·  Waiting for guest"
+
+msgid "Ведущий поставил игру на паузу"
+msgstr "Host paused the game"
+
+msgid "Полёт продолжается. При выходе вас сменит бот."
+msgstr "Play continues. An AI pilot takes over if you leave."
+
+msgid "Ведущий завершил полёт."
+msgstr "The host ended the flight."
+
+msgid "Связь прервалась. Показан последний известный счёт."
+msgstr "Connection lost. Showing the latest available score."
+
+msgid "Вы завершили полёт."
+msgstr "You ended the flight."
+
+msgid "Вы вышли, игра ведущего продолжается."
+msgstr "You left. The host can keep flying."
+
+msgid "У янтарных 01 учтены и полёты бота."
+msgstr "Amber 01 includes time flown by an AI pilot."
+
+msgid "Вертолёт"
+msgstr "Helicopter"
+
+msgid "Тип машины"
+msgstr "Aircraft type"
+
+msgid "Меняет только внешний вид машины."
+msgstr "Changes the aircraft’s appearance only."
+
+msgid "Отправляем итог полёта…"
+msgstr "Sending the flight results…"

@@ -29,7 +29,7 @@ run_check() {
     local frames=300
     # Число кадров без графики меняется, пока ждём загрузку или ответ второго участника.
     case "$test_name" in
-        showroom|source_models|coop_lobby|scenic|atlas_menu|atlas_search|planning_geography|arena_menu) frames=4000 ;;
+        showroom|source_models|coop_lobby|scenic|atlas_menu|atlas_search|planning_geography|arena_menu|arena_link|arena_frame|arena_session|arena_pair) frames=4000 ;;
     esac
     timeout 90 godot --headless --quit-after "$frames" -s "res://tests/$test_name.gd" -- "$@" >"$tmp/log" 2>&1 || { cat "$tmp/log"; exit 1; }
     cat "$tmp/log"
@@ -63,6 +63,10 @@ run_check arena_vista ARENA_VISTA_OK
 run_check arena_shore ARENA_SHORE_OK
 run_check arena_traffic ARENA_TRAFFIC_OK
 run_check arena_menu ARENA_MENU_OK
+run_check arena_link ARENA_LINK_OK
+run_check arena_frame ARENA_FRAME_OK
+run_check arena_session ARENA_SESSION_OK
+run_check arena_pair ARENA_PAIR_OK
 run_check planning_clock PLANNING_OK --training-flights
 run_check planning_return PLANNING_RETURN_OK
 run_check snapshot_transport SNAPSHOT_OK

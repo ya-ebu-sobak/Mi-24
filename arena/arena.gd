@@ -1,9 +1,10 @@
 extends TextureRect
 
-# Локальная арена. Собственные мир, звук, часы и ввод, без смены сцены кампании.
+# Воздушная арена. Собственные мир, звук, часы и ввод, без смены сцены кампании.
 signal closed
 signal activity_changed
 const Flight = preload("res://arena/flight.gd")
+const Session = preload("res://arena/session.gd")
 const Stage = preload("res://arena/stage.gd")
 const Overlay = preload("res://arena/overlay.gd")
 const Screens = preload("res://arena/panel.gd")
@@ -13,6 +14,8 @@ const Voices = preload("res://arena/sound.gd")
 enum Mode { SETUP, FLYING, PAUSED, RESULTS, CLOSED }
 
 var game := Flight.new()
+var net := Session.new(game)
+var _host_address := ""
 var viewport := SubViewport.new()
 var stage := Stage.new()
 var panel := Screens.new()
@@ -50,6 +53,8 @@ func _ready() -> void:
 	hud.hide()
 	add_child(panel)
 	panel.launch.connect(start)
+	panel.room.requested.connect(_invite)
+	panel.room.cancelled.connect(_cancel_room)
 	panel.lineup.connect(_preview)
 	panel.resumed.connect(_resume)
 	panel.finished.connect(_finish)
@@ -72,7 +77,7 @@ func _hidden() -> void:
 		close()
 
 func _running(active: bool) -> void:
-	set_process(active)
+	set_process(active or net.active)
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_ONCE
 	activity_changed.emit()
 
@@ -82,18 +87,118 @@ func _preview(blue: int, amber: int) -> void:
 		stage.intro()
 		viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
+func _invite(server: bool, address: String, port: int) -> void:
+	if mode != Mode.SETUP or net.active:
+		return
+	if server:
+		var options := panel.options()
+		options["round_seed"] = _seed.randi_range(1, 1000000)
+		if net.host(port, options, address) != OK:
+			panel.room.problem(true)
+			return
+		_host_address = address
+		_enter_room()
+	else:
+		if net.join(address, port) != OK:
+			panel.room.problem(false)
+			return
+		panel.room.waiting(true)
+		_running(false)
+
+func _enter_room() -> void:
+	settings = net.settings.duplicate()
+	panel.room.waiting(false)
+	panel.room.hide()
+	_begin(net.countdown, net.seat)
+
+func _cancel_room() -> void:
+	if mode != Mode.SETUP:
+		return
+	net.close()
+	_running(false)
+	if panel.room.pending:
+		panel.room.waiting(false)
+		panel.room.confirm.grab_focus()
+	else:
+		panel.home()
+		panel.network.grab_focus()
+
+func _status() -> String:
+	if net.seat == 4:
+		return tr("Янтарные 01  ·  Гость")
+	if net.seat != 0:
+		return ""
+	if game.guest:
+		return tr("Синие 01  ·  Вдвоём")
+	if net.state == Session.State.LOST:
+		return tr("Гость вышел  ·  Играет бот")
+	return tr("Синие 01  ·  Жду гостя")
+
+func _note() -> String:
+	if net.seat == 0:
+		return _status() + "     %s  ·  %d" % [_host_address, net.port]
+	if net.seat == 4:
+		return tr("Ведущий поставил игру на паузу") if net.paused else tr("Полёт продолжается. При выходе вас сменит бот.")
+	return ""
+
+func _poll_room(dt: float) -> void:
+	if mode == Mode.RESULTS:
+		net.step(dt)
+		if not net.active:
+			panel.sending(false, net.last_error != OK and net.seat == 0)
+			_running(false)
+		return
+	var error := net.step(dt)
+	if mode == Mode.SETUP:
+		if error != OK or not net.active:
+			panel.room.problem(false)
+			_running(false)
+			return
+		if not net.ready:
+			return
+		_enter_room()
+	if _ended(error):
+		return
+	if mode == Mode.PAUSED:
+		panel.connection(_note())
+		if net.seat == 4:
+			_count = net.countdown
+			if not net.paused:
+				viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+			elif viewport.render_target_update_mode == SubViewport.UPDATE_ALWAYS:
+				viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+			stage.follow(game, _seat, 0.0 if net.paused else dt, false, net.display_time())
+
+func _ended(error: Error) -> bool:
+	if net.finished:
+		_results(tr("Ведущий завершил полёт."))
+		return true
+	if not net.active:
+		_results(tr("Связь прервалась. Показан последний известный счёт."))
+		return true
+	if error != OK and net.seat == 4 and not net.ready:
+		net.close()
+		_results(tr("Связь прервалась. Показан последний известный счёт."))
+		return true
+	return false
+
 func start(options: Dictionary) -> void:
 	if mode == Mode.CLOSED:
 		return
+	net.close()
 	settings = options.duplicate()
 	if not settings.has("round_seed"):
 		settings.round_seed = _seed.randi_range(1, 1000000)
 	game.reset(settings)
+	_begin(3.0, -1 if game.spectator else 0)
+
+func _begin(seconds: float, seat: int) -> void:
 	input.clear()
 	sound.stop()
-	_count = 3.0
+	sound.set_paused(net.paused)
+	_count = seconds
 	_rate = 1
-	_seat = -1 if game.spectator else 0
+	_seat = seat
 	_display = true
 	hud.feedback = 0.0
 	hud.details = true
@@ -102,7 +207,8 @@ func start(options: Dictionary) -> void:
 	stage.lineup(settings.get("blue", 0), settings.get("amber", 1))
 	stage.arrange(game)
 	_draw_game(0.0)
-	sound.countdown(3)
+	if _count > 0.0 and not net.paused:
+		sound.countdown(ceili(_count))
 	_running(true)
 
 func _again() -> void:
@@ -112,7 +218,11 @@ func _again() -> void:
 	start(settings)
 
 func _home() -> void:
+	var online := not panel.again.visible
+	net.close()
 	mode = Mode.SETUP
+	if online:
+		panel.network.grab_focus()
 	sound.stop()
 	_preview(panel.blue.selected, panel.amber.selected)
 	_running(false)
@@ -122,30 +232,56 @@ func _pause() -> void:
 	input.clear()
 	hud.hide()
 	sound.set_paused(true)
-	panel.open_pause(game.spectator)
-	_running(false)
+	if net.seat == 0:
+		net.set_paused(true)
+	panel.open_pause(game.spectator, _note(), net.seat == 4)
+	_running(net.seat == 4 and not net.paused)
 
 func _resume() -> void:
 	mode = Mode.FLYING
 	panel.hide()
-	sound.set_paused(false)
+	if net.seat == 0:
+		net.set_paused(false)
+	sound.set_paused(net.paused)
 	_draw_game(0.0)
 	_running(true)
 
 func _finish() -> void:
 	if mode != Mode.PAUSED:
 		return
+	if net.seat == 0:
+		net.finish()
+		_results(tr("Вы завершили полёт."))
+	elif net.seat == 4:
+		net.close()
+		_results(tr("Вы вышли, игра ведущего продолжается."))
+	else:
+		_results()
+
+func _results(note := "") -> void:
 	mode = Mode.RESULTS
 	game.stopped = true
+	input.clear()
+	hud.hide()
 	sound.stop()
-	sound.result(0 if game.spectator else signi(game.scores[0] - game.scores[1]))
-	panel.totals(game.summary(), -1 if game.spectator else 0)
+	var result := signi(game.scores[0] - game.scores[1])
+	sound.result(0 if game.spectator else (-result if _seat == 4 else result))
+	if not note.is_empty():
+		note += " " + tr("У янтарных 01 учтены и полёты бота.")
+	panel.totals(game.summary(), -1 if game.spectator else _seat, note)
+	if net.active:
+		panel.sending(true)
+	elif net.seat == 0 and net.finished and net.last_error != OK:
+		panel.sending(false, true)
+	_running(false)
 
 func _process(delta: float) -> void:
-	if mode != Mode.FLYING:
-		return
 	var dt := clampf(delta, 0.0, 0.1)
-	if _count > 0.0:
+	if mode != Mode.FLYING:
+		if net.active:
+			_poll_room(dt)
+		return
+	if not net.active and _count > 0.0:
 		var previous := ceili(_count)
 		var spent := minf(dt, _count)
 		_count -= spent
@@ -164,7 +300,26 @@ func _process(delta: float) -> void:
 	var pulses := focus.pulses if focus else 0
 	var points := focus.points if focus else 0
 	hud.feedback = maxf(hud.feedback - dt, 0.0)
-	game.advance(dt * _rate, input.steer, input.boost, input.brake, input.action)
+	if net.active:
+		var was_paused := net.paused
+		var before := ceili(_count)
+		var error := net.step(dt) if was_paused else net.step(dt, input.steer, input.boost, input.brake, input.action)
+		if _ended(error):
+			return
+		_count = net.countdown
+		if was_paused != net.paused:
+			input.clear()
+			sound.set_paused(net.paused)
+		if net.paused:
+			_draw_game(0.0)
+			return
+		if ceili(_count) != before:
+			sound.countdown(ceili(_count))
+		if _count > 0.0:
+			_draw_game(0.0)
+			return
+	else:
+		game.advance(dt * _rate, input.steer, input.boost, input.brake, input.action)
 	if focus and focus.restart <= 0.0:
 		sound.drive(focus.speed / Flight.MAX_SPEED, focus.boost)
 	else:
@@ -182,8 +337,10 @@ func _process(delta: float) -> void:
 	_draw_game(dt * _rate)
 
 func _draw_game(dt: float) -> void:
-	stage.follow(game, _seat, dt, input.rear)
-	hud.visible = _display or _count > 0.0
+	stage.follow(game, _seat, dt, input.rear, net.display_time())
+	hud.host_pause = net.paused
+	hud.status = _status()
+	hud.visible = _display or _count > 0.0 or net.paused
 	hud.stick = input.stick
 	hud.drag = input.drag
 	hud.held = input.held
@@ -196,10 +353,16 @@ func _draw_game(dt: float) -> void:
 
 func _back() -> void:
 	match mode:
-		Mode.SETUP: close()
+		Mode.SETUP:
+			if panel.room.visible:
+				_cancel_room()
+			else:
+				close()
 		Mode.FLYING: _pause()
 		Mode.PAUSED: _resume()
 		Mode.RESULTS:
+			if net.active:
+				return
 			panel.home()
 			_home()
 
@@ -235,6 +398,7 @@ func close() -> void:
 	if mode == Mode.CLOSED:
 		return
 	mode = Mode.CLOSED
+	net.close()
 	game.stopped = true
 	set_process(false)
 	set_process_input(false)
@@ -246,6 +410,7 @@ func close() -> void:
 	queue_free()
 
 func _exit_tree() -> void:
+	net.close()
 	if Input.joy_connection_changed.is_connected(input.removed):
 		Input.joy_connection_changed.disconnect(input.removed)
 	if get_window().focus_exited.is_connected(input.clear):

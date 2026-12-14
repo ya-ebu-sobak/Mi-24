@@ -18,7 +18,7 @@ The Windows build includes the height grid and campaign map background. When run
 
 ## Air arena
 
-Choose [Air arena](docs/arena/setup-en.jpg) in the main menu. Each team has one to four pilots. Blue includes your seat. Choose an aircraft style for each team, the AI pace, and whether players are invulnerable. All three styles fly the same way.
+Choose [Air arena](docs/arena/helicopter-en.jpg) in the main menu. Each team has one to four pilots. Blue includes your seat. Choose an aircraft style for each team, the AI pace, and whether players are invulnerable. All four styles, including the [helicopter](docs/arena/water.jpg), fly the same way.
 
 - **Fly for Blue**. A [pulse](docs/arena/bank-en.jpg) affects nearby rivals. The third hit on the same aircraft earns a point for your team. Pilots rejoin after 2.5 seconds. Your aircraft turns back automatically at the edge of the lake. There are no capture zones, time limits or score limits.
 - **Spectate**. Both teams fly under AI control. Press **Tab** to cycle between the [overview](docs/arena/overview-en.jpg) and each pilot. **R** changes the speed from ×1 to ×8. **I** toggles the roster. On a controller use **A**, **X** and **Y**, respectively.
@@ -34,6 +34,15 @@ The [island ferry](docs/arena/shore.jpg) and road traffic follow the arena clock
 | Brake | Ctrl | Y |
 | Look back | C | RB |
 | Hide HUD | H | Back |
+
+### Two players on a local network
+
+Use the same game version on both computers. Each room takes one guest and has no password. Only play on a trusted network.
+
+1. The host chooses teams and rules. Select [Network](docs/arena/host-en.jpg) and **Host a game**. Pick your local network address, then **Host as Blue**. You can check the address and port (default 26724) on the pause screen. Use `127.0.0.1` only for two windows on one computer.
+2. The guest selects [Connect](docs/arena/join-en.jpg), enters the host’s address and port, then selects **Join as Amber**. An AI pilot flies as Amber 01 until the guest joins and takes over when they leave. Guests can rejoin. The seat keeps its score, including time flown by the AI.
+
+[Invulnerability](docs/arena/shared-en.jpg) applies to both players, including late arrivals. **Esc** pauses the game for both players when the host presses it. Guests can open their own menu while play continues. When the host ends the flight, both players see the same results.
 
 ## Explore the Balkans
 
