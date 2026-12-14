@@ -8,7 +8,7 @@ extends Control
 signal mode_selected(mode: int, hard: bool, save: String)
 signal save_requested()
 signal quit_requested()
-signal saves_deleted()
+signal saves_deleted(slots: Array)
 signal comfort_changed(volume: float, vibration: float)
 
 const COMFORT_PATH := "user://comfort.cfg"
@@ -132,6 +132,9 @@ func _ready() -> void:
 		if showroom.visible:
 			center.hide())
 	visibility_changed.connect(_navigation.enter.bind(_pages), CONNECT_DEFERRED)
+	visibility_changed.connect(func(): _navigation.pad_actions(is_visible_in_tree()))
+	tree_exiting.connect(_navigation.pad_actions.bind(false))
+	_navigation.pad_actions(is_visible_in_tree())
 	_show("main")
 
 func _build_main() -> VBoxContainer:
@@ -344,10 +347,16 @@ func _delete_all() -> void:
 		return
 	_del_arm = false
 	_del_btn.text = "Удалить все кампании"
-	var n: int = Campaign.delete_all_saves()
-	saves_deleted.emit()
+	var failed := []
+	var removed := []
+	var n := Campaign.delete_all_saves(failed, removed)
+	if n > 0:
+		saves_deleted.emit(removed)
 	_save_btn.visible = campaign_active
-	set_status(tr("Удалено кампаний: %d.") % n if n > 0 else "Сохранений не было.")
+	var status := tr("Удалено кампаний: %d.") % n if n > 0 else ""
+	if not failed.is_empty():
+		status += (" " if n > 0 else "") + tr("Не все файлы удалось удалить. Закрой открытые файлы и проверь права доступа.")
+	set_status(status if not status.is_empty() else "Сохранений не было.")
 	_refresh_saves()
 
 func _build_controls() -> VBoxContainer:
@@ -446,20 +455,22 @@ func after_retry() -> void:
 	_refresh_saves()
 	_navigation.enter(_pages)
 
+const SaveTitles = preload("res://save_titles.gd")
+
 func _refresh_saves() -> void:
 	for c in _save_list.get_children():
 		_save_list.remove_child(c)
 		c.free()
-	for sname in Campaign.list_saves():
+	for sname: String in SaveTitles.ordered(Campaign.list_saves()):
 		var h := HBoxContainer.new()
 		h.add_theme_constant_override("separation", 4)
 		_save_list.add_child(h)
-		var b := btn(sname.replace("campaign_", tr("Кампания ")), _load_save.bind(sname))
+		var b := btn(sname, _load_save.bind(sname))
 		b.custom_minimum_size = Vector2(370, 40)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.clip_text = true
 		b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		b.tooltip_text = b.text
+		SaveTitles.prepare(b, sname)
 		h.add_child(b)
 		var m := btn("Карта", _open_map.bind(sname))
 		m.custom_minimum_size = Vector2(110, 40)
@@ -485,7 +496,7 @@ func _open_map(sname: String) -> void:
 	if not c.load_save(sname):
 		set_status("Не удалось открыть: ", sname)
 		return
-	_map_info.text = tr("%s · вылетов: %d · %s") % [sname.replace("campaign_", tr("Кампания ")), int(c.state.get("sorties", 0)), c.summary(true)]
+	_map_info.text = tr("%s · вылетов: %d · %s") % [SaveTitles.full(sname), int(c.state.get("sorties", 0)), c.summary(true)]
 	strat_map.set_state(c.state, "")
 	_show("map")
 
@@ -496,7 +507,7 @@ func _open_log(sname: String) -> void:
 		set_status("Не удалось открыть: ", sname)
 		return
 	_log_sides.set_campaign(c.state)
-	_log_info.text = tr("%s · записей: %d") % [sname.replace("campaign_", tr("Кампания ")), int(c.state.get("log_n", 0))]
+	_log_info.text = tr("%s · записей: %d") % [SaveTitles.full(sname), int(c.state.get("log_n", 0))]
 	var over_txt: String = Campaign.war_over_text(c.state, true)
 	if over_txt != "":
 		_log_info.text += "\n" + over_txt
@@ -653,6 +664,34 @@ func _toggle_training(on: bool) -> void:
 	plan_map.training = training
 	plan_map.queue_redraw()
 
+# Сначала событие получает активное окно. Закрытие списка
+# или диалога не должно одновременно закрывать страницу меню.
+func _shortcut_input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton and is_visible_in_tree() and event.is_action_pressed(&"ui_cancel"):
+		_cancel_page()
+
+func _cancel_page() -> void:
+	var focus := get_viewport().gui_get_focus_owner()
+	if focus is LineEdit and focus.is_editing():
+		focus.unedit()
+	elif showroom.visible:
+		showroom.close()
+	elif balkans:
+		if balkans.mode == balkans.Mode.MAP:
+			balkans.toggle_map()
+		else:
+			balkans.close()
+	elif _navigation.page == "ctr" and bindings and not bindings.binding.is_empty():
+		bindings.cancel_bind()
+	elif not _navigation.PARENT.has(_navigation.page) or not _pages[_navigation.page].is_visible_in_tree():
+		return
+	elif _del_arm:
+		_del_arm = false
+		_del_btn.text = "Удалить все кампании"
+	else:
+		_back()
+	get_viewport().set_input_as_handled()
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not is_visible_in_tree() or not event is InputEventKey:
 		return
@@ -662,14 +701,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if event.keycode == KEY_ESCAPE or event.physical_keycode == KEY_ESCAPE:
-		if not _navigation.PARENT.has(_navigation.page) or not _pages[_navigation.page].is_visible_in_tree():
-			return
-		get_viewport().set_input_as_handled()
-		if _del_arm:
-			_del_arm = false
-			_del_btn.text = "Удалить все кампании"
-		else:
-			_back()
+		_cancel_page()
 		return
 	if plan_open and (event.keycode == KEY_T or event.physical_keycode == KEY_T):
 		training_toggle.button_pressed = not training_toggle.button_pressed

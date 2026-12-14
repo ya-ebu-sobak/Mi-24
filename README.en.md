@@ -4,13 +4,17 @@
 
 Download the [Windows build](https://github.com/ya-ebu-sobak/Mi-24/releases/tag/windows) or open `project.godot` in Godot 4.7 and press **F5**.
 
-## Keyboard navigation
+## Menu navigation
 
 Use **Tab** and **Shift+Tab** to move between controls. **Enter** selects an item and **Esc** goes back. If a deletion is pending, **Esc** cancels it first. Closing the map or journal returns you to the [same save](docs/menus/slot-en.jpg). Scroll the journal with **Page Up** and **Page Down**, or jump to the top or bottom with **Home** and **End**.
 
+In the main menu and its submenus, use the D-pad to move, **A** to select and **B** to go back. Existing gamepad bindings take precedence. In the **F1** menu, **Esc** closes the map or journal first and returns focus to the button that opened it.
+
+The [campaign list](docs/menus/slot-en.jpg) shows creation times in UTC, newest campaigns first. Manual copies keep their names. Hover over a save to see its filename. If a file is in use during deletion, close it and try again.
+
 To join a co-op game, enter the host address and a port from **1** to **65535**. The game [highlights an invalid entry](docs/menus/port-en.jpg) and waits for a correction.
 
-The Windows build includes a precomputed height grid for faster startup. When running from source, the game generates the grid as needed. To prepare it in advance, run `godot --headless -s res://tools/bake_heights.gd` after import.
+The Windows build includes the height grid and campaign map background. When running from source, the game generates both as needed. To prepare them in advance, run `godot --headless -s res://tools/bake_heights.gd` after import.
 
 ## Explore the Balkans
 

@@ -420,10 +420,11 @@ func _run() -> void:
 	# Если вернулись до готовности, фоновый запрос должен погаснуть сам.
 	menu._inspect.pressed.emit()
 	assert(room._bar.visible and not room._pending.is_empty())
+	assert(room._child_scene == "res://showroom/cabin.glb")
 	_key(KEY_ESCAPE)
 	while not room._pending.is_empty():
 		await process_frame
-	assert(not room.visible and not room.stage)
+	assert(not room.visible and not room.stage and room._child_scene.is_empty())
 	_check_released()
 	menu._select(menu.Mode.BATTLE, "")
 	assert(game.started and game.view.cam.current and not root.disable_3d)

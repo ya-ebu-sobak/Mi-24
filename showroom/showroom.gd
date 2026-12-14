@@ -13,6 +13,15 @@ var _back := Button.new()
 var _bar := ProgressBar.new()
 var _pending := ""
 var _requested := ""
+var _queued := false
+var _child_scene := ""
+
+# Вторая часть загружается одновременно с первой. Используем только
+# зависимости выбранной сцены, до открытия галереи ничего не читаем.
+const PARALLEL := {
+	"res://showroom/viewer.tscn": "res://showroom/cabin.glb",
+	"res://showroom/display.tscn": "res://showroom/display.glb",
+}
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -67,30 +76,39 @@ func open(path: String) -> void:
 		_load_model(path)
 
 func _load_model(path: String) -> void:
-	if ResourceLoader.load_threaded_request(path, "PackedScene") != OK:
-		_bar.hide()
-		_message.text = "Не удалось открыть модель"
-		return
+	# Сначала ставим в очередь зависимость. На одном рабочем потоке
+	# родительская сцена не должна ждать задачу, стоящую за ней.
+	var child: String = PARALLEL.get(path, "")
+	if not child.is_empty() and ResourceLoader.load_threaded_request(child, "PackedScene") == OK:
+		_child_scene = child
+	_queued = ResourceLoader.load_threaded_request(path, "PackedScene") == OK
 	_pending = path
 	set_process(true)
 
 func _process(_dt: float) -> void:
 	var progress := []
-	if ResourceLoader.load_threaded_get_status(_pending, progress) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+	if _queued and ResourceLoader.load_threaded_get_status(_pending, progress) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		if visible and _requested == _pending and not progress.is_empty():
 			_bar.value = maxf(_bar.value, progress[0])
 		return
+	# Освобождаем оба запроса даже после Esc или ошибки основной сцены.
+	if not _child_scene.is_empty():
+		if ResourceLoader.load_threaded_get_status(_child_scene) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			return
+		ResourceLoader.load_threaded_get(_child_scene)
+		_child_scene = ""
 	set_process(false)
 	# После быстрого Esc забираем результат и освобождаем ресурсы без создания сцены.
 	var finished := _pending
 	_pending = ""
 	if not visible or finished != _requested:
-		ResourceLoader.load_threaded_get(finished)
+		if _queued:
+			ResourceLoader.load_threaded_get(finished)
 		if visible:
 			_load_model(_requested)
 		return
 	_bar.hide()
-	var scene := ResourceLoader.load_threaded_get(finished) as PackedScene
+	var scene := ResourceLoader.load_threaded_get(finished) as PackedScene if _queued else null
 	if not scene:
 		_message.text = "Не удалось открыть модель"
 		return

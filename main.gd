@@ -39,6 +39,10 @@ var started := false               # игра стоит, пока в главн
 var hardcore := false              # хардкор (шаг 6): без меток; карта войны — в режиме разведки
 var time_k := 1.0                  # ускорение времени (R): 1 — обычно, 2 — весь мир вдвое быстрее
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		_idle.set_background(what == NOTIFICATION_APPLICATION_FOCUS_OUT)
+
 func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--split-preview="):
@@ -421,8 +425,8 @@ func _spec_xy(c) -> Array:
 	return [c[0], c[1]]
 
 # Итог вылета кампании (кнопка в меню): считает только хост — клиент авторитетен снапшотами
-func _on_saves_deleted() -> void:
-	if campaign == null or campaign.save_name() in Campaign.list_saves():
+func _on_saves_deleted(slots: Array) -> void:
+	if campaign == null or campaign.save_name() not in slots:
 		return
 	# Если удалили кампанию из планирования, завершаем и старый сеанс.
 	if started:

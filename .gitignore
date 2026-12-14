@@ -6,3 +6,4 @@
 
 # Высоты для экспорта. Собираются в tools/import.sh
 /initial_heights.res
+/initial_map.res

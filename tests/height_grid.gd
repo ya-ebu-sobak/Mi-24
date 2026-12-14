@@ -3,6 +3,7 @@ extends SceneTree
 # В редакторе допустим запуск без ресурса. В сборке проверяем
 # и сам файл до вызова read(), чтобы не принять генерацию за чтение.
 const Grid = preload("res://height_grid.gd")
+const Map = preload("res://map.gd")
 
 func _initialize() -> void:
 	var original := Grid.generate()
@@ -32,5 +33,29 @@ func _initialize() -> void:
 		grid.set_pixel(0, 0, Color(990, 0, 0))
 		assert(Grid.unpack(grid).is_empty())
 		assert(original == Grid.read())
+	_check_background()
 	print("GRID_OK")
 	quit()
+
+func _check_background() -> void:
+	var expected := Map.generate_background().get_data()
+	var before := Time.get_ticks_usec()
+	var texture := Map.terrain_texture()
+	print("Подложка карты %d мкс, SHA-256 %s" % [Time.get_ticks_usec() - before, Grid.digest(expected)])
+	assert(texture.get_image().get_data() == expected)
+	assert(texture == Map.terrain_texture())
+	assert(not Map.valid_background(null))
+	assert(not Map.valid_background(Image.create_empty(32, 32, false, Image.FORMAT_RGB8)))
+	if not ResourceLoader.exists(Map.BACKGROUND_PATH, "Image"):
+		assert(not OS.get_cmdline_user_args().has("--expect-grid"))
+		return
+	var saved := ResourceLoader.load(Map.BACKGROUND_PATH, "Image", ResourceLoader.CACHE_MODE_IGNORE) as Image
+	assert(Map.valid_background(saved) and saved.get_data() == expected)
+	for source in ["terrain", "map"]:
+		if FileAccess.file_exists("res://%s.gd" % source):
+			var original: String = saved.get_meta(source)
+			saved.set_meta(source, "obsolete")
+			assert(not Map.valid_background(saved))
+			saved.set_meta(source, original)
+	saved.set_pixel(0, 0, Color.MAGENTA)
+	assert(not Map.valid_background(saved))

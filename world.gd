@@ -57,7 +57,10 @@ func stream(p: Vector2) -> void:
 			want.append(key)
 	want.sort_custom(func(a, b):
 		return Vector2(a).distance_to(Vector2(ci)) < Vector2(b).distance_to(Vector2(ci)))
+	var changed := _chunk_queue.is_empty() != want.is_empty()
 	_chunk_queue = want
+	if changed:
+		streaming_changed.emit()
 
 # Пока камера летает с учебным рейсом, оставляем у игрока загруженными
 # его участок и ближайших соседей. Вылет сразу после Esc остаётся возможным.
@@ -71,6 +74,8 @@ func end_preview() -> void:
 	var point := (Vector2(_return_cell) + Vector2.ONE * 0.5) * cell - Vector2.ONE * Terrain.SIZE * 0.5
 	_return_cell = Vector2i(-1, -1)
 	stream(point)
+
+signal streaming_changed()
 
 func is_streaming() -> bool:
 	return not _chunk_queue.is_empty()
@@ -104,6 +109,8 @@ func _process(_d: float) -> void:
 		if not _chunks.has(key) and not _build_chunk(key.x, key.y, deadline):
 			return
 		_chunk_queue.pop_front()
+		if _chunk_queue.is_empty():
+			streaming_changed.emit()
 
 func _build_chunk(cx: int, cz: int, deadline: int) -> bool:
 	var cells := Terrain.GRID_N / CHUNKS      # ячеек чанка (GRID_N кратен CHUNKS)

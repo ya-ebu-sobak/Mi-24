@@ -34,15 +34,39 @@ func _redraw() -> void:
 	print("Отрисовок за 60 кадров покоя %d, при смене фокуса %d" % [still, changed])
 	assert(still < 5 and changed >= 1 and focus != root.gui_get_focus_owner())
 
+func _background(delay: int) -> void:
+	# Рельеф догружается без замедления даже после Alt+Tab.
+	assert(game.world.is_streaming())
+	assert(OS.low_processor_usage_mode_sleep_usec == delay)
+	while game.world.is_streaming():
+		await process_frame
+	assert(OS.low_processor_usage_mode_sleep_usec == maxi(delay, 33333))
+	game.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	assert(OS.low_processor_usage_mode_sleep_usec == delay)
+	game.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	assert(OS.low_processor_usage_mode_sleep_usec == maxi(delay, 33333))
+	game.menu._show("coop")
+	assert(OS.low_processor_usage_mode_sleep_usec == delay)
+	game.menu.show_main()
+	assert(OS.low_processor_usage_mode_sleep_usec == maxi(delay, 33333))
+	game.menu.showroom.show()
+	assert(OS.low_processor_usage_mode_sleep_usec == delay)
+	game.menu.showroom.close()
+	game.menu.show_main()
+	game.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	assert(OS.low_processor_usage_mode_sleep_usec == delay)
+
 func _run() -> void:
 	root.size = Vector2i(1280, 720)
 	var before := OS.low_processor_usage_mode
 	var delay := OS.low_processor_usage_mode_sleep_usec
 	OS.low_processor_usage_mode = false
 	game = load("res://main.tscn").instantiate()
+	game.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	root.add_child(game)
 	var menu = game.menu
 	_expect(true)
+	await _background(delay)
 	if OS.get_cmdline_user_args().has("--draws"):
 		await _redraw()
 	for page in ["ctr", "graphics", "camp", "newcamp", "log", "map"]:
@@ -100,12 +124,18 @@ func _run() -> void:
 	_expect(false)
 	# Возвращаем прежние значения, даже если они не стандартные.
 	OS.low_processor_usage_mode = true
+	OS.low_processor_usage_mode_sleep_usec = 47000
+	game.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	game.sim.process_mode = Node.PROCESS_MODE_ALWAYS
 	menu.show()
 	assert(game.sim.process_mode == Node.PROCESS_MODE_DISABLED)
+	assert(OS.low_processor_usage_mode_sleep_usec == 47000)
 	menu.hide()
 	assert(OS.low_processor_usage_mode and game.sim.process_mode == Node.PROCESS_MODE_ALWAYS)
+	assert(OS.low_processor_usage_mode_sleep_usec == 47000)
+	OS.low_processor_usage_mode_sleep_usec = delay
 	OS.low_processor_usage_mode = false
+	game.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
 	game.sim.process_mode = Node.PROCESS_MODE_INHERIT
 	menu.show()
 	_expect(true)

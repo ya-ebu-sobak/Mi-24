@@ -654,9 +654,20 @@ func _focus_page(page: Control, entry: Button, back: Button) -> void:
 		entry.grab_focus()
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if menu_open and log_overlay.visible and event is InputEventKey and event.pressed:
-		if preload("res://menu_navigation.gd").scroll_page(_journal, event.keycode):
-			get_viewport().set_input_as_handled()
+	if not menu_open or not event is InputEventKey or not event.pressed:
+		return
+	# На вложенной странице Esc действует как её кнопка «Закрыть».
+	# На самих настройках и для F1 оставляем обычный выход из меню.
+	if not event.echo and (event.keycode == KEY_ESCAPE or event.physical_keycode == KEY_ESCAPE):
+		if log_overlay.visible:
+			toggle_log()
+		elif map_overlay.visible:
+			toggle_map()
+		else:
+			return
+		get_viewport().set_input_as_handled()
+	elif log_overlay.visible and preload("res://menu_navigation.gd").scroll_page(_journal, event.keycode):
+		get_viewport().set_input_as_handled()
 
 func set_log_data(text: String, state := {}) -> void:
 	if log_overlay != null and log_overlay.visible and log_box != null:
