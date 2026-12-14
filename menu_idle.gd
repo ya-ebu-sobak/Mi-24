@@ -61,7 +61,7 @@ func _update() -> void:
 	if (_game.started and not watching) or _game.join_dialog.visible or not (_game.net.is_solo() or waiting):
 		restore()
 		return
-	var region = _game.menu.balkans
+	var region = _game.menu.arena if _game.menu.arena else _game.menu.balkans
 	var exploring: bool = region != null and region.is_visible_in_tree()
 	if not watching and not exploring and not _page_visible():
 		restore()
