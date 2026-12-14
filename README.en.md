@@ -53,7 +53,9 @@ With the layer enabled, you can see the planes within 2.6 km during a campaign f
 
 ## Terrain detail
 
-**Terrain detail** adds [fields and rocky slopes](docs/planning/fields.jpg) and softens the [waterline](docs/planning/shore.jpg). Restart the game after changing it. Run `Mi24.exe -- --simple-ground` to use the [simpler terrain](docs/planning/plain.jpg) for one session.
+**Terrain detail** adds [fields and rocky slopes](docs/planning/fields.jpg) and softens the [waterline](docs/planning/shore.jpg). On the regular map it also adds [house façades](docs/countryside/house.jpg), [evergreens](docs/countryside/pine.jpg) and [road markings](docs/countryside/road.jpg). [Hillside homes](docs/countryside/hill.jpg) place windows and doors according to the slope. Lane markings continue over [bridges](docs/countryside/bridge.jpg) and break at [junctions](docs/countryside/junction.jpg).
+
+Restart the game after changing this setting. Run `Mi24.exe -- --simple-ground` to use the [simpler terrain](docs/planning/plain.jpg) for one session. This mode skips the new building and tree textures.
 
 ## Campaign factions
 

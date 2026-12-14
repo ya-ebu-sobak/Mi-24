@@ -4,6 +4,8 @@ extends SceneTree
 # плотность и порядок всех отсчётов, включая отрицательные высоты.
 const Grid = preload("res://height_grid.gd")
 const Map = preload("res://map.gd")
+const RoadMesh = preload("res://road_mesh.gd")
+const RoadCache = preload("res://road_cache.gd")
 
 func _initialize() -> void:
 	var heights := Grid.generate()
@@ -38,5 +40,27 @@ func _initialize() -> void:
 		quit(1)
 		return
 	print("Подложка карты %d байт" % FileAccess.get_size(Map.BACKGROUND_PATH))
+	Grid.Terrain.set_grid(heights)
+	if not _roads(false) or not _roads(true):
+		quit(1)
+		return
 	print("HEIGHTS_OK")
 	quit()
+
+func _roads(detailed: bool) -> bool:
+	var mesh := RoadMesh.generate(detailed)
+	for key in RoadCache.SOURCES:
+		mesh.set_meta(key, FileAccess.get_sha256("res://%s.gd" % key))
+	mesh.set_meta("detailed", detailed)
+	mesh.set_meta("vertices", mesh.surface_get_array_len(0))
+	var file := RoadCache.path(detailed)
+	var status := ResourceSaver.save(mesh, file, ResourceSaver.FLAG_COMPRESS)
+	if status != OK:
+		push_error("Не удалось сохранить дороги. " + error_string(status))
+		return false
+	var copy := RoadCache.read(detailed)
+	if not copy or copy.surface_get_arrays(0) != mesh.surface_get_arrays(0):
+		push_error("Готовый меш дорог отличается от исходного")
+		return false
+	print("Дороги %s, размер %d байт" % [file, FileAccess.get_size(file)])
+	return true

@@ -1,15 +1,16 @@
 extends Node3D
 
 const Scenery = preload("res://scenery.gd")
+const Houses = preload("res://assets/scenery/houses.gd")
 # Декорации: небо, солнце, рельеф, вода, дороги, площадка, деревья, здания.
 # Только построение сцены, никакой логики; детерминировано по seed,
 # чтобы в мультиплеере у всех клиентов мир был одинаковый.
 
 const Terrain = preload("res://terrain.gd")
 const Heights = preload("res://height_grid.gd")
+const RoadMesh = preload("res://road_mesh.gd")
+const RoadCache = preload("res://road_cache.gd")
 
-const ROAD_HALF := 5.0
-const DECK_HALF := 6.5
 # Чанковый рельеф (этап 11 плана §14): карта делится на CHUNKS×CHUNKS чанков,
 # вокруг игрока держатся готовые чанки (STREAM_RADIUS по/manhattan), дальние
 # выгружаются. Построение одного чанка может занять несколько кадров.
@@ -216,9 +217,9 @@ static func _tree_transform(p: Vector2, s: float, height: float) -> Transform3D:
 	var y := Terrain.surface(p.x, p.y) + height * s * 0.5
 	return Transform3D(Basis().scaled(Vector3.ONE * s), Vector3(p.x, y, p.y))
 
-# На каждом треугольнике высота линейна. Минимум под прямоугольником
+# На каждом треугольнике высота линейна. Экстремум под прямоугольником
 # лежит в углу, в узле сетки или там, где ребро сетки пересекает стену.
-static func _foundation_bottom(p: Vector2, half: Vector2) -> float:
+static func _foundation_range(p: Vector2, half: Vector2) -> Array[float]:
 	var a := p - half
 	var b := p + half
 	var step := Terrain.SIZE / float(Terrain.GRID_N)
@@ -229,32 +230,41 @@ static func _foundation_bottom(p: Vector2, half: Vector2) -> float:
 	for k in range(ceili(a.y / step), ceili(b.y / step)):
 		zs.append(k * step)
 	var low := INF
+	var high := -INF
 	for x: float in xs:
 		for z: float in zs:
-			low = minf(low, Terrain.surface(x, z))
+			var h := Terrain.surface(x, z)
+			low = minf(low, h)
+			high = maxf(high, h)
 	# Диагонали сетки идут по прямым x + z = k * step.
 	for k in range(ceili((a.x + a.y) / step), ceili((b.x + b.y) / step)):
 		var total := k * step
 		for x: float in [maxf(a.x, total - b.y), minf(b.x, total - a.y)]:
-			low = minf(low, Terrain.surface(x, total - x))
-	return low - 0.08
+			var h := Terrain.surface(x, total - x)
+			low = minf(low, h)
+			high = maxf(high, h)
+	return [low - 0.08, high]
 
-# Один дополнительный набор для всего посёлка. Крыши, окна и двери не сдвигаем.
-func _foundations(placements: Array[Transform3D]) -> void:
+# Один дополнительный набор для всего посёлка.
+func _foundations(placements: Array[Transform3D], detail: Houses) -> void:
 	if placements.is_empty():
 		return
 	var bases := MultiMesh.new()
 	bases.transform_format = MultiMesh.TRANSFORM_3D
 	bases.mesh = BoxMesh.new()
-	bases.instance_count = placements.size()
-	for i in placements.size():
-		bases.set_instance_transform(i, placements[i])
-	var concrete := StandardMaterial3D.new()
-	concrete.albedo_color = Color("655f56")
-	concrete.roughness = 1.0
 	var stand := MultiMeshInstance3D.new()
 	stand.name = "Foundations"
-	stand.material_override = concrete
+	if detail:
+		detail.prepare_bases(bases)
+		stand.material_override = detail.material
+	else:
+		bases.instance_count = placements.size()
+		var concrete := StandardMaterial3D.new()
+		concrete.albedo_color = Color("655f56")
+		concrete.roughness = 1.0
+		stand.material_override = concrete
+	for i in placements.size():
+		bases.set_instance_transform(i, placements[i])
 	stand.multimesh = bases
 	add_child(stand)
 
@@ -351,6 +361,8 @@ func build(world_seed: int) -> void:
 	tmm.transform_format = MultiMesh.TRANSFORM_3D
 	var simple := OS.get_cmdline_user_args().has("--simple-trees")
 	tmm.mesh = cone if simple else Scenery.conifer(cone.height, cone.bottom_radius)
+	var ground := _tm as ShaderMaterial
+	var contacts := PackedVector4Array()
 	tmm.instance_count = 1100
 	for i in 1100:
 		var p := Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(90.0, 4800.0)
@@ -360,21 +372,25 @@ func build(world_seed: int) -> void:
 			h = Terrain.height(p.x, p.y)
 		var s := rng.randf_range(0.7, 1.7)
 		tmm.set_instance_transform(i, _tree_transform(p, s, cone.height))
+		if ground:
+			contacts.append(Vector4(p.x, p.y, s, 0.0))
 	var tmi := MultiMeshInstance3D.new()
 	tmi.multimesh = tmm
-	var trm := StandardMaterial3D.new()
 	if simple:
+		var trm := StandardMaterial3D.new()
 		trm.albedo_color = Color("2f4a2a")
-	else:
-		trm.vertex_color_use_as_albedo = true
-	tmi.material_override = trm
+		tmi.material_override = trm
 	add_child(tmi)
 	# здания
 	var bmm := MultiMesh.new()
 	bmm.transform_format = MultiMesh.TRANSFORM_3D
 	bmm.use_colors = true
-	bmm.mesh = BoxMesh.new()
+	var plain := OS.get_cmdline_user_args().has("--simple-buildings")
+	var detail := ground != null and not plain
+	bmm.mesh = Houses.model() if detail else BoxMesh.new()
+	bmm.use_custom_data = detail
 	bmm.instance_count = 70
+	var houses := Houses.new(bmm.instance_count) if detail else null
 	var foundations: Array[Transform3D] = []
 	for i in 70:
 		var p := Vector2(rng.randf_range(-3000, 3000), rng.randf_range(-3000, 3000))
@@ -385,25 +401,36 @@ func build(world_seed: int) -> void:
 		var sc := Vector3(rng.randf_range(8, 26), rng.randf_range(5, 16), rng.randf_range(8, 26))
 		var bpos := Vector3(p.x, h + sc.y * 0.5 - 1.0, p.y)
 		bmm.set_instance_transform(i, Transform3D(Basis().scaled(sc), bpos))
-		var bottom := _foundation_bottom(p, Vector2(sc.x, sc.z) * 0.5)
+		if ground:
+			contacts.append(Vector4(p.x, p.y, sc.x * 0.5, sc.z * 0.5))
+		var bounds := _foundation_range(p, Vector2(sc.x, sc.z) * 0.5)
+		var bottom := bounds[0]
 		var floor_y := bpos.y - sc.y * 0.5
 		if floor_y > bottom:
 			var base_scale := Vector3(sc.x, floor_y - bottom, sc.z)
 			var center := Vector3(p.x, (bottom + floor_y) * 0.5, p.y)
 			foundations.append(Transform3D(Basis().scaled(base_scale), center))
-		bmm.set_instance_color(i, Color.from_hsv(rng.randf_range(0.08, 0.14), 0.12, rng.randf_range(0.5, 0.75)))
+		var paint := Color.from_hsv(rng.randf_range(0.08, 0.14), 0.12, rng.randf_range(0.5, 0.75))
+		bmm.set_instance_color(i, paint)
+		if houses:
+			houses.place(bmm, i, bpos, sc, paint, floor_y > bottom, bounds[1])
 		# AABB для попаданий: пуля/ракета бьёт в стену здания, а не в землю под ним
 		building_boxes.append([bpos, sc * 0.5])
 	var bmi := MultiMeshInstance3D.new()
 	bmi.multimesh = bmm
-	var bm := StandardMaterial3D.new()
-	bm.vertex_color_use_as_albedo = true
-	if not OS.get_cmdline_user_args().has("--simple-buildings"):
-		bm.albedo_texture = ImageTexture.create_from_image(Scenery.building_atlas())
-		bm.texture_repeat = false
-	bmi.material_override = bm
+	if houses:
+		bmi.material_override = houses.coat()
+	else:
+		var bm := StandardMaterial3D.new()
+		bm.vertex_color_use_as_albedo = true
+		if not plain:
+			bm.albedo_texture = ImageTexture.create_from_image(Scenery.building_atlas())
+			bm.texture_repeat = false
+		bmi.material_override = bm
 	add_child(bmi)
-	_foundations(foundations)
+	if ground:
+		ground.set_shader_parameter("contacts", ImageTexture.create_from_image(Scenery.contact_map(contacts)))
+	_foundations(foundations, houses)
 	_struct_box_from = building_boxes.size()
 
 func _build_water() -> void:
@@ -439,89 +466,24 @@ func _build_water() -> void:
 # Дороги и мосты: единый меш из профилей Terrain.profiles() (шаг 10 м,
 # высота = реальный меш + 15 см, мокрые участки — настил моста).
 func _build_roads() -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_smooth_group(-1)
-	var road_col := Color("3d3830")
-	var deck_col := Color("55524c")
-	var rail_col := Color("7a7264")
-	var pier_col := Color("6b675e")
-	for prof in Terrain.profiles():
-		var pts: PackedVector2Array = prof["pts"]
-		var ys: PackedFloat32Array = prof["y"]
-		var deck: PackedByteArray = prof["deck"]
-		var n := pts.size()
-		if n < 2:
-			continue
-		var nrm := PackedVector2Array()
-		nrm.resize(n)
-		for i in n:
-			var t := (pts[mini(i + 1, n - 1)] - pts[maxi(i - 1, 0)]).normalized()
-			nrm[i] = Vector2(-t.y, t.x)   # усреднённая нормаль — стыки без щелей
-		for i in n - 1:
-			var p0 := pts[i]
-			var p1 := pts[i + 1]
-			var n0 := nrm[i]
-			var n1 := nrm[i + 1]
-			if deck[i] == 1 and deck[i + 1] == 1:
-				_deck_seg(st, p0, p1, n0, n1, ys[i], ys[i + 1], deck_col, rail_col)
-				if i % 5 == 0:
-					_pier(st, p0, ys[i], pier_col)
-				continue
-			var a := _rv(p0 - n0 * ROAD_HALF, ys[i])
-			var b := _rv(p0 + n0 * ROAD_HALF, ys[i])
-			var c := _rv(p1 + n1 * ROAD_HALF, ys[i + 1])
-			var d := _rv(p1 - n1 * ROAD_HALF, ys[i + 1])
-			_quad(st, a, b, c, d, road_col)
-	st.generate_normals()
-	var rm := StandardMaterial3D.new()
-	rm.vertex_color_use_as_albedo = true
-	rm.cull_mode = BaseMaterial3D.CULL_DISABLED
-	rm.roughness = 0.95
+	# Профили нужны миру и при чтении готового меша.
+	Terrain.profiles()
+	var detailed := _tm is ShaderMaterial
 	var roads := MeshInstance3D.new()
-	roads.mesh = st.commit()
-	roads.material_override = rm
+	var ready := RoadCache.read(detailed)
+	roads.mesh = ready if ready else RoadMesh.generate(detailed)
+	if detailed:
+		var asphalt := ShaderMaterial.new()
+		asphalt.shader = load("res://road.gdshader")
+		asphalt.set_shader_parameter("grain", _tm.get_shader_parameter("grain"))
+		roads.material_override = asphalt
+	else:
+		var rm := StandardMaterial3D.new()
+		rm.vertex_color_use_as_albedo = true
+		rm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		rm.roughness = 0.95
+		roads.material_override = rm
 	add_child(roads)
-
-# вершина ленты: не ниже реальной поверхности меша (поперечный уклон)
-func _rv(p: Vector2, y: float) -> Vector3:
-	return Vector3(p.x, maxf(y, Terrain.surface(p.x, p.y) + 0.1), p.y)
-
-func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color) -> void:
-	for v in [a, b, c, a, c, d]:
-		st.set_color(col)
-		st.add_vertex(v)
-
-func _deck_seg(st: SurfaceTool, p0: Vector2, p1: Vector2, n0: Vector2, n1: Vector2,
-		y0: float, y1: float, col: Color, rail_col: Color) -> void:
-	var a := Vector3(p0.x - n0.x * DECK_HALF, y0, p0.y - n0.y * DECK_HALF)
-	var b := Vector3(p0.x + n0.x * DECK_HALF, y0, p0.y + n0.y * DECK_HALF)
-	var c := Vector3(p1.x + n1.x * DECK_HALF, y1, p1.y + n1.y * DECK_HALF)
-	var d := Vector3(p1.x - n1.x * DECK_HALF, y1, p1.y - n1.y * DECK_HALF)
-	var dn := Vector3(0, -1.0, 0)
-	var up := Vector3(0, 1.0, 0)
-	_quad(st, a, b, c, d, col)                                   # проезжая часть
-	_quad(st, a + dn, d + dn, c + dn, b + dn, col.darkened(0.3)) # низ
-	_quad(st, a, d, d + dn, a + dn, col.darkened(0.15))          # борта
-	_quad(st, b, c, c + dn, b + dn, col.darkened(0.15))
-	_quad(st, a, d, d + up, a + up, rail_col)                    # перила
-	_quad(st, b, c, c + up, b + up, rail_col)
-
-func _pier(st: SurfaceTool, p: Vector2, y_deck: float, col: Color) -> void:
-	var bottom := Terrain.surface(p.x, p.y) - 0.5
-	var top := y_deck - 1.0
-	if top - bottom < 1.0:
-		return
-	var c := Vector3(p.x, (top + bottom) * 0.5, p.y)
-	var h := Vector3(1.4, (top - bottom) * 0.5, 1.4)
-	var v := [c + Vector3(-h.x, -h.y, -h.z), c + Vector3(h.x, -h.y, -h.z), c + Vector3(h.x, -h.y, h.z), c + Vector3(-h.x, -h.y, h.z),
-		c + Vector3(-h.x, h.y, -h.z), c + Vector3(h.x, h.y, -h.z), c + Vector3(h.x, h.y, h.z), c + Vector3(-h.x, h.y, h.z)]
-	_quad(st, v[0], v[1], v[2], v[3], col)
-	_quad(st, v[4], v[5], v[6], v[7], col)
-	_quad(st, v[0], v[1], v[5], v[4], col)
-	_quad(st, v[3], v[2], v[6], v[7], col)
-	_quad(st, v[0], v[3], v[7], v[4], col)
-	_quad(st, v[1], v[2], v[6], v[5], col)
 
 # Постройки структур войны (депо/заводы/аэродромы, у обеих сторон): раньше на карте
 # они были отмечены, а в мире стояли только случайные здания у центра. Вызывает
