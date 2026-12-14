@@ -74,6 +74,9 @@ func _check() -> void:
 		assert(game._ff_acc == 0.5)
 		menu._show("camp")
 		menu._load_save(slot)
+		# Намеренно возвращаемся к прежней записи без перезаписи файла.
+		assert(game.join_dialog.visible)
+		game.join_dialog.get_ok_button().pressed.emit()
 		assert(menu.ff_mult == 1 and menu.ff_label.text == paused and game._ff_acc == 0.0)
 		game._plan_tick(1.0)
 		assert(game.campaign.state.war_clock == 0)

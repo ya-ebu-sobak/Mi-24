@@ -187,6 +187,8 @@ const AIR_INTERCEPT_REWARD := 2.0     # награда за перехват (к
 
 var state := {}
 var _saved_digest := ""
+var _hold_journal := false
+var _held_lines: Array[String] = []
 # Только для текущего сеанса. Повторная запись на диск не завершает второй вылет.
 var sortie_pending := false
 var last_losses := 0
@@ -1708,12 +1710,19 @@ func log_event(text: String) -> void:
 	while entries.size() > LOG_MAX:
 		entries.pop_front()
 	state["log"] = entries
+	var line := "#%d [%s] %s" % [n, stamp, text]
+	if _hold_journal:
+		_held_lines.append(line)
+	else:
+		_append_to_journal(line)
+
+func _append_to_journal(line: String) -> void:
 	var path := LOG_DIR + "/" + save_name() + ".log"
 	var f := FileAccess.open(path, FileAccess.READ_WRITE if FileAccess.file_exists(path) else FileAccess.WRITE)
 	if f == null:
 		return
 	f.seek_end()
-	f.store_line("#%d [%s] %s" % [n, stamp, text])
+	f.store_line(line)
 	f.close()
 
 # Текст журнала для меню (в хронологическом порядке)
@@ -1975,6 +1984,30 @@ signal save_finished(ok: bool)
 func has_unsaved_changes() -> bool:
 	return sortie_pending or _saved_digest.is_empty() or JSON.stringify(state).sha256_text() != _saved_digest
 
+# Пока идёт вылет, окно можно отменить даже после ошибки записи.
+# Считаем итог на копии и дописываем журнал только после замены файла.
+func save_before_leaving(targets, totals: Dictionary) -> bool:
+	if not sortie_pending:
+		return save()
+	var previous := state
+	var previous_count := _conv_lost
+	state = state.duplicate(true)
+	_hold_journal = true
+	var result := record_outcome(targets, totals)
+	_hold_journal = false
+	var ok := _write_save()
+	if ok:
+		sortie_pending = false
+		last_losses = result
+		for line in _held_lines:
+			_append_to_journal(line)
+	else:
+		state = previous
+		_conv_lost = previous_count
+	_held_lines.clear()
+	save_finished.emit(ok)
+	return ok
+
 func save() -> bool:
 	var ok := _write_save()
 	if not ok:
@@ -2012,7 +2045,7 @@ func _write_save() -> bool:
 	_saved_digest = text.sha256_text()
 	return true
 
-func load_save(sname: String) -> bool:
+func load_save(sname: String, for_planning := false) -> bool:
 	if sname.is_empty() or sname != sname.get_file():
 		return false
 	var path := SAVE_DIR + "/" + sname + ".json"
@@ -2037,7 +2070,6 @@ func load_save(sname: String) -> bool:
 	var ticks = parsed.get("tick_n")
 	_migrate()
 	_restore_log()
-	_saved_digest = "" if imported or recovered else JSON.stringify(state).sha256_text()
 	# Вблизи границы минуты округление общего времени может перенести
 	# ещё не выполненный такт на минуту вперёд или повторить уже выполненный.
 	var clock := float(state["war_clock"])
@@ -2047,6 +2079,12 @@ func load_save(sname: String) -> bool:
 		# Для старых сохранений с несогласованными счётчиками оставляем остаток.
 		if elapsed >= -0.000001 and elapsed <= TICK + 0.000001:
 			_tick_acc = clampf(elapsed, 0.0, TICK)
+	# Стартовое заполнение плана относится к загрузке, а не к действиям игрока.
+	# Просмотр журнала и карты ничего не добавляет. Ручные копии и восстановленные
+	# файлы по-прежнему требуют явной записи в свой слот.
+	if for_planning and war_over().is_empty():
+		refresh_tasks()
+	_saved_digest = "" if imported or recovered else JSON.stringify(state).sha256_text()
 	return true
 
 # Удаляем только имена, которые могла создать сама игра (см. save_name).

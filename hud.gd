@@ -76,10 +76,17 @@ var start_open := true             # стартовый экран выбора 
 var game_ui := false               # внутриигровой интерфейс (приборы): скрыт в главном меню
 
 var adi
-var menu: PanelContainer
+var menu := preload("res://settings_panel.gd").new()
 var center: CenterContainer
-var menu_scroll: ScrollContainer
-var menu_v: VBoxContainer
+var _monitor: Control
+var _bind_hint: Label
+var _dead_zone: Label
+var _map_entry: Button
+var _map_close: Button
+var _log_entry: Button
+var _log_close: Button
+var _journal: ScrollContainer
+var _address: Label
 var dev_btn: Button
 var mode_opt: OptionButton
 var dz_slider: HSlider
@@ -89,6 +96,9 @@ var font: Font
 var ip_edit: LineEdit
 var port_edit: LineEdit
 var net_status: Label
+var _host_btn: Button
+var _join_btn: Button
+var _leave_btn: Button
 var _lobby := preload("res://lobby_fields.gd").new()
 
 var terrain                     # terrain.gd — для карты (дороги, константы)
@@ -144,6 +154,8 @@ class Mon extends Control:
 		custom_minimum_size = Vector2(440, 170)
 		set_process(false)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _ready() -> void:
+		set_process(is_visible_in_tree())
 	func _notification(what: int) -> void:
 		if what == NOTIFICATION_VISIBILITY_CHANGED or what == NOTIFICATION_ENTER_TREE:
 			set_process(is_visible_in_tree())
@@ -320,29 +332,22 @@ func build_menu() -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	# панель справа, чтобы игру было видно во время настройки
 	center.anchor_left = 0.55
-	menu = PanelContainer.new()
 	center.add_child(menu)
-	# панель не влезает в окно целиком — делаем её прокручиваемой, высоту ограничивает _process
-	menu_scroll = ScrollContainer.new()
-	menu_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	menu_scroll.follow_focus = true
-	menu.add_child(menu_scroll)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 6)
-	menu_scroll.add_child(v)
-	menu_v = v
-	v.add_child(lbl("Настройка джойстика", 22))
+	menu.close.pressed.connect(_close_settings)
+	var v := menu.body
 	dev_btn = Button.new()
 	dev_btn.custom_minimum_size.x = 460
 	dev_btn.clip_text = true
 	dev_btn.pressed.connect(func(): ctl.next_device())
 	v.add_child(dev_btn)
 	var mon := Mon.new()
+	_monitor = mon
 	mon.ctl = ctl
 	v.add_child(mon)
 	var hint := lbl("Нажми «Назначить» и подвигай нужной осью: она определится сама.", 13)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.custom_minimum_size.x = 460
+	_bind_hint = hint
 	v.add_child(hint)
 	for a in Ctl.ORDER:
 		var h := HBoxContainer.new()
@@ -372,40 +377,52 @@ func build_menu() -> void:
 	dz_slider.max_value = Ctl.MAX_DEAD
 	dz_slider.step = 0.01
 	dz_slider.custom_minimum_size.x = 200
+	dz_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	dz_slider.value_changed.connect(_on_dz)
 	dh.add_child(dz_slider)
+	_dead_zone = lbl("", 14)
+	_dead_zone.custom_minimum_size.x = 44
+	_dead_zone.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	dh.add_child(_dead_zone)
 	v.add_child(dh)
 	if game != null and game.net != null:
 		v.add_child(HSeparator.new())
 		v.add_child(lbl("Кооп (пилот + стрелок)", 18))
 		var nh := HBoxContainer.new()
+		_address = lbl("Адрес:", 14)
+		nh.add_child(_address)
 		ip_edit = LineEdit.new()
+		ip_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		ip_edit.text = "127.0.0.1"
 		ip_edit.custom_minimum_size.x = 150
 		nh.add_child(ip_edit)
+		nh.add_child(lbl("Порт:", 14))
 		port_edit = LineEdit.new()
 		port_edit.text = "%d" % game.net.DEFAULT_PORT
 		port_edit.custom_minimum_size.x = 70
 		nh.add_child(port_edit)
 		_lobby.watch(ip_edit)
 		_lobby.watch(port_edit)
-		var hb := Button.new()
-		hb.text = "Хост (текущее место)"
-		hb.pressed.connect(_on_net_host)
-		nh.add_child(hb)
-		var join_btn := Button.new()
-		join_btn.text = "Подключиться"
-		join_btn.pressed.connect(_on_net_join)
-		nh.add_child(join_btn)
 		v.add_child(nh)
-		var lb := Button.new()
-		lb.text = "Выйти из коопа"
-		lb.pressed.connect(_on_net_leave)
-		v.add_child(lb)
+		var actions := HBoxContainer.new()
+		_host_btn = Button.new()
+		_host_btn.text = "Хост (текущее место)"
+		_host_btn.pressed.connect(_on_net_host)
+		_join_btn = Button.new()
+		_join_btn.text = "Подключиться"
+		_join_btn.pressed.connect(_on_net_join)
+		_leave_btn = Button.new()
+		_leave_btn.text = "Выйти из коопа"
+		_leave_btn.pressed.connect(_on_net_leave)
+		for button in [_host_btn, _join_btn, _leave_btn]:
+			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			actions.add_child(button)
+		v.add_child(actions)
 		net_status = lbl(game.net.status_text(), 13)
 		net_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		net_status.custom_minimum_size.x = 460
 		v.add_child(net_status)
+		game.net.state_changed.connect(_refresh_lobby)
 
 	obs_btn = Button.new()
 	obs_btn.text = "Наблюдатель (свободный обзор)"
@@ -424,20 +441,21 @@ func build_menu() -> void:
 	wb.pressed.connect(_on_to_menu)
 	v.add_child(wb)
 	v.add_child(HSeparator.new())
-	var mb := Button.new()
-	mb.text = "Карта войны"
-	mb.custom_minimum_size.x = 460
-	mb.pressed.connect(toggle_map)
-	v.add_child(mb)
-	var jb := Button.new()
-	jb.text = "Журнал войны"
-	jb.custom_minimum_size.x = 460
-	jb.pressed.connect(toggle_log)
-	v.add_child(jb)
-	var cb := Button.new()
-	cb.text = "Закрыть (F1)"
-	cb.pressed.connect(toggle_menu)
-	v.add_child(cb)
+	_map_entry = Button.new()
+	_map_entry.text = "Карта войны"
+	_map_entry.custom_minimum_size.x = 460
+	_map_entry.pressed.connect(toggle_map)
+	v.add_child(_map_entry)
+	_log_entry = Button.new()
+	_log_entry.text = "Журнал войны"
+	_log_entry.custom_minimum_size.x = 460
+	_log_entry.pressed.connect(toggle_log)
+	v.add_child(_log_entry)
+
+func _close_settings() -> void:
+	toggle_menu()
+	if game_ui and not start_open:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func _on_inv(on: bool, a: String) -> void:
 	ctl.map[a].inv = on
@@ -448,11 +466,37 @@ func _on_mode(i: int) -> void:
 	ctl.save_cfg()
 
 func _on_dz(v: float) -> void:
+	_dead_zone.text = "%d%%" % roundi(v * 100.0)
 	ctl.dead = v
 	ctl.save_cfg()
 
+func _refresh_lobby() -> void:
+	if not net_status:
+		return
+	var focus := get_viewport().gui_get_focus_owner()
+	var solo: bool = game.net.is_solo()
+	obs_btn.visible = solo
+	resp_btn.visible = not game.net.is_client()
+	# Сначала выходим из текущего сеанса. Повторное нажатие не должно отключать напарника.
+	for button in [_host_btn, _join_btn, _leave_btn]:
+		button.disabled = solo if button == _leave_btn else not solo
+		button.focus_mode = Control.FOCUS_NONE if button.disabled else Control.FOCUS_ALL
+	for field in [ip_edit, port_edit]:
+		field.editable = solo
+		field.focus_mode = Control.FOCUS_ALL if solo else Control.FOCUS_NONE
+	ip_edit.visible = solo or game.net.is_client()
+	_address.visible = ip_edit.visible
+	# У только что нажатой кнопки мог исчезнуть фокус. Повторный Enter
+	# безопасно закрывает настройки и не отключает напарника.
+	if menu.is_visible_in_tree() and focus and not focus.has_focus():
+		menu.close.grab_focus()
+	if not solo:
+		port_edit.text = str(game.net.session_port)
+		if game.net.is_client():
+			ip_edit.text = game.net.session_ip
+
 func _on_net_host() -> void:
-	if game == null or game.net == null or game.net.is_client():
+	if game == null or game.net == null or not game.net.is_solo():
 		return
 	# хост сохраняет своё текущее место: пилот остаётся пилотом, стрелок — стрелком
 	var seat: int = Roles.Seat.GUNNER if game.seat == 1 else Roles.Seat.PILOT
@@ -461,7 +505,7 @@ func _on_net_host() -> void:
 		game.net.host_game(port, seat)
 
 func _on_net_join() -> void:
-	if game == null or game.net == null:
+	if game == null or game.net == null or not game.net.is_solo():
 		return
 	var address := _lobby.address(ip_edit, net_status)
 	if main_ref != null and not address.is_empty():
@@ -515,10 +559,10 @@ func build_map_overlay() -> void:
 	plan_btn.custom_minimum_size.x = 460
 	plan_btn.pressed.connect(_on_plan_return)
 	v.add_child(plan_btn)
-	var cb := Button.new()
-	cb.text = "Закрыть карту"
-	cb.pressed.connect(toggle_map)
-	v.add_child(cb)
+	_map_close = Button.new()
+	_map_close.text = "Закрыть карту"
+	_map_close.pressed.connect(toggle_map)
+	v.add_child(_map_close)
 
 func toggle_map() -> void:
 	if map_overlay != null:
@@ -532,6 +576,7 @@ func toggle_map() -> void:
 		if plan_btn != null:
 			plan_btn.text = "Вернуться в планирование (перегон на базу)"
 		strat_map.queue_redraw()
+		_focus_page(map_overlay, _map_entry, _map_close)
 
 # Капитуляция (этап 6 плана §9): добровольное поражение с подтверждением вторым
 # нажатием; войну заканчивает campaign.gd (surrender), вызов уходит в main.gd
@@ -579,22 +624,39 @@ func build_log_overlay() -> void:
 	panel.add_child(v)
 	v.add_child(_log_sides.with_title(lbl("Журнал войны", 24)))
 	var sc := ScrollContainer.new()
+	_journal = sc
 	sc.custom_minimum_size = Vector2(940, 540)
 	v.add_child(sc)
 	log_box = lbl("", 14)
 	log_box.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	log_box.custom_minimum_size = Vector2(900, 0)
 	sc.add_child(log_box)
-	var cb := Button.new()
-	cb.text = "Закрыть журнал"
-	cb.pressed.connect(toggle_log)
-	v.add_child(cb)
+	_log_close = Button.new()
+	_log_close.text = "Закрыть журнал"
+	_log_close.pressed.connect(toggle_log)
+	v.add_child(_log_close)
 
 func toggle_log() -> void:
 	if log_overlay != null:
 		log_overlay.visible = not log_overlay.visible
 		if log_overlay.visible and map_overlay != null:
 			map_overlay.visible = false
+		_focus_page(log_overlay, _log_entry, _log_close)
+
+# Tab не должен переходить к перекрытым настройкам под картой или журналом.
+func _focus_page(page: Control, entry: Button, back: Button) -> void:
+	if not menu_open:
+		return
+	center.visible = not page.visible
+	if page.visible:
+		back.grab_focus()
+	else:
+		entry.grab_focus()
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if menu_open and log_overlay.visible and event is InputEventKey and event.pressed:
+		if preload("res://menu_navigation.gd").scroll_page(_journal, event.keycode):
+			get_viewport().set_input_as_handled()
 
 func set_log_data(text: String, state := {}) -> void:
 	if log_overlay != null and log_overlay.visible and log_box != null:
@@ -625,14 +687,13 @@ func toggle_menu() -> void:
 	if log_overlay != null:
 		log_overlay.visible = false
 	ctl.binding = ""
-	if obs_btn != null:
-		obs_btn.visible = game != null and game.net.is_solo()
-	if resp_btn != null:
-		# респавн — в соло и у хоста; клиенту состояние приходит со снапшотами
-		resp_btn.visible = game != null and game.net != null and not game.net.is_client()
+	_refresh_lobby()
 	if menu_open:
+		menu.scroll.scroll_vertical = 0
+		menu.close.grab_focus()
 		mode_opt.select(0 if ctl.col_abs else 1)
 		dz_slider.set_value_no_signal(ctl.dead)
+		_dead_zone.text = "%d%%" % roundi(ctl.dead * 100.0)
 		for a in Ctl.ORDER:
 			inv_boxes[a].set_pressed_no_signal(ctl.map[a].inv)
 
@@ -774,13 +835,11 @@ func _process(_d: float) -> void:
 	adi.pitch = pitch
 	adi.roll = roll
 	if menu_open:
-		# панель не выше окна, иначе нижние настройки обрезаются
-		var max_h: float = maxf(get_viewport_rect().size.y - 32.0, 200.0)
-		var need: float = menu_v.get_combined_minimum_size().y
-		menu_scroll.custom_minimum_size.y = minf(need, max_h)
 		ctl.update_bind()
 		dev_btn.text = tr("Устройство: ") + ctl.device_name() + tr("  (нажми, чтобы сменить)")
 		var missing: bool = ctl.device() < 0
+		_monitor.visible = not missing
+		_bind_hint.visible = not missing
 		for a in Ctl.ORDER:
 			if missing and bind_btns[a].has_focus():
 				dev_btn.grab_focus()
@@ -825,7 +884,7 @@ func _draw() -> void:
 		draw_rect(Rect2(x0 + 390, y0 + 14, 18, 100), Color("6b7a45"), false, 2.0)
 		draw_rect(Rect2(x0 + 390, y0 + 114 - col * 100.0, 18, col * 100.0), AMBER)
 		draw_line(Vector2(x0 + 385, y0 + 65), Vector2(x0 + 413, y0 + 65), Color.WHITE, 2.0)
-		draw_string(font, Vector2(x0 + 372, y0 + 134), "шаг %d%%" % int(col * 100.0), HORIZONTAL_ALIGNMENT_CENTER, 54, 13, AMBER)
+		draw_string(font, Vector2(x0 + 343, y0 + 134), tr("шаг") + " %d%%" % int(col * 100.0), HORIZONTAL_ALIGNMENT_CENTER, 112, 13, AMBER)
 		# панель живучести узлов (двигатели, ротор, хвост, турель) — рядом с основной
 		if dmg != null and not dmg.intact():
 			var bx := x0 + 470.0

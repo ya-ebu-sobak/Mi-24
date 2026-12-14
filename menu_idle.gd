@@ -1,7 +1,7 @@
 extends RefCounted
 
 # Неподвижное меню рисуем только при изменениях. Мир продолжает грузить
-# рельеф. Планирование, лобби и все трёхмерные просмотры работают как раньше.
+# рельеф. В лобби сеть и таймер подключения работают отдельно от симуляции.
 static var _owner: Node
 var _game
 var _pages: Array[Control] = []
@@ -13,11 +13,12 @@ func bind(game) -> void:
 	if game.get_parent() != game.get_tree().root:
 		return
 	_game = game
-	for name in ["main", "graphics", "ctr", "camp", "newcamp", "map", "log"]:
+	for name in ["main", "coop", "graphics", "ctr", "camp", "newcamp", "map", "log"]:
 		var page: Control = game.menu._pages[name]
 		_pages.append(page)
 		page.visibility_changed.connect(_update)
 	game.join_dialog.visibility_changed.connect(_update)
+	game.net.state_changed.connect(_update)
 	game.tree_exiting.connect(restore)
 	_update()
 
@@ -25,7 +26,8 @@ func _update() -> void:
 	# Две сцены могут ненадолго сосуществовать при смене игры.
 	if _owner and _owner != _game:
 		return
-	if _game.started or _game.join_dialog.visible or not _game.net.is_solo():
+	var waiting: bool = _game.net.state == _game.Net.State.CONNECTING and _game.menu._pages.coop.is_visible_in_tree()
+	if _game.started or _game.join_dialog.visible or not (_game.net.is_solo() or waiting):
 		restore()
 		return
 	for page in _pages:

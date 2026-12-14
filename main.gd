@@ -84,18 +84,19 @@ func _ready() -> void:
 	menu.preview_requested.connect(_watch_flight)
 	menu.retry_save.reparent(view.hud, false)
 	menu.retry_save.pressed.connect(_retry_save)
-	menu.mode_selected.connect(_on_mode_selected)
-	join_dialog = preload("res://coop_join.gd").new()
+	join_dialog = preload("res://campaign_guard.gd").new()
 	add_child(join_dialog)
-	join_dialog.join_requested.connect(_connect_to_host)
+	join_dialog.bind(self)
+	menu.mode_selected.connect(join_dialog.change_mode)
+	menu.quit_requested.connect(join_dialog.request_quit)
 	menu.join_requested.connect(join_coop)
 	menu.cancel_join.connect(leave_coop)
-	menu.host_requested.connect(_on_menu_host)
+	menu.host_requested.connect(join_dialog.host)
 	menu.save_requested.connect(_on_campaign_save)
 	menu.saves_deleted.connect(_on_saves_deleted)
 	menu.plan_launch.connect(_on_plan_launch)
 	menu.plan_back.connect(_on_plan_back)
-	menu.campaign_created.connect(_on_campaign_created)
+	menu.campaign_created.connect(join_dialog.create)
 	menu.commander_order.connect(_on_commander_order)
 	menu.supply_prio.connect(_on_supply_prio)
 	menu.depot_requested.connect(_on_depot_requested)
@@ -133,7 +134,7 @@ func _on_mode_selected(mode: int, hard: bool, save: String) -> void:
 			_apply_world(sim.targets.battle_specs(WORLD_SEED), {})
 		menu.Mode.CAMPAIGN_LOAD:
 			var c := Campaign.new()
-			if not c.load_save(save):
+			if not c.load_save(save, true):
 				menu.set_status("Не удалось загрузить: ", save)
 				return
 			if not c.war_over().is_empty():
@@ -143,7 +144,6 @@ func _on_mode_selected(mode: int, hard: bool, save: String) -> void:
 			campaign = c
 			_war_over_seen = false
 			menu.campaign_active = true
-			campaign.refresh_tasks()
 			_push_campaign()
 			_planning_ui(true)
 			menu.show_plan(campaign.state, tr("Кампания загружена · ") + campaign.summary(true))
@@ -277,15 +277,9 @@ func _begin(hard: bool) -> void:
 func join_coop(ip: String, port: int) -> void:
 	if net.is_client():
 		return
-	join_dialog.request(ip, port, campaign != null and campaign.has_unsaved_changes())
+	join_dialog.join(ip, port)
 
-func _connect_to_host(ip: String, port: int, save_first: bool) -> void:
-	if save_first and campaign != null:
-		_finish_sortie()
-		if not campaign.save():
-			join_dialog.save_failed()
-			return
-	join_dialog.hide()
+func _connect_to_host(ip: String, port: int) -> void:
 	if started:
 		to_menu()
 	menu._join_ip.text = ip
@@ -294,6 +288,9 @@ func _connect_to_host(ip: String, port: int, save_first: bool) -> void:
 	menu.show_lobby(net.is_client(), net.status_text())
 
 func _on_net_state() -> void:
+	if net.is_solo():
+		time_k = Engine.time_scale
+		view.hud.time_k = time_k
 	if net.state == Net.State.CONNECTING:
 		menu.set_coop_status(net.status_text())
 		return
@@ -440,6 +437,14 @@ func _finish_sortie() -> void:
 	if campaign.sortie_pending:
 		campaign.last_losses = campaign.record_outcome(sim.targets, sim.opfor.take_shots())
 		campaign.sortie_pending = false
+
+func _save_before_leaving() -> bool:
+	if not campaign.sortie_pending:
+		return campaign.save()
+	if not campaign.save_before_leaving(sim.targets, sim.opfor.shots):
+		return false
+	sim.opfor.take_shots()
+	return true
 
 func _on_campaign_save() -> void:
 	if campaign == null or net.is_client():
@@ -628,14 +633,15 @@ func _on_save_finished(ok: bool) -> void:
 	# Сохраняются только завершённые минуты. Продолжение должно совпадать с загрузкой.
 	if ok and menu.plan_open:
 		_ff_acc = 0.0
-	menu.retry_save.visible = not ok
+	# В полёте повтор находится в самом окне. После отмены вылет продолжается.
+	menu.retry_save.visible = not ok and not (started and campaign.sortie_pending)
 
 func _retry_save() -> void:
-	if campaign != null and not net.is_client() and campaign.save():
+	if campaign != null and not net.is_client() and _save_before_leaving():
 		if menu.plan_open:
 			menu.plan_info.text = tr("сохранено") + " · " + campaign.summary(true)
 		menu.set_status(tr("сохранено"))
-		menu._refresh_saves()
+		menu.after_retry()
 
 # Конец войны (этап 6): первый такт/ускорение с итогом — автосейв и статус
 func _war_over_note() -> void:

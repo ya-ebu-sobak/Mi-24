@@ -78,16 +78,28 @@ func _run() -> void:
 	# Ошибка записи оставляет в своём меню. Повтор не дублирует вылет.
 	var tmp: String = guest.Campaign.SAVE_DIR + "/" + slot + ".json.tmp"
 	assert(DirAccess.make_dir_absolute(tmp) == OK)
+	var before: Dictionary = local.state.duplicate(true)
+	var log_path: String = guest.Campaign.LOG_DIR + "/" + slot + ".log"
+	var before_log := FileAccess.get_sha256(log_path) if FileAccess.file_exists(log_path) else ""
 	hud._on_net_join()
 	dialog.get_ok_button().pressed.emit()
-	assert(dialog.visible and guest.started and guest.net.is_solo() and menu.retry_save.visible)
-	assert(local.state.sorties == 1)
+	assert(dialog.visible and guest.started and guest.net.is_solo() and not menu.retry_save.visible)
+	assert(local.state == before and local.sortie_pending)
+	dialog.get_cancel_button().pressed.emit()
+	await process_frame
+	assert(not dialog.visible and hud.menu_open and local.sortie_pending)
+	assert((FileAccess.get_sha256(log_path) if FileAccess.file_exists(log_path) else "") == before_log)
+	local.log_event("После отмены")
+	hud._on_net_join()
+	dialog.get_ok_button().pressed.emit()
+	assert(dialog.visible and local.sortie_pending and local.state.sorties == 0)
 	assert(DirAccess.remove_absolute(tmp) == OK)
 	dialog.get_ok_button().pressed.emit()
 	assert(not dialog.visible and not guest.started and menu._pages.coop.is_visible_in_tree())
 	assert(guest.campaign == local and menu._join_btn.disabled and not local.has_unsaved_changes())
 	var disk = guest.Campaign.new()
 	assert(disk.load_save(slot) and disk.state.sorties == 1 and disk.state.ledger.size() == 1)
+	assert(disk.log_text().count("После отмены") == 1 and not local.sortie_pending)
 	assert(await _wait(func(): return host.net.state == Net.State.IN_GAME))
 	for i in 3:
 		await process_frame
@@ -108,6 +120,8 @@ func _run() -> void:
 	guest.join_coop("", port)
 	assert(not guest.started and guest.net.is_solo() and guest.campaign == local)
 	host.net.world_info = world
+	hud.ip_edit.text = "old"
+	hud.port_edit.text = ""
 	guest.join_coop("127.0.0.1", port)
 	assert(await _wait(func(): return guest.started and not guest.net.campaign_view.is_empty()))
 	assert(guest.campaign == null and guest.net.role == host.Roles.Seat.PILOT and worlds == 1)
@@ -117,6 +131,8 @@ func _run() -> void:
 	assert(guest.net.campaign_view.war_clock == host.campaign.state.war_clock)
 	assert(guest.net.campaign_view.player_faction == "highlands" and disk.state.player_faction == "coast")
 	hud.toggle_menu()
+	assert(hud.ip_edit.text == "127.0.0.1" and hud.port_edit.text == str(port))
+	assert(not hud.ip_edit.editable and not hud.port_edit.editable and hud._host_btn.disabled)
 	hud.toggle_map()
 	guest._menu_ui_tick(0.3)
 	assert(hud.strat_map.sides.visible and hud.strat_map.sides.player == "highlands")
@@ -176,7 +192,20 @@ func _run() -> void:
 	# У прошлого вылета проверяется и номер, даже если часы в пакете впереди.
 	guest.net._rpc_snapshot(old_packets[0])
 	assert(guest.net._buf.is_empty() and guest.net._play_t < 0.0 and guest.started)
-	host.net.leave()
+	# В F1 повторный хост не отключает гостя. Выход сразу обновляет меню и часы.
+	var h = host.view.hud
+	var speed := InputEventKey.new()
+	speed.keycode = KEY_R
+	speed.pressed = true
+	host._unhandled_input(speed)
+	h.toggle_menu()
+	assert(h.time_k == 2.0 and h.port_edit.text == str(port) and not h.ip_edit.visible)
+	assert(h._host_btn.disabled and h._join_btn.disabled and not h._leave_btn.disabled)
+	h._on_net_host()
+	assert(host.net.state == Net.State.IN_GAME)
+	h._leave_btn.pressed.emit()
+	assert(h.obs_btn.visible and not h._host_btn.disabled and h._leave_btn.disabled)
+	assert(host.time_k == 1.0 and h.time_k == 1.0 and Engine.time_scale == 1.0)
 	assert(not host.net._compact and host.net._snapshots.world == 0)
 	assert(await _wait(func(): return guest.net.is_solo()))
 	assert(not guest.started and guest.sim.targets.authority and menu._pages.coop.is_visible_in_tree())
