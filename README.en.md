@@ -71,6 +71,8 @@ If you have unsaved changes, you can save before switching campaigns, starting a
 
 Loading a renamed copy gives it a separate save slot and journal. Saving keeps both the original and the manual copy intact.
 
+If the game closes during the first save, a complete temporary file will appear in the campaign list. Load it and save the game to keep the recovered file as a backup. If another program has the save open, close it and try again.
+
 ## Joining a co-op game
 
 When both players update, the host automatically compresses state updates and splits large ones into smaller packets. A missing packet does not hold up the next update. Older builds still use the previous format.

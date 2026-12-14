@@ -1941,26 +1941,60 @@ static func _free_timestamp(world_seed: int, stamp: int) -> int:
 func save_name() -> String:
 	return "campaign_%d_%d" % [int(state.get("seed", 0)), int(state.get("created", 0))]
 
+# Старые сохранения могут не содержать казны или счётчиков. Проверяем те
+# значения, которые миграция перенесёт в следующий файл без изменений.
+static func _valid_progress(data: Dictionary) -> bool:
+	var current: bool = data.get("version", 0) == VERSION
+	if current and not data.has("war_clock"):
+		return false
+	var clock = data.get("war_clock", 0)
+	if typeof(clock) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(clock) or clock < 0:
+		return false
+	if not data.get("ledger", []) is Array:
+		return false
+	for key in ["tick_n", "sorties"]:
+		var count = data.get(key, 0)
+		if typeof(count) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(count) or count < 0 or count != floor(count):
+			return false
+	var funds = data.get("money")
+	if not funds is Array or funds.size() < 2:
+		return not current
+	for i in 2:
+		if typeof(funds[i]) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(funds[i]):
+			return false
+	return true
+
 # Пустой словарь означает повреждённый файл. Новые версии не откатываем к резервной копии.
-static func _read_save(path: String) -> Dictionary:
+static func _read_save(path: String, info: Dictionary = {}) -> Dictionary:
 	var f := FileAccess.open(path, FileAccess.READ)
 	if f == null:
+		info["failed"] = FileAccess.file_exists(path)
 		return {}
+	var length := f.get_length()
+	var bytes := f.get_buffer(length)
+	if bytes.size() != length:
+		info["failed"] = true
+		return {}
+	info["bytes"] = bytes
 	var json := JSON.new()
-	if json.parse(f.get_as_text()) != OK or not json.data is Dictionary:
+	if json.parse(bytes.get_string_from_utf8()) != OK or not json.data is Dictionary:
 		return {}
 	var data: Dictionary = json.data
-	if typeof(data.get("version", 0)) not in [TYPE_INT, TYPE_FLOAT]:
+	var version = data.get("version", 0)
+	if typeof(version) not in [TYPE_INT, TYPE_FLOAT]:
 		return {}
-	if data.get("version", 0) > VERSION:
+	if version > VERSION:
 		return data
+	if not is_finite(version) or version < 0 or version != floor(version):
+		return {}
 	if not data.has_all(["seed", "created", "regiments"]):
 		return {}
-	if data.get("version", 0) == VERSION and not data.has("war_clock"):
-		return {}
-	for key in ["seed", "created", "war_clock"]:
-		if typeof(data.get(key, 0)) not in [TYPE_INT, TYPE_FLOAT]:
+	for key in ["seed", "created"]:
+		var number = data[key]
+		if typeof(number) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(number) or number != floor(number):
 			return {}
+	if not _valid_progress(data):
+		return {}
 	for key in ["regiments", "structures", "convoys"]:
 		if not data.get(key, []) is Array:
 			return {}
@@ -2016,17 +2050,33 @@ func save() -> bool:
 	return ok
 
 func _write_save() -> bool:
-	if state.is_empty() or DirAccess.make_dir_recursive_absolute(SAVE_DIR) != OK:
+	if state.is_empty() or not _valid_progress(state) or DirAccess.make_dir_recursive_absolute(SAVE_DIR) != OK:
 		return false
 	var path := SAVE_DIR + "/" + save_name() + ".json"
 	var tmp := path + ".tmp"
-	var previous := _read_save(path)
-	if previous.get("version", 0) > VERSION:
+	var backup := path + ".bak"
+	var info := {}
+	var previous := _read_save(path, info)
+	if info.get("failed", false) or previous.get("version", 0) > VERSION:
 		return false
-	if previous.is_empty() and FileAccess.file_exists(path) and FileAccess.open(path, FileAccess.READ) == null:
+	var backup_info := {}
+	if _read_save(backup, backup_info).get("version", 0) > VERSION or backup_info.get("failed", false):
 		return false
-	if _read_save(path + ".bak").get("version", 0) > VERSION:
+	var root := DirAccess.open("user://")
+	if not root:
 		return false
+	for name in [path, backup, tmp]:
+		if root.is_link(name) or root.dir_exists(name):
+			return false
+	if FileAccess.file_exists(tmp):
+		var status := {}
+		var pending := _read_save(tmp, status)
+		if status.get("failed", false) or pending.get("version", 0) > VERSION:
+			return false
+		# Целую временную запись сначала переносим в резервную копию.
+		if not pending.is_empty() and not _occupied(root, path) and not _occupied(root, backup):
+			if _orphan(save_name(), pending).is_empty() or DirAccess.rename_absolute(tmp, backup) != OK:
+				return false
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
 		return false
@@ -2036,11 +2086,17 @@ func _write_save() -> bool:
 	if not written or FileAccess.get_file_as_string(tmp) != text:
 		return false
 	# Не заменяем исправную копию повреждённым файлом.
-	if not previous.is_empty() and DirAccess.rename_absolute(path, path + ".bak") != OK:
-		return false
-	if DirAccess.rename_absolute(tmp, path) != OK:
-		if not previous.is_empty():
-			DirAccess.rename_absolute(path + ".bak", path)
+	var rotated := previous.is_empty() or DirAccess.rename_absolute(path, backup) == OK
+	if not rotated or DirAccess.rename_absolute(tmp, path) != OK:
+		if rotated and not previous.is_empty():
+			DirAccess.rename_absolute(backup, path)
+		# В Windows при занятом исходнике rename может удалить назначение
+		# ещё до отказа. Возвращаем прежнюю копию только на свободное место.
+		if backup_info.has("bytes") and not _occupied(root, backup):
+			var restore := FileAccess.open(backup, FileAccess.WRITE)
+			if restore:
+				restore.store_buffer(backup_info.bytes)
+				restore.close()
 		return false
 	_saved_digest = text.sha256_text()
 	return true
@@ -2049,10 +2105,16 @@ func load_save(sname: String, for_planning := false) -> bool:
 	if sname.is_empty() or sname != sname.get_file():
 		return false
 	var path := SAVE_DIR + "/" + sname + ".json"
-	var parsed := _read_save(path)
+	var info := {}
+	var parsed := _read_save(path, info)
+	# Занятый основной файл может быть новее копии. Предлагаем повторить загрузку.
+	if info.get("failed", false):
+		return false
 	var recovered := parsed.is_empty()
 	if recovered:
 		parsed = _read_save(path + ".bak")
+		if parsed.is_empty():
+			parsed = _orphan(sname)
 	if parsed.is_empty() or parsed.get("version", 0) > VERSION:
 		return false
 	state = parsed
@@ -2103,6 +2165,23 @@ static func _game_slot(slot: String) -> bool:
 static func created_at(slot: String) -> int:
 	return slot.get_slice("_", 2).to_int() if _game_slot(slot) else -1
 
+# Если первая запись прервалась после закрытия файла, но до переименования,
+# показываем только целый игровой слот. Чтение списка, карты и журнала ничего не меняет.
+static func _orphan(slot: String, data: Dictionary = {}) -> Dictionary:
+	if not _game_slot(slot):
+		return {}
+	var path := SAVE_DIR + "/" + slot + ".json"
+	var d := DirAccess.open("user://")
+	if not d or d.is_link(SAVE_DIR) or _occupied(d, path) or _occupied(d, path + ".bak") \
+			or d.is_link(path + ".tmp") or not d.file_exists(path + ".tmp"):
+		return {}
+	if data.is_empty():
+		data = _read_save(path + ".tmp")
+	# Временные файлы появились в версии 12. До неё загружаем только записи .json и .bak.
+	if data.get("version", 0) < 12 or data.version > VERSION or not data.has("sorties"):
+		return {}
+	return data if slot == "campaign_%d_%d" % [int(data.seed), int(data.created)] else {}
+
 static func list_saves(include_manual := true) -> Array:
 	var out: Array = []
 	var d := DirAccess.open(SAVE_DIR)
@@ -2114,6 +2193,10 @@ static func list_saves(include_manual := true) -> Array:
 			slot = fname.get_basename()
 		elif fname.ends_with(".json.bak") and not d.file_exists(fname.trim_suffix(".bak")):
 			slot = fname.trim_suffix(".json.bak")
+		elif fname.ends_with(".json.tmp"):
+			slot = fname.trim_suffix(".json.tmp")
+			if _orphan(slot).is_empty():
+				continue
 		else:
 			continue
 		# Переименованную вручную кампанию можно открыть, но не удалять автоматически.
@@ -2180,9 +2263,11 @@ static func delete_all_saves(failed: Array = [], removed: Array = []) -> int:
 	var count := 0
 	for slot: String in slots:
 		var primary := SAVE_DIR + "/" + slot + ".json"
+		var listed: bool = primary in slots[slot] or primary + ".bak" in slots[slot] \
+			or (primary + ".tmp" in slots[slot] and not _orphan(slot).is_empty())
 		if not _delete_slot(root, slots[slot]):
 			failed.append(slot)
-		elif primary in slots[slot] or primary + ".bak" in slots[slot]:
+		elif listed:
 			removed.append(slot)
 			count += 1
 	return count

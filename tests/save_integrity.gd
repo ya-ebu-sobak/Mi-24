@@ -28,6 +28,23 @@ func _initialize() -> void:
 	c.state.sorties = 2
 	assert(c.save())
 	var second := FileAccess.get_file_as_string(path)
+	# Ошибка в памяти не должна вытеснить исправные файлы.
+	c.state.money = [null, 12]
+	assert(not c.save() and c.has_unsaved_changes())
+	assert(FileAccess.get_file_as_string(path) == second and FileAccess.get_file_as_string(path + ".bak") == first)
+	assert(c.load_save(slot))
+	# При открытом основном файле Windows может запретить переименование.
+	if OS.get_name() == "Windows":
+		var held := FileAccess.open(path, FileAccess.READ)
+		assert(held != null)
+		c.state.sorties = 3
+		assert(not c.save() and c.has_unsaved_changes())
+		held.close()
+		assert(FileAccess.get_file_as_string(path) == second)
+		assert(FileAccess.get_file_as_string(path + ".bak") == first)
+		if FileAccess.file_exists(path + ".tmp"):
+			assert(DirAccess.remove_absolute(path + ".tmp") == OK)
+		assert(c.load_save(slot) and c.state.sorties == 2)
 	# Переименованная старая копия не может откатить более новый файл и журнал.
 	var manual := Campaign.SAVE_DIR + "/copy.json"
 	var original_log := Campaign.LOG_DIR + "/" + slot + ".log"
@@ -86,6 +103,44 @@ func _initialize() -> void:
 	_write(path + ".bak", first)
 	_write(path, second)
 	assert(c.load_save(slot))
+	# Рабочая копия не должна уступить место читаемому JSON с испорченным прогрессом.
+	for fields in [{"money": []}, {"money": [1]}, {"money": [null, 2]}, {"money": [1, ""]},
+			{"version": 11.5}, {"sorties": null}, {"sorties": 1.5}, {"tick_n": []}, {"war_clock": -1}, {"ledger": {}}]:
+		var broken: Dictionary = JSON.parse_string(second)
+		broken.merge(fields, true)
+		_write(path, JSON.stringify(broken))
+		assert(c.load_save(slot) and c.has_unsaved_changes() and c.state.sorties == 0)
+		assert(c.save() and FileAccess.get_file_as_string(path + ".bak") == first)
+	# При миграции нельзя переносить повреждённые поля в следующую версию.
+	for fields in [{"ledger": {}}, {"money": [null, 2]}, {"tick_n": null}, {"war_clock": -5}, {"sorties": 1.5}]:
+		var broken: Dictionary = JSON.parse_string(second)
+		broken.version = 11
+		broken.merge(fields, true)
+		_write(path, JSON.stringify(broken))
+		assert(c.load_save(slot) and c.state.sorties == 0)
+		c.state.sorties = 5
+		assert(c.save() and c.load_save(slot) and c.state.sorties == 5)
+		assert(FileAccess.get_file_as_string(path + ".bak") == first)
+	# В старых версиях ещё не было казны. Счётчик тактов необязателен и сейчас.
+	var old: Dictionary = JSON.parse_string(second)
+	old.version = 3
+	old.erase("money")
+	old.erase("ledger")
+	old.erase("war_clock")
+	old.erase("tick_n")
+	_write(path, JSON.stringify(old))
+	assert(c.load_save(slot) and c.state.sorties == 2 and c.state.money.size() == 2)
+	old.money = [50]
+	_write(path, JSON.stringify(old))
+	assert(c.load_save(slot) and c.state.money.size() == 2)
+	var current: Dictionary = JSON.parse_string(second)
+	current.erase("tick_n")
+	current.money = [50.25, 123.125]
+	current.war_clock = 248.25
+	_write(path, JSON.stringify(current))
+	assert(c.load_save(slot) and not c.has_unsaved_changes() and c._tick_acc == 8.25)
+	assert(c.state.money == current.money and c.state.sorties == 2)
+	_write(path, second)
 	# Не откатываем прогресс из-за повреждённого журнала.
 	var journal: Dictionary = JSON.parse_string(second)
 	journal.log = [{"n": 8, "text": "A"}, null, {}, {"n": [], "text": "B"},
@@ -118,6 +173,10 @@ func _initialize() -> void:
 	_write(path, second)
 	assert(c.load_save(slot))
 	var future := JSON.stringify({"version": Campaign.VERSION + 1})
+	_write(path + ".tmp", future)
+	assert(not c.save() and FileAccess.get_file_as_string(path + ".tmp") == future)
+	assert(FileAccess.get_file_as_string(path) == second)
+	assert(DirAccess.remove_absolute(path + ".tmp") == OK)
 	_write(path, future)
 	assert(not c.load_save(slot))
 	assert(c.state.get("sorties") == 2)
@@ -136,8 +195,40 @@ func _initialize() -> void:
 	_write(path + ".tmp", second.left(10))
 	assert(Campaign.list_saves() == [slot])
 	assert(c.load_save(slot) and c.state.sorties == 0)
-	assert(Campaign.delete_all_saves() == 1)
+	# Завершённая запись важнее временной, даже если осталась только копия.
+	_write(path + ".tmp", second)
+	assert(Campaign.list_saves() == [slot] and c.load_save(slot) and c.state.sorties == 0)
+	assert(DirAccess.remove_absolute(path + ".bak") == OK)
+	# Прерывание между первой записью и переименованием. Просмотр не пишет на диск.
+	assert(Campaign.list_saves() == [slot] and Campaign.list_saves(false) == [slot])
+	assert(c.load_save(slot, true) and c.has_unsaved_changes() and c.state.sorties == 2)
+	assert(c.save_name() == slot and Campaign.created_at(slot) == stamp)
+	assert(Campaign._free_timestamp(123, stamp) != stamp)
+	assert(not FileAccess.file_exists(path) and not FileAccess.file_exists(path + ".bak"))
+	c.state.sorties = 5
+	assert(DirAccess.make_dir_absolute(path + ".bak") == OK)
+	assert(not c.save() and FileAccess.get_file_as_string(path + ".tmp") == second)
+	assert(DirAccess.remove_absolute(path + ".bak") == OK)
+	if OS.get_name() == "Windows":
+		var busy := FileAccess.open(path + ".tmp", FileAccess.READ)
+		assert(busy != null)
+		assert(not c.save() and c.has_unsaved_changes())
+		busy.close()
+		assert(FileAccess.get_file_as_string(path + ".tmp") == second)
+	assert(c.save() and not c.has_unsaved_changes() and c.load_save(slot) and c.state.sorties == 5)
+	assert(FileAccess.get_file_as_string(path + ".bak") == second)
+	assert(DirAccess.remove_absolute(path) == OK)
+	assert(DirAccess.rename_absolute(path + ".bak", path + ".tmp") == OK)
+	var removed := []
+	assert(Campaign.delete_all_saves([], removed) == 1 and removed == [slot])
 	assert(DirAccess.open(Campaign.SAVE_DIR).get_files().is_empty())
+	# Незавершённые, переименованные и более новые временные файлы не загружаем.
+	var stray := JSON.stringify({"seed": 123, "created": stamp, "regiments": []})
+	for candidate in [second.left(20), stray, JSON.stringify(old), future,
+			second.replace('"seed":123', '"seed":123.9'), second.replace('"seed":123', '"seed":456')]:
+		_write(path + ".tmp", candidate)
+		assert(Campaign.list_saves().is_empty() and not c.load_save(slot))
+	assert(DirAccess.remove_absolute(path + ".tmp") == OK)
 	var legacy: Dictionary = JSON.parse_string(first)
 	legacy.version = 5
 	legacy.erase("war_clock")
