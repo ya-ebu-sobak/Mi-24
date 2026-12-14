@@ -21,7 +21,40 @@ func _loaded(room: Room) -> void:
 	await process_frame
 	await process_frame
 
-func _verify(room: Room, tandem: bool) -> void:
+func _glass(relief: Node3D, material: StandardMaterial3D, tandem: bool) -> void:
+	var glass := relief.get_node("Glazing") as MeshInstance3D
+	var finish := glass.get_active_material(0) as ShaderMaterial
+	assert(finish and finish.get_shader_parameter("paint") == material.albedo_texture)
+	if tandem:
+		assert(finish.get_shader_parameter("surface_map") == material.roughness_texture)
+		assert(finish.get_shader_parameter("use_surface_map"))
+	var arrays := glass.mesh.surface_get_arrays(0)
+	var positions: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var faces: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	for i in positions.size():
+		assert(positions[i].is_finite() and normals[i].is_normalized())
+		# При увеличении читаем окрестность 4×4. Она целиком внутри атласа.
+		var texel := uv[i] * material.albedo_texture.get_size()
+		assert(Rect2(Vector2.ZERO, material.albedo_texture.get_size()).grow(-2).has_point(texel))
+	for i in range(0, faces.size(), 3):
+		var a := positions[faces[i]]
+		var normal := (positions[faces[i + 2]] - a).cross(positions[faces[i + 1]] - a)
+		assert(normal.normalized().dot(normals[faces[i]]) > 0.99)
+
+func _finish(body: MeshInstance3D, material: StandardMaterial3D, enabled: bool) -> void:
+	# Меняется только назначение на экземпляре и только внутри.
+	assert(body.mesh.surface_get_material(0) == material)
+	if enabled:
+		var finish := body.get_active_material(0) as ShaderMaterial
+		assert(finish and finish.get_shader_parameter("dye") == material.albedo_texture)
+		assert(finish.get_shader_parameter("mesh_normal") == material.normal_texture)
+		assert(finish.get_shader_parameter("surface") == material.metallic_texture)
+	else:
+		assert(body.get_active_material(0) == material)
+
+func _verify(room: Room, tandem: bool, raw_glb := false) -> void:
 	var viewer := room.viewer
 	assert(viewer and viewer.from_assets and viewer.exterior_only == tandem)
 	var original := viewer.get_node("Aircraft/Exterior") as Node3D
@@ -32,6 +65,10 @@ func _verify(room: Room, tandem: bool) -> void:
 	assert(not ResourceLoader.has_cached("res://showroom/display.glb"))
 	var expected := Signature.GLB_SHA256 if tandem else Signature.OBJ_SHA256
 	assert(Signature.geometry(original, tandem) == expected)
+	var part := "fuselage" if tandem else "vehicle#cockpit_58"
+	var body := original.find_child(part, true, false) as MeshInstance3D
+	var material := body.mesh.surface_get_material(0) as StandardMaterial3D
+	_glass(relief, material, tandem)
 	var floor_y := INF
 	var contacts: Array[Vector3] = []
 	for item: MeshInstance3D in original.find_children("*", "MeshInstance3D", true, false):
@@ -41,6 +78,10 @@ func _verify(room: Room, tandem: bool) -> void:
 				floor_y = minf(floor_y, point.y)
 				if not tandem and absf(point.y) < 0.00002 and not contacts.has(point):
 					contacts.append(point)
+	if raw_glb:
+		var paint := material.albedo_texture
+		assert(paint and paint.get_size() == Vector2(4096, 4096))
+		assert(paint.get_image().get_mipmap_count() == 12)
 	# Низ модели касается либо пола, либо обеих площадок над полом.
 	assert(absf(floor_y) < 0.00002)
 	var stands := viewer.get_node_or_null("Pedestals") as MeshInstance3D
@@ -70,12 +111,18 @@ func _verify(room: Room, tandem: bool) -> void:
 		_key(KEY_1 + i)
 		assert(ui.buttons[i].button_pressed and viewer.view == i)
 		assert(viewer.camera.transform.is_finite())
+		var inside := i >= 5 if tandem else i in [1, 2, 3]
+		_finish(body, material, inside)
 		var home := viewer.camera.transform
 		_key(KEY_V)
 		assert(not relief.visible and not ui.details.button_pressed)
+		_finish(body, material, false)
+		if i == (6 if tandem else 2):
+			assert(Signature.geometry(original, tandem) == expected)
 		assert(viewer.camera.transform == home)
 		_key(KEY_V)
 		assert(relief.visible and ui.details.button_pressed)
+		_finish(body, material, inside)
 		_key(KEY_RIGHT)
 		assert(viewer.camera.transform != home)
 		_key(KEY_R)
@@ -139,12 +186,12 @@ func _run() -> void:
 			button.pressed.emit()
 		assert(room.visible and not room._pending.is_empty())
 		await _loaded(room)
-		await _verify(room, tandem)
+		await _verify(room, tandem, path.ends_with(".glb"))
 		if tandem and not folder and ResourceLoader.exists(original):
 			# В Windows GLB читается напрямую, без импортёра редактора.
 			room.open(original)
 			await _loaded(room)
-			await _verify(room, true)
+			await _verify(room, true, true)
 		assert(Aircraft.current == Aircraft.Id.MI24)
 		assert(not ResourceLoader.has_cached(original))
 	# Esc во время разбора архива и немедленный выбор другой сцены.

@@ -29,7 +29,7 @@ The build includes [NOAA terrain](tools/relief/SOURCES.md) and loads it only whe
 
 ## Inspect the aircraft
 
-In the main menu, select **Inspect Su-25SM3** or **Inspect Su-30**. The Godot project loads the [original models from `assets`](docs/gallery/README.md). Press **V** to compare the original panels with the added trim from the same camera position.
+In the main menu, select **Inspect Su-25SM3** or **Inspect Su-30**. The Godot project loads the [original models from `assets`](docs/gallery/README.md). Press **V** to compare the original panels with the new trim and paint finish from the same camera position.
 
 - The **Su-25SM3** opens with a [view of the horizon](docs/gallery/su25-horizon.jpg). Press **1** for the [exterior on display stands](docs/gallery/su25-stand.jpg), **2** for the cockpit, **3** for a [panel close-up](docs/gallery/su25.jpg), **4** for the seat and **5** for the canopy.
 - On the **Su-30**, press **1–5** for overview, side, top, rear and canopy views. Press **6** for the [front seat](docs/gallery/su30.jpg), **7** for the [front panel](docs/gallery/su30-front.jpg) and **8** for the [rear seat](docs/gallery/su30-rear.jpg).
