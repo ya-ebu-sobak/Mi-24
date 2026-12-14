@@ -3,13 +3,96 @@ render_mode diffuse_burley, specular_schlick_ggx;
 
 uniform sampler2D paint : filter_linear_mipmap, repeat_disable;
 uniform bool tandem;
+uniform sampler2D surface_map : filter_linear_mipmap, repeat_disable;
+uniform bool use_surface_map = false;
 
-float value(vec2 coord) {
-	return dot(texture(paint, coord).rgb, vec3(0.25, 0.60, 0.15));
+const vec3 LUMA = vec3(0.25, 0.60, 0.15);
+
+// По 4×4 текселям оцениваем цвет, центр и направление светлого мазка.
+// Чем шире пятно, тем меньше влияние фильтра. Считаем в исходной гамме.
+vec3 pigment(vec2 uv, float pixel, vec3 original) {
+	vec2 p = uv * vec2(textureSize(paint, 0)) - 0.5;
+	vec2 f = fract(p);
+	ivec2 cell = ivec2(floor(p));
+	// Фоновый тон и диапазон светлой краски у двух исходников различны.
+	float bg = tandem ? 0.159 : 0.155;
+	float width = tandem ? 0.123 : 0.34;
+	float mass = 0.0;
+	vec2 mean = vec2(0.0);
+	vec3 moments = vec3(0.0);
+	vec3 dye = vec3(0.0);
+	float peak = 0.0;
+	for (int i = -1; i <= 2; ++i) {
+		for (int j = -1; j <= 2; ++j) {
+			ivec2 k = ivec2(i, j);
+			vec2 v = vec2(k) - f;
+			vec3 color = texelFetch(paint, cell + k, 0).rgb;
+			float l = dot(color, LUMA);
+			float mark = smoothstep(0.04, 0.97, (l - bg) / width);
+			float gauss = exp(-0.92 * dot(v, v)) * (1.0 - smoothstep(1.45, 2.0, max(abs(v.x), abs(v.y))));
+			float weight = gauss * mark;
+			peak = max(peak, weight);
+			mass += weight;
+			mean += v * weight;
+			moments += v.xxy * v.xyy * weight;
+			dye += color * weight;
+		}
+	}
+	float norm = 1.0 / max(mass, 0.0001);
+	mean *= norm;
+	vec3 cov = moments * norm - mean.xxy * mean.xyy;
+	float gap = length(vec2(cov.x - cov.z, 2.0 * cov.y));
+	float minor = 0.5 * (cov.x + cov.z - gap);
+	float major = minor + gap;
+	float confidence = smoothstep(0.083, 0.29, gap) * smoothstep(0.13, 0.33, major);
+	// Меньшая ось ковариации идёт поперёк штриха. У круглого пятна
+	// надёжного направления нет, учитываем обе координаты.
+	vec2 direction = normalize(abs(cov.x - minor) > abs(cov.z - minor) ?
+			vec2(-cov.y, cov.x - minor + 0.00001) : vec2(cov.z - minor + 0.00001, -cov.y));
+	float offset = mix(length(mean), abs(dot(direction, mean)), confidence);
+	float dist = offset / max(1.0 - 1.53 * minor, 0.45);
+	float wide = 0.162 + 0.29 * smoothstep(0.03, 0.42, minor);
+	float aa = clamp(pixel * 0.51, 0.095, 0.42);
+	float line = 1.0 - smoothstep(wide - aa, wide + aa, dist);
+	float strong = smoothstep(0.09, 1.0, mass);
+	float coverage = smoothstep(0.022, 0.32, peak);
+	vec3 color = dye * norm;
+	float l = dot(color, LUMA);
+	float strength = smoothstep(0.02, 0.96, (l - bg) / width);
+	float fade = 1.0 - smoothstep(0.18, 0.42, minor);
+	vec3 ink = max(original * (1.0 - strong * fade * 0.33), vec3(0.103, 0.108, 0.115));
+	vec3 fine = color + vec3(tandem ? 0.24 : 0.165) * strength;
+	return mix(ink, fine, (0.46 + 0.54 * confidence) * line * strong * fade * coverage);
 }
 
-// На весь круг приходится всего 12–36 текселей. Чётче показываем светлые
-// штрихи исходной текстуры, оценивая локальный максимум поперёк мазка.
+float value(vec2 coord) {
+	return dot(textureLod(paint, coord, 0.0).rgb, LUMA);
+}
+
+// На круг приходится 11–33 текселя. У края уточняем положение только тех
+// штрихов, у которых на исходном рисунке виден поперечный максимум.
+vec3 printed(vec3 dye, vec2 uv, vec2 xy, vec2 unit, float radius, float r, float pixel) {
+	vec2 axis = (tandem ? vec2(xy.y, -xy.x) : xy) / r;
+	vec2 sample_at = uv + axis * unit * radius * ((0.69 - r) * 0.70);
+	vec2 along = axis * unit * radius * 0.106;
+	vec2 side = vec2(-axis.y, axis.x) * unit * 0.90;
+	float peak = value(sample_at + along) + value(sample_at - along) + value(sample_at) * 1.5;
+	float left = value(sample_at - side + along) + value(sample_at - side - along) + value(sample_at - side) * 1.5;
+	float right = value(sample_at + side + along) + value(sample_at + side - along) + value(sample_at + side) * 1.5;
+	float slope = 2.0 * peak - left - right;
+	float height = smoothstep(tandem ? 0.02 : 0.20, tandem ? 0.20 : 1.03, slope);
+	float x = abs((right - left) * 0.5 / max(slope, 0.02));
+	float luma = dot(dye, LUMA);
+	float aa = clamp(pixel * 0.39, 0.061, 0.30);
+	float region = smoothstep(0.465, 0.63, r) * (1.0 - smoothstep(0.85, 0.94, r));
+	float valid = smoothstep(tandem ? 0.157 : 0.115, tandem ? 0.213 : 0.30, luma);
+	float line = (1.0 - smoothstep(0.115 - aa, 0.115 + aa, x)) * height * region * valid;
+	float protect = smoothstep(0.47, 0.66, r);
+	vec3 ink = mix(pigment(uv, pixel, dye), dye, protect * (tandem ? 0.7 : 0.65));
+	ink = max(vec3(0.092, 0.103, 0.112), ink - vec3(0.018));
+	return mix(ink, vec3(0.82, 0.835, 0.82), line * (tandem ? 0.735 : 0.526));
+}
+
 void fragment() {
 	vec3 dye = texture(paint, UV).rgb;
 	if (UV2.y > 1.5) {
@@ -25,32 +108,33 @@ void fragment() {
 	} else {
 		vec2 unit = 1.0 / vec2(textureSize(paint, 0));
 		vec2 delta = fwidth(UV) / unit;
-		float weight = 1.0 - smoothstep(0.38, 1.0, max(delta.x, delta.y));
+		float pixel = max(delta.x, delta.y);
+		float radius = length(dFdx(UV) / unit) / max(length(dFdx(UV2)), 0.00001);
 		float r = max(length(UV2), 0.0001);
-		vec2 axis = (tandem ? vec2(UV2.y, -UV2.x) : UV2) / r;
-		vec2 side = vec2(-axis.y, axis.x) * unit;
-		vec2 along = axis * unit * 0.84;
-		vec3 soft = (texture(paint, UV + side).rgb + texture(paint, UV - side).rgb
-				+ texture(paint, UV + along).rgb + texture(paint, UV - along).rgb) * 0.25;
-		float luma = dot(dye, vec3(0.25, 0.6, 0.15));
-		float peak = value(UV + along) + value(UV - along) + luma * 1.5;
-		float left = value(UV - side + along) + value(UV - side - along) + value(UV - side) * 1.5;
-		float right = value(UV + side + along) + value(UV + side - along) + value(UV + side) * 1.5;
-		float slope = 2.0 * peak - left - right;
-		float height = smoothstep(tandem ? 0.045 : 0.20, tandem ? 0.26 : 0.85, slope);
-		float x = abs((right - left) * 0.5 / max(slope, 0.02));
-		float line = (1.0 - smoothstep(0.072, 0.244, x)) * height * smoothstep(0.54, 0.67, r);
-		float rim = smoothstep(0.78, 1.0, r);
-		float extra = tandem ? 1.22 : 1.00;
-		vec3 ink = max(vec3(0.088, 0.103, 0.115), (dye - 0.14) * extra + 0.12 + (dye - soft) * 0.33);
-		ink = mix(ink, vec3(0.85, 0.86, 0.84), line * (tandem ? 0.56 : 0.22));
-		// Слабое отражение неба в верхней части стекла.
-		float sky = smoothstep(-0.25, 0.89, -UV2.y + VIEW.y * 0.3);
-		float gloss = 0.1 + 0.9 * pow(1.0 - max(dot(VIEW, NORMAL), 0.0), 3.0);
-		dye = mix(dye, ink, weight) * (1.0 - rim * 0.42);
-		dye += vec3(0.26, 0.35, 0.46) * gloss * sky;
-		ROUGHNESS = 0.33 + rim * 0.12;
-		SPECULAR = 0.20;
+		float rim = smoothstep(0.82, 1.0, r);
+		if (pixel < 1.0) {
+			vec3 ink = printed(dye, UV, UV2, unit, radius, r, pixel);
+			dye = mix(dye, ink, 1.0 - smoothstep(0.38, 1.0, pixel));
+		}
+
+		// За стеклом тень от кромки. Положение блика меняется
+		// при повороте камеры, потёртости остаются на исходных UV.
+		vec3 reflected = mat3(INV_VIEW_MATRIX) * reflect(-VIEW, NORMAL);
+		float sky = smoothstep(0.04, 0.19, reflected.y + 0.26 * reflected.x);
+		float incidence = pow(1.0 - clamp(dot(VIEW, NORMAL), 0.0, 1.0), 3.0);
+		dye *= 1.0 - rim * 0.41;
+		dye += vec3(0.26, 0.35, 0.46) * (0.068 + 0.17 * sky + 0.27 * incidence);
+		ROUGHNESS = 0.15 + rim * 0.20;
+		SPECULAR = 0.29;
+	}
+	if (use_surface_map) {
+		// Под прозрачным слоем сохраняем шероховатость и металличность из GLB.
+		vec2 surface = texture(surface_map, UV).gb;
+		CLEARCOAT = SPECULAR;
+		CLEARCOAT_ROUGHNESS = ROUGHNESS;
+		ROUGHNESS = surface.x;
+		METALLIC = surface.y;
+		SPECULAR = 0.5;
 	}
 	ALBEDO = OUTPUT_IS_SRGB ? dye : pow(dye, vec3(2.2));
 }

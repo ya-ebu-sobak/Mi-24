@@ -10,18 +10,47 @@ var _worker := Thread.new()
 var _archive: Archive25
 var _document: GLTFDocument
 var _state: GLTFState
+var _paint: PaintMipmaps
+
+# Загрузчик GLB во время игры оставляет у PNG только исходный размер.
+# Формируем уменьшенные уровни в фоновом потоке до отправки текстуры на видеокарту.
+class PaintMipmaps:
+	extends GLTFDocumentExtension
+
+	func _import_preflight(state: GLTFState, _extensions: PackedStringArray) -> Error:
+		return OK if state.get_additional_data("showroom_paint") else ERR_SKIP
+
+	func _parse_image_data(state: GLTFState, bytes: PackedByteArray, _mime: String, image: Image) -> Error:
+		var status := image.load_png_from_buffer(bytes)
+		# В проверенном файле второе изображение содержит окраску.
+		if status == OK and state.get_images().size() == 1:
+			return image.generate_mipmaps()
+		return status
 
 static func is_source(path: String) -> bool:
 	return path.ends_with(".zip") or path.ends_with(".glb")
 
 func start(path: String) -> bool:
-	return _worker.start(_read.bind(path)) == OK
+	if path.ends_with(".glb"):
+		_paint = PaintMipmaps.new()
+		GLTFDocument.register_gltf_document_extension(_paint, true)
+	if _worker.start(_read.bind(path)) == OK:
+		return true
+	_release_paint()
+	return false
 
 func busy() -> bool:
 	return _worker.is_alive()
 
 func finish() -> bool:
-	return _worker.is_started() and _worker.wait_to_finish() == true
+	var success: bool = _worker.is_started() and _worker.wait_to_finish() == true
+	_release_paint()
+	return success
+
+func _release_paint() -> void:
+	if _paint:
+		GLTFDocument.unregister_gltf_document_extension(_paint)
+		_paint = null
 
 func _read(path: String) -> bool:
 	if path.ends_with(".zip"):
@@ -40,6 +69,7 @@ func _read(path: String) -> bool:
 		return false
 	_document = GLTFDocument.new()
 	_state = GLTFState.new()
+	_state.set_additional_data("showroom_paint", true)
 	var flags := GLTFDocument.IMPORT_FLAG_GENERATE_TANGENT_ARRAYS | GLTFDocument.IMPORT_FLAG_FORCE_DISABLE_MESH_COMPRESSION
 	return _document.append_from_buffer(buffer, "", _state, flags) == OK
 

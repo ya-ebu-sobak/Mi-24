@@ -330,6 +330,15 @@ func _run() -> void:
 	var seat_eye := camera.global_position
 	var seat_hit := cabin.intersect_segment(seat_eye, seat_eye - camera.global_basis.z * 1.5)
 	assert(not seat_hit.is_empty() and seat_eye.distance_to(seat_hit.position) > 0.45)
+	# У нижних границ наклона и масштаба повтор не требует нового кадра.
+	for i in 2:
+		_key(KEY_MINUS)
+	for pair in [[KEY_DOWN, KEY_UP], [KEY_MINUS, KEY_PLUS]]:
+		room.stage.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		_key(pair[0])
+		assert(room.stage.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+		_key(pair[1])
+		assert(room.stage.render_target_update_mode == SubViewport.UPDATE_ONCE)
 	_key(KEY_R)
 	assert(camera.transform.is_equal_approx(seat_home))
 	_click(ui.buttons[0])

@@ -111,6 +111,13 @@ func _front(stage: int) -> void:
 		Vector3(11.4, 36.6, -0.32), Vector3(13.4, 32.8, 0), Vector3(42.5, 9.7, 0.6),
 		Vector3(47.1, 7.9, 0.88), Vector3(56, 7.8, 0.89)
 	], false)
+	# Нижние швы с карты нормалей. Слева обрываем контур перед изгибом модели.
+	_edge([Vector3(7.45, 100.7, -2.48), Vector3(7.45, 99.88, -1.15),
+		Vector3(7.45, 91.3, -0.87), Vector3(30.64, 91.3, -0.07),
+		Vector3(30.64, 103.77, -0.68), Vector3(22.3, 115.2, -1.60),
+		Vector3(20.12, 113.71, -1.58), Vector3(19.4, 113.22, -2.90)], false)
+	_edge([Vector3(142.25, 94.88, -0.14), Vector3(159.94, 94.88, -0.43),
+		Vector3(159.94, 104.23, -0.73), Vector3(142.25, 104.23, -0.66)])
 	if stage >= 2:
 		_border(_rect(15.2, 32, 57, 65, 2.3, 0.2))
 		_recess(LEFT_GLASS, 1.9, 0.2)
@@ -146,6 +153,7 @@ func _front(stage: int) -> void:
 			_tab(x, 40.3, 0.94)
 		for x in [5.9, 11, 15.4, 19.7]:
 			_tab(x, 11.4, 0.94)
+		_front_seam()
 
 
 func _rear(stage: int) -> void:
@@ -190,6 +198,65 @@ func _rear(stage: int) -> void:
 		for x in [73.5, 80.7, 88, 95.2, 102.5, 109.8]:
 			_tab(x, 51.6, 1.6)
 			_tab(x, 97.3, 1.45)
+		_rear_seam()
+
+
+# Центры взяты с двух рядов одинаковых круглых отметок на картах цвета и нормалей.
+# На дуге у каждой точки своя нормаль, по соседним граням исходной развёртки.
+func _stud(center: Vector3, normal: Vector3, paint: Color) -> void:
+	var axis := Vector3.BACK.cross(normal).normalized()
+	_plane = _plane_from(center, axis * 0.00485, axis.cross(normal).normalized() * 0.00485)
+	var path := PackedVector3Array()
+	for i in 10:
+		var v := Vector2.from_angle(TAU * i / 10.0) * 1.42
+		path.append(Vector3(v.x, v.y, 0))
+	_sweep(path, [Vector2(0, -0.18), Vector2(0.35, 0.11)], [EDGE, paint], true, true)
+
+
+func _front_seam() -> void:
+	# Ряд по u = 2674,5 от v = 822 до v = 1108.
+	_stud(Vector3(-0.42139, 3.01164, -5.74899), Vector3(0.9790, 0.2029, 0.0192), BLUE)
+	_stud(Vector3(-0.42810, 3.08704, -5.78625), Vector3(0.9911, -0.0758, 0.1098), BLUE)
+	_stud(Vector3(-0.41318, 3.16081, -5.82326), Vector3(0.9521, -0.2344, 0.1963), BLUE)
+	_stud(Vector3(-0.38218, 3.23075, -5.85840), Vector3(0.8937, -0.3747, 0.2467), BLUE)
+	_stud(Vector3(-0.33609, 3.29468, -5.89090), Vector3(0.7485, -0.5768, 0.3273), BLUE)
+	_stud(Vector3(-0.27498, 3.34838, -5.91833), Vector3(0.6479, -0.6705, 0.3615), BLUE)
+	_stud(Vector3(-0.20347, 3.39044, -5.93984), Vector3(0.4281, -0.8027, 0.4151), BLUE)
+	_stud(Vector3(-0.12360, 3.41897, -5.95424), Vector3(0.3104, -0.8470, 0.4315), BLUE)
+	_stud(Vector3(-0.03882, 3.43317, -5.96132), Vector3(0.0638, -0.8912, 0.4492), BLUE)
+	_stud(Vector3(0.04748, 3.43262, -5.96119), Vector3(-0.0644, -0.8911, 0.4492), BLUE)
+	_stud(Vector3(0.13142, 3.41667, -5.95310), Vector3(-0.3111, -0.8468, 0.4314), BLUE)
+	_stud(Vector3(0.21161, 3.38711, -5.93794), Vector3(-0.4619, -0.7870, 0.4089), BLUE)
+	_stud(Vector3(0.28184, 3.34324, -5.91575), Vector3(-0.6474, -0.6703, 0.3627), BLUE)
+	_stud(Vector3(0.34214, 3.28811, -5.88766), Vector3(-0.8054, -0.5112, 0.2999), BLUE)
+	_stud(Vector3(0.38633, 3.22334, -5.85478), Vector3(-0.8927, -0.3755, 0.2494), BLUE)
+	_stud(Vector3(0.41564, 3.15260, -5.81912), Vector3(-0.9739, -0.1587, 0.1623), BLUE)
+	_stud(Vector3(0.42926, 3.07856, -5.78201), Vector3(-0.9941, -0.0443, 0.0995), BLUE)
+	_stud(Vector3(0.42120, 3.01053, -5.74845), Vector3(-0.9794, 0.2013, 0.0181), BLUE)
+
+
+func _rear_seam() -> void:
+	# Ряд по u = 3213,5 от v = 1070 до v = 1395.
+	_stud(Vector3(-0.47707, 3.44283, -4.21052), Vector3(0.9983, 0.0578, -0.0101), LIGHT)
+	_stud(Vector3(-0.47534, 3.52214, -4.23525), Vector3(0.9975, -0.0702, -0.0025), LIGHT)
+	_stud(Vector3(-0.45918, 3.59965, -4.25922), Vector3(0.9473, -0.3191, 0.0294), LIGHT)
+	_stud(Vector3(-0.42924, 3.67358, -4.28217), Vector3(0.8967, -0.4404, 0.0448), LIGHT)
+	_stud(Vector3(-0.38734, 3.74144, -4.30321), Vector3(0.8295, -0.5554, 0.0591), LIGHT)
+	_stud(Vector3(-0.33354, 3.80159, -4.32182), Vector3(0.6591, -0.7474, 0.0838), LIGHT)
+	_stud(Vector3(-0.26926, 3.85161, -4.33729), Vector3(0.5547, -0.8268, 0.0938), LIGHT)
+	_stud(Vector3(-0.19803, 3.89049, -4.34936), Vector3(0.4391, -0.8926, 0.1021), LIGHT)
+	_stud(Vector3(-0.12001, 3.91756, -4.35770), Vector3(0.2177, -0.9696, 0.1118), LIGHT)
+	_stud(Vector3(-0.03891, 3.93017, -4.36163), Vector3(0.0665, -0.9912, 0.1147), LIGHT)
+	_stud(Vector3(0.04415, 3.92984, -4.36152), Vector3(-0.0665, -0.9912, 0.1147), LIGHT)
+	_stud(Vector3(0.12454, 3.91666, -4.35743), Vector3(-0.2614, -0.9590, 0.1099), LIGHT)
+	_stud(Vector3(0.20165, 3.88880, -4.34879), Vector3(-0.4391, -0.8926, 0.1021), LIGHT)
+	_stud(Vector3(0.27321, 3.84907, -4.33651), Vector3(-0.5546, -0.8268, 0.0938), LIGHT)
+	_stud(Vector3(0.33711, 3.79859, -4.32089), Vector3(-0.6852, -0.7239, 0.0804), LIGHT)
+	_stud(Vector3(0.39001, 3.73765, -4.30200), Vector3(-0.8294, -0.5554, 0.0591), LIGHT)
+	_stud(Vector3(0.43152, 3.66917, -4.28074), Vector3(-0.8966, -0.4405, 0.0450), LIGHT)
+	_stud(Vector3(0.46085, 3.59494, -4.25772), Vector3(-0.9498, -0.3116, 0.0285), LIGHT)
+	_stud(Vector3(0.47574, 3.51675, -4.23346), Vector3(-0.9978, -0.0661, -0.0030), LIGHT)
+	_stud(Vector3(0.47687, 3.43828, -4.20893), Vector3(-0.9985, 0.0540, -0.0052), LIGHT)
 
 
 func _rings(centers: PackedVector3Array) -> void:

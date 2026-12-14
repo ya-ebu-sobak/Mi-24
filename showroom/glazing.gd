@@ -14,11 +14,19 @@ var indices := PackedInt32Array()
 static func mount(holder: Node3D, model: Node3D, tandem: bool) -> void:
 	var sheet := new()
 	var texture: Texture2D
+	var surface_map: Texture2D
 	if tandem:
 		var body := model.find_child("fuselage", true, false) as MeshInstance3D
 		if not body:
 			return
-		texture = body.mesh.surface_get_material(0).albedo_texture
+		var source := body.mesh.surface_get_material(0) as StandardMaterial3D
+		if not source:
+			return
+		texture = source.albedo_texture
+		if source.roughness_texture == source.metallic_texture \
+				and source.roughness_texture_channel == BaseMaterial3D.TEXTURE_CHANNEL_GREEN \
+				and source.metallic_texture_channel == BaseMaterial3D.TEXTURE_CHANNEL_BLUE:
+			surface_map = source.roughness_texture
 		for c in Trim30.FRONT_RINGS:
 			sheet._round30(Trim30.front_plane(), c, Vector2(238, 2290), 0.87)
 		for c in Trim30.REAR_RINGS:
@@ -38,7 +46,7 @@ static func mount(holder: Node3D, model: Node3D, tandem: bool) -> void:
 		sheet._pane(Trim25.LEFT.scaled(Vector3.ONE * 0.001), Rect2(104.7, 180.2, 49.9, 71.2).grow(-1.68),
 				2.1, Transform2D.IDENTITY, 512)
 	if texture:
-		sheet._attach(holder, texture, tandem)
+		sheet._attach(holder, texture, tandem, surface_map)
 
 func _round30(plane: Transform3D, c: Vector3, origin: Vector2, height: float) -> void:
 	var uv := Transform2D(Vector2.UP, Vector2.RIGHT, origin)
@@ -61,20 +69,28 @@ func _pane(plane: Transform3D, box: Rect2, height: float, uv: Transform2D, size:
 		indices.append(base + i)
 
 func _face(plane: Transform3D, center: Vector2, radius: float, height: float, uv: Transform2D, size: float) -> void:
+	# Небольшая выпуклость у стекла. По краю остаёмся в исходной
+	# посадочной плоскости. У двух моделей разный масштаб по высоте.
 	var base := points.size()
-	for i in range(-1, STEPS):
-		var xy := Vector2.ZERO if i < 0 else Vector2.from_angle(TAU * i / STEPS)
+	var z := plane.basis.z.normalized()
+	var lift := radius * plane.basis.x.length() * 0.024 / plane.basis.z.length()
+	for i in range(-1, STEPS * 2):
+		var xy := Vector2.ZERO if i < 0 else Vector2.from_angle(TAU * (i % STEPS) / STEPS)
+		if i < STEPS:
+			xy *= 0.5
 		var pixel := center + xy * radius
-		points.append(plane * Vector3(pixel.x, pixel.y, height))
-		normals.append(plane.basis.z.normalized())
+		var crown := lift * (1.0 - xy.length_squared())
+		var tilt := plane.basis.x.normalized() * xy.x + plane.basis.y.normalized() * xy.y
+		points.append(plane * Vector3(pixel.x, pixel.y, height + crown))
+		normals.append((z + 0.048 * tilt).normalized())
 		texels.append((uv * pixel) / size)
 		local.append(xy)
-		if i >= 0:
-			indices.append(base)
-			indices.append(base + 1 + i)
-			indices.append(base + 1 + (i + 1) % STEPS)
+	for i in STEPS:
+		var a := base + 1 + i
+		var b := base + 1 + (i + 1) % STEPS
+		indices.append_array(PackedInt32Array([base, a, b, a, a + STEPS, b, b, a + STEPS, b + STEPS]))
 
-func _attach(holder: Node3D, texture: Texture2D, tandem: bool) -> void:
+func _attach(holder: Node3D, texture: Texture2D, tandem: bool, surface_map: Texture2D) -> void:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = points
@@ -86,6 +102,9 @@ func _attach(holder: Node3D, texture: Texture2D, tandem: bool) -> void:
 	finish.shader = preload("res://showroom/paint.gdshader")
 	finish.set_shader_parameter("paint", texture)
 	finish.set_shader_parameter("tandem", tandem)
+	if surface_map:
+		finish.set_shader_parameter("surface_map", surface_map)
+		finish.set_shader_parameter("use_surface_map", true)
 	var cover := MeshInstance3D.new()
 	cover.name = "Glazing"
 	var mesh := ArrayMesh.new()

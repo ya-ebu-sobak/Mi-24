@@ -29,6 +29,7 @@ var zoom := 1.0
 var dragging := false
 var _trim: MeshInstance3D
 var _relief: Node3D
+var _enamel := preload("res://showroom/enamel.gd").new()
 var detail_stage := 3
 
 func _ready() -> void:
@@ -53,6 +54,8 @@ func _ready() -> void:
 			_relief.transform = $Aircraft/Exterior.transform
 		if _relief and detail_stage >= 2:
 			preload("res://showroom/glazing.gd").mount(_relief, $Aircraft/Exterior, exterior_only)
+		if _relief and detail_stage >= 3:
+			_enamel.prepare($Aircraft/Exterior, exterior_only)
 		ui.details.toggled.connect(_details)
 	elif not exterior_only:
 		_trim = preload("res://showroom/frame.gd").new().build()
@@ -66,6 +69,7 @@ func _ready() -> void:
 func _details(enabled: bool) -> void:
 	if _relief:
 		_relief.visible = enabled
+		_enamel.show_detail(enabled and _inside_source())
 	get_viewport().render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func _prepare_materials() -> void:
@@ -113,6 +117,8 @@ func select_view(index: int) -> void:
 	reset_view()
 
 func reset_view() -> void:
+	if _relief:
+		_enamel.show_detail(_relief.visible and _inside_source())
 	if _inside_source():
 		angles = Vector2(0, Interior.PITCH[view])
 	else:
@@ -192,6 +198,7 @@ func _update_camera() -> void:
 	get_viewport().render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func _drag(delta: Vector2) -> void:
+	var previous := angles
 	if _inside_source():
 		angles = Interior.drag(view, angles, delta)
 	elif exterior_only or view in [View.EXTERIOR, View.CANOPY]:
@@ -201,11 +208,14 @@ func _drag(delta: Vector2) -> void:
 		var limit := 76.0 if view == View.COCKPIT else 32.0
 		angles.x = clampf(angles.x + delta.x, -limit, limit)
 		angles.y = clampf(angles.y + delta.y, -66, 26 if view == View.COCKPIT else -8)
-	_update_camera()
+	if angles != previous:
+		_update_camera()
 
 func _zoom(closer: bool) -> void:
-	zoom = clampf(zoom * (1.12 if closer else 1.0 / 1.12), 0.82, 4.0)
-	_update_camera()
+	var next := clampf(zoom * (1.12 if closer else 1.0 / 1.12), 0.82, 4.0)
+	if zoom != next:
+		zoom = next
+		_update_camera()
 
 func handle(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed:
