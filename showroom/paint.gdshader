@@ -8,9 +8,24 @@ uniform bool use_surface_map = false;
 
 const vec3 LUMA = vec3(0.25, 0.60, 0.15);
 
+// Для крупного плана интерполируем цвет теми же шестнадцатью отсчётами.
+// Крайние веса задают наклон линии при переходе между центрами текселей.
+vec4 curve_weights(float t) {
+	float a = -0.5 * t * (1.0 - t) * (1.0 - t);
+	float b = 1.0 - t * t * (2.5 - 1.5 * t);
+	float d = -0.5 * t * t * (1.0 - t);
+	return vec4(a, b, 1.0 - a - b - d, d);
+}
+
+// На сильном увеличении сужаем полутон, оставляя границы штриха
+// и середину перехода на прежнем месте.
+float coverage_at_zoom(float x, float pixel) {
+	return mix(x, smoothstep(0.0, 1.0, x), 1.0 - smoothstep(0.12, 0.36, pixel));
+}
+
 // По 4×4 текселям оцениваем цвет, центр и направление светлого мазка.
 // Чем шире пятно, тем меньше влияние фильтра. Считаем в исходной гамме.
-vec3 pigment(vec2 uv, float pixel, vec3 original) {
+vec3 pigment(vec2 uv, float pixel, inout vec3 original) {
 	vec2 p = uv * vec2(textureSize(paint, 0)) - 0.5;
 	vec2 f = fract(p);
 	ivec2 cell = ivec2(floor(p));
@@ -22,14 +37,33 @@ vec3 pigment(vec2 uv, float pixel, vec3 original) {
 	vec3 moments = vec3(0.0);
 	vec3 dye = vec3(0.0);
 	float peak = 0.0;
+	vec4 wx = curve_weights(f.x);
+	vec4 wy = curve_weights(f.y);
+	vec3 contour = vec3(0.0);
+	vec3 dark = original;
+	vec3 bright = original;
+	vec3 pool = vec3(0.0);
+	float area = 0.0;
 	for (int i = -1; i <= 2; ++i) {
 		for (int j = -1; j <= 2; ++j) {
 			ivec2 k = ivec2(i, j);
 			vec2 v = vec2(k) - f;
 			vec3 color = texelFetch(paint, cell + k, 0).rgb;
+			contour += color * wx[i + 1] * wy[j + 1];
+			if (i >= 0 && i <= 1 && j >= 0 && j <= 1) {
+				dark = min(dark, color);
+				bright = max(bright, color);
+			}
 			float l = dot(color, LUMA);
 			float mark = smoothstep(0.04, 0.97, (l - bg) / width);
 			float gauss = exp(-0.92 * dot(v, v)) * (1.0 - smoothstep(1.45, 2.0, max(abs(v.x), abs(v.y))));
+			if (!tandem) {
+				vec3 delta = color - original;
+				float d = dot(delta, delta) * 34.0;
+				float cover = gauss / (1.0 + d * d);
+				pool += color * cover;
+				area += cover;
+			}
 			float weight = gauss * mark;
 			peak = max(peak, weight);
 			mass += weight;
@@ -53,13 +87,20 @@ vec3 pigment(vec2 uv, float pixel, vec3 original) {
 	float dist = offset / max(1.0 - 1.53 * minor, 0.45);
 	float wide = 0.162 + 0.29 * smoothstep(0.03, 0.42, minor);
 	float aa = clamp(pixel * 0.51, 0.095, 0.42);
-	float line = 1.0 - smoothstep(wide - aa, wide + aa, dist);
+	float line = coverage_at_zoom(1.0 - smoothstep(wide - aa, wide + aa, dist), pixel);
 	float strong = smoothstep(0.09, 1.0, mass);
 	float coverage = smoothstep(0.022, 0.32, peak);
 	vec3 color = dye * norm;
 	float l = dot(color, LUMA);
 	float strength = smoothstep(0.02, 0.96, (l - bg) / width);
 	float fade = 1.0 - smoothstep(0.18, 0.42, minor);
+	// На широких цветных пятнах JPEG сглаживаем блоки сжатия.
+	// У соседей по другую сторону цветовой границы вес ниже.
+	if (!tandem) {
+		contour = mix(contour, pool / max(0.00001, area), 0.86 * smoothstep(0.13, 0.31, minor));
+	}
+	// Ограничиваем интерполяцию четырьмя ближайшими цветами, чтобы не возникал ореол.
+	original = clamp(contour, dark, bright);
 	vec3 ink = max(original * (1.0 - strong * fade * 0.33), vec3(0.103, 0.108, 0.115));
 	vec3 fine = color + vec3(tandem ? 0.24 : 0.165) * strength;
 	return mix(ink, fine, (0.46 + 0.54 * confidence) * line * strong * fade * coverage);
@@ -86,9 +127,11 @@ vec3 printed(vec3 dye, vec2 uv, vec2 xy, vec2 unit, float radius, float r, float
 	float aa = clamp(pixel * 0.39, 0.061, 0.30);
 	float region = smoothstep(0.465, 0.63, r) * (1.0 - smoothstep(0.85, 0.94, r));
 	float valid = smoothstep(tandem ? 0.157 : 0.115, tandem ? 0.213 : 0.30, luma);
-	float line = (1.0 - smoothstep(0.115 - aa, 0.115 + aa, x)) * height * region * valid;
+	float stroke = 1.0 - smoothstep(0.115 - aa, 0.115 + aa, x);
+	float line = coverage_at_zoom(stroke, pixel) * height * region * valid;
 	float protect = smoothstep(0.47, 0.66, r);
-	vec3 ink = mix(pigment(uv, pixel, dye), dye, protect * (tandem ? 0.7 : 0.65));
+	vec3 ink = pigment(uv, pixel, dye);
+	ink = mix(ink, dye, protect * (tandem ? 0.7 : 0.65));
 	ink = max(vec3(0.092, 0.103, 0.112), ink - vec3(0.018));
 	return mix(ink, vec3(0.82, 0.835, 0.82), line * (tandem ? 0.735 : 0.526));
 }
