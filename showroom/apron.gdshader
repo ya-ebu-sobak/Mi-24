@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode specular_disabled;
 
 uniform sampler2D concrete : filter_linear_mipmap, repeat_enable;
+uniform bool on_display = false;
 varying vec2 ground;
 
 void vertex() {
@@ -16,6 +17,12 @@ float grain(vec2 p) {
 
 // Короткие мягкие тени остаются у пятен контакта даже в тени крыла.
 float contact(vec2 p) {
+	if (on_display) {
+		vec2 d1 = abs(p - vec2(0.0, -3.02325)) - vec2(0.81, 0.58);
+		vec2 d2 = abs(p - vec2(0.0, 1.99471)) - vec2(1.22, 0.58);
+		float dist = min(length(max(d1, vec2(0.0))), length(max(d2, vec2(0.0))));
+		return (1.0 - 0.68 * exp(-8.0 * dist)) * (1.0 - 0.18 * exp(-dot(p, p * vec2(0.12, 0.024))));
+	}
 	vec2 main = vec2(abs(p.x), p.y) - vec2(1.212, 1.331);
 	vec2 nose = p - vec2(0.025, -2.674);
 	float r = min(length(main * vec2(4.0, 3.2)), length(nose * vec2(5.5, 4.2)));

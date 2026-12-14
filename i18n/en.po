@@ -1033,3 +1033,30 @@ msgstr "Save your campaign before hosting a co-op game?"
 
 msgid "Не удалось сохранить. Попробуйте ещё раз."
 msgstr "Could not save. Please try again."
+
+msgid "Впереди"
+msgstr "Front"
+
+msgid "Панель"
+msgstr "Panel"
+
+msgid "Позади"
+msgstr "Rear seat"
+
+msgid "Детали   [V]"
+msgstr "Details   [V]"
+
+msgid "  Су-30 · Эскиз  "
+msgstr "  Su-30 · Study  "
+
+msgid "  Су-25СМ3 · Эскиз  "
+msgstr "  Su-25SM3 · Study  "
+
+msgid "Мышь   ·   Обзор       Колесо   ·   Масштаб       H   ·   Интерфейс       1–8   ·   Ракурс"
+msgstr "Drag   ·   Look around       Wheel   ·   Zoom       H   ·   Controls       1–8   ·   View"
+
+msgid "Не удалось прочитать модель. Проверьте исходный файл в папке assets."
+msgstr "Could not load the model. Check the original file in the assets folder."
+
+msgid "Для исходной модели положите файл в папку игры по этому пути"
+msgstr "To view the original model, place the file at this path in the game folder"

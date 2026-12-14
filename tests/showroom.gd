@@ -94,7 +94,7 @@ func _check_canopy(model: Node3D) -> bool:
 
 func _check_closeup(viewer) -> void:
 	var ui = viewer.ui
-	assert(ui.buttons.size() == 5)
+	assert(ui.buttons.size() == (8 if viewer.from_assets and viewer.exterior_only else 5))
 	_click(ui.buttons[4])
 	assert(viewer.view == viewer.View.CANOPY and ui.buttons[4].button_pressed)
 	assert(not viewer._trim or not viewer._trim.visible)
@@ -245,7 +245,7 @@ func _check_display(menu, option: OptionButton) -> void:
 	assert(viewer.exterior_only and room.ui.buttons[0].button_pressed)
 	assert("Су-30" in room.ui.title.text)
 	assert(not ResourceLoader.has_cached("res://showroom/cabin.glb"))
-	assert(viewer.from_assets == ResourceLoader.exists("res://assets/su-30/source/what.glb"))
+	assert(viewer.from_assets == (menu.Aircraft.showroom(2) != menu.Aircraft.info(2).showroom))
 	_check_models(viewer)
 	_key(KEY_ESCAPE)
 	await process_frame
@@ -275,7 +275,12 @@ func _run() -> void:
 	assert(not room.visible and not game.started and menu._pages.main.is_visible_in_tree())
 	await process_frame
 	await process_frame
-	_click(menu._inspect)
+	# У прежнего эскиза свои стекло, рама и точки камеры. Проверяем их
+	# и в проекте с архивом. Исходная модель проверяется в source_models.gd.
+	if menu.Aircraft.showroom(1) == menu.Aircraft.info(1).showroom:
+		_click(menu._inspect)
+	else:
+		room.open(menu.Aircraft.info(1).showroom)
 	await _wait_for_model(room)
 	var viewer = room.viewer
 	assert(OS.low_processor_usage_mode and not game.sim.can_process())
@@ -386,8 +391,8 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	await _check_display(menu, option)
-	# В проекте можно открыть оба варианта, в сборке — только выставочный.
-	if ResourceLoader.exists("res://assets/su-30/source/what.glb"):
+	# Если выбрали исходную модель, отдельно проверим эскиз.
+	if menu.Aircraft.showroom(2) != menu.Aircraft.info(2).showroom:
 		room.open("res://showroom/display.tscn")
 		await _wait_for_model(room)
 		assert(not room.viewer.from_assets)
@@ -400,8 +405,12 @@ func _run() -> void:
 	_click(menu._inspect_30)
 	await _wait_for_model(room)
 	assert(room.viewer.exterior_only and "Side" in room.ui.buttons[1].text)
-	assert("Canopy" in room.ui.buttons[4].text and "1–5" in room.ui.help.tr(room.ui.help.text))
-	assert(room.ui.title.tr(room.ui.title.text).strip_edges() == "Su-30")
+	var full: bool = room.viewer.from_assets
+	if not full:
+		assert("original model" in room.ui.title.tooltip_text and "assets/su-30/source/what.glb" in room.ui.title.tooltip_text)
+	var keys := "1–8" if full else "1–5"
+	assert("Canopy" in room.ui.buttons[4].text and keys in room.ui.help.tr(room.ui.help.text))
+	assert(room.ui.title.tr(room.ui.title.text).strip_edges() == ("Su-30" if full else "Su-30 · Study"))
 	_key(KEY_ESCAPE)
 	await process_frame
 	await process_frame
@@ -418,7 +427,7 @@ func _run() -> void:
 	await process_frame
 	assert(not room.visible and room.viewer == null and root.disable_3d)
 	# Если вернулись до готовности, фоновый запрос должен погаснуть сам.
-	menu._inspect.pressed.emit()
+	room.open(menu.Aircraft.info(1).showroom)
 	assert(room._bar.visible and not room._pending.is_empty())
 	assert(room._child_scene == "res://showroom/cabin.glb")
 	_key(KEY_ESCAPE)
