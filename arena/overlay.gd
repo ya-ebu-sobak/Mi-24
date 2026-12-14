@@ -8,6 +8,8 @@ const GOLD := Color("ffc375")
 const WHITE := Color("f6fbff")
 const COOL := Color("cee2eb")
 
+var status := ""
+var host_pause := false
 var game: Flight
 var stage: Stage
 var watching := 0
@@ -117,6 +119,10 @@ func _draw() -> void:
 	var cx := size.x * 0.5
 	var cy := size.y * 0.5
 	_score(cx)
+	if not status.is_empty():
+		var color := GOLD if watching == 4 else BLUE
+		_band(Vector2(159, 36), 284, 38)
+		_label(Vector2(159, 36), status, 15, color)
 	if remaining <= 0.0:
 		_racers()
 	if game.spectator:
@@ -166,7 +172,7 @@ func _draw() -> void:
 		if held:
 			draw_circle(drag, 63, Color("10283d6e"), true, -1, true)
 			draw_circle(drag, 63, WHITE, false, 1.5, true)
-			draw_circle(drag + stick.limit_length() * Vector2(60, -60), 10, BLUE, true, -1, true)
+			draw_circle(drag + stick.limit_length() * Vector2(60, -60), 10, color, true, -1, true)
 		if runner.restart > 0.0:
 			_banner(tr("Возврат на старт") + "   %d" % ceili(runner.restart))
 		elif runner.turning_back:
@@ -175,7 +181,10 @@ func _draw() -> void:
 			var note := tr("Очко команде") if scored else tr("Касание")
 			_label(Vector2(cx, 89.0 - 12.0 * (1.0 - feedback)), note, 18,
 					Color(WHITE, smoothstep(0.0, 0.22, feedback)), true)
-	if remaining > 0.0:
+	if host_pause:
+		_band(Vector2(cx, cy - 60), 380, 52)
+		_label(Vector2(cx, cy - 60), tr("Ведущий поставил игру на паузу"), 18)
+	elif remaining > 0.0:
 		var p := Vector2(cx, cy - 60)
 		draw_circle(p, 45, NAVY, true, -1, true)
 		draw_arc(p, 43, -PI/2, -PI/2 + TAU * fposmod(remaining, 1.0), 80, BLUE, 4, true)

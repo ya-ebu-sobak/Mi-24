@@ -51,8 +51,8 @@ func setup(low: bool) -> void:
 	intro()
 
 func lineup(blue: int, amber: int) -> void:
-	_blue = clampi(blue, 0, Flyer.Style.CLUB) as Flyer.Style
-	_amber = clampi(amber, 0, Flyer.Style.CLUB) as Flyer.Style
+	_blue = clampi(blue, 0, Flyer.Style.RESCUE) as Flyer.Style
+	_amber = clampi(amber, 0, Flyer.Style.RESCUE) as Flyer.Style
 	for slot in 8:
 		var mesh := _form.hull(_blue if slot < 4 else _amber)
 		models[slot].configure(0 if slot < 4 else 1, slot % 4 + 1, mesh, _light)
@@ -69,11 +69,11 @@ func intro() -> void:
 	models[0].position = Vector3(4.68, 219.3, 812) if _blue == Flyer.Style.CLUB else Vector3(3.65, 219.6, 818)
 	models[0].rotation = Vector3(-0.06, 2.24, 0.28)
 	models[4].position = Vector3(15.7, 223.1, 780) if _amber == Flyer.Style.CLUB else Vector3(14.3, 222.8, 789)
-	if _blue == Flyer.Style.CLUB:
+	if _blue == Flyer.Style.CLUB or _blue == Flyer.Style.RESCUE:
 		models[4].position.y += 1.4
 	models[4].rotation = Vector3(-0.07, 2.12, -0.25)
 	for slot in [0, 4]:
-		models[slot].animate(0.65, 0.5, false)
+		models[slot].animate(0.65, 0.5, false, 0.0)
 	_focus = -2
 
 func arrange(game: Flight) -> void:
@@ -85,15 +85,17 @@ func arrange(game: Flight) -> void:
 	_rear = false
 	follow(game, 0, 0.0)
 
-func follow(game: Flight, slot: int, dt: float, rear := false) -> void:
-	vista.at(game.elapsed)
+func follow(game: Flight, slot: int, dt: float, rear := false, seconds := -1.0) -> void:
+	if seconds < 0.0:
+		seconds = game.elapsed
+	vista.at(seconds)
 	for i in game.active:
 		var r := game.players[i]
 		var item := models[i]
 		item.visible = r.restart <= 0.0
 		item.position = r.position
 		item.rotation = Vector3(r.pitch, -r.heading, r.bank)
-		item.animate(r.speed / Flight.MAX_SPEED, dt, r.boost)
+		item.animate(r.speed / Flight.MAX_SPEED, dt, r.boost, seconds)
 		var wave := waves[i]
 		wave.visible = r.pulse > 0.0 and item.visible
 		if wave.visible:

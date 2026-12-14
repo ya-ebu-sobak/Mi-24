@@ -32,11 +32,18 @@ var resume := Button.new()
 var leave := Button.new()
 var again := Button.new()
 var change := Button.new()
+var network := Button.new()
+var room := preload("res://arena/room.gd").new()
+var _title: Label
+var _connection: Label
+var _explanation: Label
 var _exit := Button.new()
 var _shade := ColorRect.new()
 var _guide: Label
 var _time: Label
 var _table := GridContainer.new()
+var _return := Button.new()
+var _notice := ""
 var _past := false
 
 func _ready() -> void:
@@ -47,6 +54,7 @@ func _ready() -> void:
 	_build_setup()
 	_build_pause()
 	_build_results()
+	room.build(self)
 	home()
 
 func _box(color: Color, border := Color.TRANSPARENT) -> StyleBoxFlat:
@@ -138,15 +146,15 @@ func _team(parent: Control, title: String, tint: Color, count: OptionButton, mod
 		row.add_child(picker)
 		picker.accessibility_labeled_by_nodes = [picker.get_path_to(label)]
 	count.accessibility_name = tr("Число пилотов")
-	model.accessibility_name = tr("Вид самолёта")
+	model.accessibility_name = tr("Тип машины")
 	count.tooltip_text = count.accessibility_name
-	model.tooltip_text = tr("Меняет только внешний вид самолёта.")
+	model.tooltip_text = tr("Меняет только внешний вид машины.")
 	count.size_flags_horizontal = SIZE_SHRINK_BEGIN
 	count.custom_minimum_size.x = 66
 	for n in 4:
 		count.add_item(str(n + 1))
 	count.select(1)
-	for text in ["Спорт", "Классика", "Мотопланёр"]:
+	for text in ["Спорт", "Классика", "Мотопланёр", "Вертолёт"]:
 		model.add_item(text)
 	model.select(style)
 	model.item_selected.connect(_choose_style)
@@ -167,25 +175,50 @@ func _build_setup() -> void:
 	_button(body, play, "Лететь за синих", _start.bind(false), true)
 	var row := _row(body)
 	_button(row, spectator, OBSERVE, _start.bind(true))
+	_button(row, network, "По сети", open_room)
 	_button(row, _exit, "Назад", back.emit)
 	_text(body, "Число пилотов включает игрока.", 14, FAINT, true)
 
+func open_room() -> void:
+	setup.hide()
+	room.open(hosts.selected + 1, rivals.selected + 1, invulnerable.button_pressed)
+
+func options(observe := false) -> Dictionary:
+	return {"size": hosts.selected + 1, "rivals": rivals.selected + 1, "fast": tempo.selected == 1,
+		"invulnerable": invulnerable.button_pressed, "spectator": observe,
+		"blue": blue.selected, "amber": amber.selected}
+
 func _start(observe: bool) -> void:
 	_past = observe
-	launch.emit({"size": hosts.selected + 1, "rivals": rivals.selected + 1, "fast": tempo.selected == 1,
-		"invulnerable": invulnerable.button_pressed, "spectator": observe,
-		"blue": blue.selected, "amber": amber.selected})
+	launch.emit(options(observe))
 
 func _build_pause() -> void:
 	var body := _window(pause, 482)
-	_text(body, "Пауза", 31, WHITE, true)
+	_title = _text(body, "Пауза", 31, WHITE, true)
+	_connection = _text(body, "", 16, SKY, true)
+	_connection.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_guide = _text(body, "", 16, FAINT)
 	_guide.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_guide.add_theme_constant_override("line_spacing", 8)
 	_button(body, resume, "Продолжить", resumed.emit, true)
 	_button(body, leave, "Выйти и посмотреть итог", finished.emit)
 
-func open_pause(observe: bool) -> void:
+func sending(pending: bool, failed := false) -> void:
+	change.disabled = pending
+	_return.disabled = pending
+	if pending:
+		_explanation.text = "Отправляем итог полёта…"
+	else:
+		_explanation.text = tr("Не удалось подтвердить отправку итогов гостю.") if failed else _notice
+		change.grab_focus()
+
+func connection(value: String) -> void:
+	_connection.visible = not value.is_empty()
+	_connection.text = value
+
+func open_pause(observe: bool, note := "", guest := false) -> void:
+	_title.text = "Меню гостя" if guest else "Пауза"
+	connection(note)
 	_guide.text = "Tab или A    Сменить камеру\nR или X    Скорость от ×1 до ×8\nH    Скрыть интерфейс" if observe else \
 			"WASD, стрелки, мышь или стик    Полёт\nПробел, правая кнопка мыши или A    Импульс\nShift или X    Ускорение\nCtrl или Y    Тормоз\nC    Вид назад     H    Скрыть интерфейс"
 	show()
@@ -199,6 +232,8 @@ func _build_results() -> void:
 	var body := _window(results, 794)
 	_text(body, "Итоги полёта", 32, WHITE, true)
 	_time = _text(body, "", 21, WHITE, true)
+	_explanation = _text(body, "", 15, FAINT, true)
+	_explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_table.columns = 6
 	_table.add_theme_constant_override("h_separation", 15)
 	_table.add_theme_constant_override("v_separation", 8)
@@ -206,14 +241,20 @@ func _build_results() -> void:
 	var row := _row(body)
 	_button(row, again, "Ещё раз", replay.emit, true)
 	_button(row, change, "Сменить условия", home)
-	_button(row, Button.new(), "В главное меню", back.emit)
+	_button(row, _return, "В главное меню", back.emit)
 
 func _entry(text: String, first: bool, tint: Color) -> void:
 	var line := _text(_table, text, 16, tint, not first)
 	line.custom_minimum_size = Vector2(150 if first else 93, 28)
 	line.size_flags_horizontal = SIZE_EXPAND_FILL
 
-func totals(stats: Dictionary, player: int) -> void:
+func totals(stats: Dictionary, player: int, report := "") -> void:
+	_notice = report
+	change.disabled = false
+	_return.disabled = false
+	_explanation.visible = not report.is_empty()
+	_explanation.text = report
+	again.visible = report.is_empty()
 	for label in _table.get_children():
 		label.free()
 	var seconds := floori(stats.time)
@@ -234,9 +275,13 @@ func totals(stats: Dictionary, player: int) -> void:
 	_shade.show()
 	results.show()
 	show()
-	again.grab_focus()
+	if again.visible:
+		again.grab_focus()
+	else:
+		change.grab_focus()
 
 func home() -> void:
+	room.hide()
 	_shade.hide()
 	results.hide()
 	pause.hide()
