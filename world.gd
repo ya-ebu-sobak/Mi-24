@@ -111,26 +111,38 @@ func _build_chunk(cx: int, cz: int, deadline: int) -> bool:
 	var n := Terrain.GRID_N
 	var stride := n + 1
 	var hs := _hs
+	var seabed := Color(tcol(Terrain.SEA_DEPTH), 0.0)
 	for i in range(_row, cells + 1):
 		var x := cx * cells + i
+		var row := x * stride
+		var left := maxi(0, x - 1) * stride
+		var right := mini(n, x + 1) * stride
+		var px := x0 + i * step
 		for j in cells + 1:
 			var z := cz * cells + j
-			var h := hs[x * stride + z]
-			var dx := hs[mini(n, x + 1) * stride + z] - hs[maxi(0, x - 1) * stride + z]
-			var dz := hs[x * stride + mini(n, z + 1)] - hs[x * stride + maxi(0, z - 1)]
+			var k := row + z
+			var h := hs[k]
+			var idx := i * (cells + 1) + j
+			_vertices[idx] = Vector3(px, h, z0 + j * step)
+			var dx := hs[right + z] - hs[left + z]
+			var dz := hs[row + mini(n, z + 1)] - hs[row + maxi(0, z - 1)]
+			# В открытом море цвет и нормаль постоянны. На склонах дна
+			# и у кромки воды оставляем обычный расчёт.
+			if h == Terrain.SEA_DEPTH and dx == 0.0 and dz == 0.0:
+				_normals[idx] = Vector3.UP
+				_colors[idx] = seabed
+				continue
 			if x == 0 or x == n:
 				dx *= 2
 			if z == 0 or z == n:
 				dz *= 2
-			var idx := i * (cells + 1) + j
 			_normals[idx] = Vector3(-dx, 2 * step, -dz).normalized()
 			# Отмечаем также низкий сухой берег. Высоты и треугольники не меняем.
 			var wet := h < Terrain.WATER_LEVEL
 			if not wet and h < 6.0 and x > 0 and x < n and z > 0 and z < n:
-				var k := x * stride + z
 				wet = minf(minf(hs[k - stride], hs[k + stride]), minf(hs[k - 1], hs[k + 1])) < Terrain.WATER_LEVEL
-			_colors[idx] = Color(tcol(h), 0.0 if wet else 1.0)
-			_vertices[idx] = Vector3(x0 + i * step, h, z0 + j * step)
+			var tint := tcol(h)
+			_colors[idx] = Color(tint, 0.0) if wet else tint
 		if i > 0 and _indices.size() < i * cells * 6:
 			# Та же диагональ, что в Terrain.surface(). Добавляем по одному ряду.
 			for j in range(1, cells + 1):

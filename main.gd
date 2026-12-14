@@ -19,6 +19,7 @@ var world
 var roles
 var net
 var join_dialog
+var _idle := preload("res://menu_idle.gd").new()
 var traffic := preload("res://training_traffic.gd").new()
 var watch
 var view
@@ -118,6 +119,7 @@ func _ready() -> void:
 	# до начала игры — только меню: без звука вертолёта и без игрового интерфейса
 	view.set_audio(false)
 	view.hud.show_game_ui(false)
+	_idle.bind(self)
 
 # Выбор режима из главного меню (menu.gd); режим хоста авторитетен в коопе — клиент не интегрирует heli.
 # Клиент может выбрать что угодно: мир (полки/кампанию) он получит от хоста событием "w" (net.gd).
@@ -250,6 +252,7 @@ func _leave_campaign() -> void:
 	world.spawn_structures([])
 
 func _begin(hard: bool) -> void:
+	_idle.restore()
 	view.start_session(Roles.Seat.PILOT if net.is_solo() else net.role)
 	if view.cockpit and view.cockpit.flight_display:
 		if view.cockpit.flight_display.map_open:
