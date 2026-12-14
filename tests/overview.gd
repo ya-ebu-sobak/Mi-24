@@ -15,6 +15,22 @@ func _run() -> void:
 	root.add_child(chart)
 	chart.position = Vector2(20, 11)
 	chart.picked.connect(func(point: Vector2): _picks.append(point))
+	chart.size = Vector2(530, 600)
+	if not chart._background:
+		chart.grab_focus()
+		for key in [KEY_RIGHT, KEY_UP, KEY_LEFT, KEY_DOWN, KEY_ENTER]:
+			for down in [true, false]:
+				var event := InputEventKey.new()
+				event.keycode = key
+				event.pressed = down
+				root.push_input(event, true)
+			assert(chart.has_focus() and not chart.cursor.visible)
+		_mouse(chart.position + chart.map_rect().get_center(), MOUSE_BUTTON_LEFT)
+		assert(_picks.is_empty())
+	var limit := Time.get_ticks_msec() + 8000
+	while not chart._background and Time.get_ticks_msec() < limit:
+		await process_frame
+	assert(chart._background and chart._marker.visible)
 	for extent: Vector2 in [Vector2(530, 600), Vector2(1110, 1000), Vector2(840, 850)]:
 		chart.size = extent
 		await process_frame
@@ -45,6 +61,26 @@ func _run() -> void:
 		chart.set_view(Vector2(16.44, 43.51), 90)
 		assert(_picks.size() == 2)
 	chart.free()
+	# Закрытие сразу после первого запроса не держит карту и текстуру в памяти.
+	assert(not ResourceLoader.has_cached(Overview.IMAGE_PATH))
+	for i in 4:
+		var brief := Overview.new()
+		brief.size = Vector2(618, 624)
+		root.add_child(brief)
+		brief._request()
+		assert(brief._requested)
+		brief.free()
+	var last := Overview.new()
+	last.size = Vector2(618, 624)
+	root.add_child(last)
+	limit = Time.get_ticks_msec() + 8000
+	while not last._background and Time.get_ticks_msec() < limit:
+		await process_frame
+	assert(last._background)
+	last.free()
+	for i in 4:
+		await process_frame
+	assert(not ResourceLoader.has_cached(Overview.IMAGE_PATH))
 	print("OVERVIEW_OK")
 	quit()
 

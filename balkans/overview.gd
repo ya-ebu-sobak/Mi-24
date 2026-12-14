@@ -4,7 +4,10 @@ extends Control
 signal picked(lonlat: Vector2)
 signal resume
 
+const IMAGE_PATH := "res://balkans/data/overview.png"
 var _background: Texture2D
+var _requested := false
+var _failed := false
 const BOUNDS := preload("res://balkans/relief.gd").BOUNDS
 const ASPECT := 20.0 * cos(deg_to_rad(42.0)) / 15.0
 const INK := Color("122f3b")
@@ -49,12 +52,39 @@ func _ready() -> void:
 	mouse_default_cursor_shape = CURSOR_CROSS
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_marker = Node2D.new()
+	_marker.hide()
 	add_child(_marker)
 	_marker.draw.connect(_draw_marker)
 	add_child(cursor)
 	cursor.reset(_location)
 	resized.connect(_place_marker)
 	_place_marker()
+	visibility_changed.connect(_request)
+	_request.call_deferred()
+
+func _request() -> void:
+	if not _requested and is_visible_in_tree():
+		_requested = true
+		_load_image(get_tree(), weakref(self))
+
+# Запрос запускается только при открытии карты. Если окно уже закрыто,
+# забираем результат и сразу отпускаем ресурс.
+static func _load_image(tree: SceneTree, chart_ref: WeakRef) -> void:
+	var requested := ResourceLoader.load_threaded_request(IMAGE_PATH) == OK
+	if requested:
+		# При выходе из игры следующего кадра уже не будет.
+		var finish := func(): ResourceLoader.load_threaded_get(IMAGE_PATH)
+		tree.root.tree_exiting.connect(finish, CONNECT_ONE_SHOT)
+		while ResourceLoader.load_threaded_get_status(IMAGE_PATH) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			await tree.process_frame
+		tree.root.tree_exiting.disconnect(finish)
+	var texture := ResourceLoader.load_threaded_get(IMAGE_PATH) if requested else load(IMAGE_PATH)
+	var chart = chart_ref.get_ref()
+	if chart:
+		chart._background = texture
+		chart._failed = texture == null
+		chart._marker.visible = texture != null
+		chart.queue_redraw()
 
 func set_view(lonlat: Vector2, heading_degrees: float) -> void:
 	_location = lonlat.clamp(BOUNDS.position, BOUNDS.end)
@@ -87,6 +117,10 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and has_focus():
 		var key: Key = event.physical_keycode if event.physical_keycode else event.keycode
+		# До появления карты нельзя выбирать точку и стрелками.
+		if not _background and cursor.STEPS.has(key):
+			accept_event()
+			return
 		if cursor.move_key(event, BOUNDS):
 			_place_cursor()
 		elif key == KEY_HOME:
@@ -107,7 +141,8 @@ func _gui_input(event: InputEvent) -> void:
 		point = event.position
 	else:
 		return
-	if _has_point(point):
+	# Не выбираем точку случайным щелчком по заглушке во время загрузки.
+	if _background and _has_point(point):
 		set_view(location_at(point), _heading)
 		picked.emit(_location)
 		accept_event()
@@ -142,7 +177,10 @@ func _draw() -> void:
 	if not rect.has_area():
 		return
 	if not _background:
-		_background = load("res://balkans/data/overview.png")
+		draw_rect(rect, INK)
+		var status := "Не удалось загрузить рельеф" if _failed else "Открываем рельеф…"
+		_label(tr(status), rect.get_center(), 17, PAPER, INK)
+		return
 	draw_texture_rect(_background, rect, false)
 	if has_focus():
 		draw_rect(rect.grow(3.0), Color("8fe5de"), false, 2.0)

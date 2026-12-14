@@ -180,6 +180,7 @@ func _run() -> void:
 	_click(menu._inspect)
 	await _wait_for_model(room)
 	var viewer = room.viewer
+	assert(OS.low_processor_usage_mode and not game.sim.can_process())
 	assert(room.stage.world_3d != root.world_3d and viewer.get_world_3d() == room.stage.world_3d)
 	assert(root.disable_3d and room.stage.get_camera_3d() == viewer.camera)
 	assert(viewer.view == viewer.View.COCKPIT and viewer.ui.buttons[1].button_pressed)

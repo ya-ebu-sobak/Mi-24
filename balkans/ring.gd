@@ -26,9 +26,11 @@ var _indices := PackedInt32Array()
 var _row := 0
 var _surface := 0
 var _fan := 0
+var _palette := true
 
-func _init(at: Vector2i, interval: int, block: int, opening: int, reuse = null) -> void:
+func _init(at: Vector2i, interval: int, block: int, opening: int, reuse = null, palette := true) -> void:
 	center = at
+	_palette = palette
 	pitch = interval
 	_size = block * 6
 	hole = opening
@@ -53,6 +55,7 @@ func advance(source: Object, layouts: Dictionary, deadline: int) -> bool:
 	var stride := _size + 5
 	if _row == 0:
 		_grid.resize(stride * stride)
+	var rows := source.has_method("sample_node_row")
 	while _row < stride:
 		var south := center.y + (_row - stride / 2) * pitch
 		var east := center.x - stride / 2 * pitch
@@ -60,12 +63,15 @@ func advance(source: Object, layouts: Dictionary, deadline: int) -> bool:
 		# У соседних окон до двух третей отсчётов совпадает.
 		var old_row := _row + _delta.y
 		var repeat := not _overlap.is_empty() and old_row >= 0 and old_row < stride
-		for i in stride:
-			var pos := _row * stride + i
-			if repeat and i + _delta.x >= 0 and i + _delta.x < stride:
-				_grid[pos] = _overlap[old_row * stride + i + _delta.x]
-			else:
-				_grid[pos] = source.sample(float(east + i * pitch) / TICKS, latitude)
+		var sampled: bool = rows and not repeat and source.sample_node_row(
+			float(east) / TICKS, latitude, float(pitch) / TICKS, _grid, _row * stride, stride)
+		if not sampled:
+			for i in stride:
+				var pos := _row * stride + i
+				if repeat and i + _delta.x >= 0 and i + _delta.x < stride:
+					_grid[pos] = _overlap[old_row * stride + i + _delta.x]
+				else:
+					_grid[pos] = source.sample(float(east + i * pitch) / TICKS, latitude)
 		_row += 1
 		if Time.get_ticks_usec() >= deadline:
 			return false
@@ -118,7 +124,8 @@ func _surface_row(z: int) -> void:
 		var nz := _grid[p - r * stride] - _grid[p + r * stride]
 		var normal := Vector3(nx, 2.0 * r * pitch * UNIT, nz).normalized()
 		_normals[j] = normal
-		_colors[j] = _color(h, normal.y)
+		# В шейдере пейзажа нужен только признак суши в альфа-канале.
+		_colors[j] = _color(h, normal.y) if _palette else (SEA if h <= 0.0 else GRASS)
 		p += 1
 		j += 1
 

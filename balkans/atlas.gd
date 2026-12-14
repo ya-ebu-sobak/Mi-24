@@ -2,6 +2,7 @@ extends TextureRect
 
 # Обзор региона из меню. Данные, камера и мир живут только в этом окне.
 signal closed
+signal activity_changed
 const Relief = preload("res://balkans/relief.gd")
 const Elevation = preload("res://balkans/elevation.gd")
 const Stream = preload("res://balkans/stream.gd")
@@ -54,10 +55,18 @@ func _hidden() -> void:
 	if not is_visible_in_tree() and mode != Mode.CLOSED:
 		close()
 
+# Пока карта или готовый пейзаж неподвижны, главное окно тоже может
+# отдыхать. Загрузку и движение камеры не ограничиваем частотой меню.
+func _active(enabled: bool) -> void:
+	if is_processing() == enabled:
+		return
+	set_process(enabled)
+	activity_changed.emit()
+
 func _failed() -> void:
 	mode = Mode.ERROR
 	ui.wait_for("Не удалось загрузить рельеф", -1.0)
-	set_process(false)
+	_active(false)
 
 func _make_world() -> void:
 	var bytes: PackedByteArray = _reader.wait_to_finish()
@@ -110,7 +119,7 @@ func _jump() -> void:
 	mode = Mode.BUILDING
 	ui.wait_for("Собираем пейзаж…", _start)
 	terrain.move_to(path.location())
-	set_process(true)
+	_active(true)
 
 func visit(index: int) -> void:
 	if mode in [Mode.MAP, Mode.VIEW]:
@@ -127,18 +136,18 @@ func toggle_map() -> void:
 		_blur()
 		mode = Mode.MAP
 		ui.show_map(path, low)
-		set_process(false)
+		_active(false)
 	elif mode == Mode.MAP:
 		mode = Mode.VIEW
 		ui.show_view()
 		_draw_view()
-		set_process(_rebuild or _settling)
+		_active(_rebuild or _settling)
 
 func _toggle_cruise() -> void:
 	if mode == Mode.VIEW:
 		flying = not flying
 		ui.update_view(path, flying, _clearance)
-		set_process(true)
+		_active(true)
 
 func _blur() -> void:
 	_keys.clear()
@@ -170,7 +179,7 @@ func _process(delta: float) -> void:
 				_settling = false
 				ui.show_view()
 				_draw_view()
-				set_process(false)
+				_active(false)
 			else:
 				ui.wait_for("Собираем пейзаж…", lerpf(_start, 1.0, terrain.progress()))
 		Mode.VIEW:
@@ -185,10 +194,9 @@ func _move(dt: float) -> void:
 	var lift := _axis(KEY_E, KEY_Q)
 	if flying and axes.y == 0:
 		axes.y = 1
-	if not spin.is_zero_approx():
-		path.turn(spin * dt * 53.0)
-	if lift != 0:
-		path.climb(exp(lift * dt * 1.1))
+	# У предела высоты или наклона удержание клавиши не меняет вид.
+	var turned := not spin.is_zero_approx() and path.turn(spin * dt * 53.0)
+	var climbed := lift != 0 and path.climb(exp(lift * dt * 1.1))
 	var changed := path.advance(dt, axes, _keys.has(KEY_SHIFT))
 	_settling = absf(path.ground + path.height - path.altitude) > 0.0
 	if not axes.is_zero_approx() and not changed and not _settling:
@@ -203,14 +211,14 @@ func _move(dt: float) -> void:
 		rebuilt = terrain.step(clampi(roundi(dt * 80000.0), 1350, 4800))
 		_rebuild = not rebuilt
 	_panels_timer -= dt
-	var moving := flying or not _keys.is_empty() or _settling
-	if changed or rebuilt or lift != 0 or not spin.is_zero_approx():
+	var moving := flying or _settling or (not _keys.is_empty() and (changed or turned or climbed))
+	if changed or rebuilt or climbed or turned:
 		_elapsed += dt
 		_draw_view(_panels_timer <= 0.0 or not moving)
 	elif not moving:
 		ui.update_view(path, flying, _clearance)
 	if not moving and not _rebuild:
-		set_process(false)
+		_active(false)
 
 func _draw_view(update_labels := true) -> void:
 	terrain.terrain_material.set_shader_parameter("wave_time", _elapsed)
@@ -238,7 +246,9 @@ func _input(event: InputEvent) -> void:
 	if event.echo:
 		return
 	if not event.pressed:
-		_keys.erase(key)
+		# Если две клавиши гасили друг друга, оставшаяся снова двигает камеру.
+		if _keys.erase(key) and not _keys.is_empty() and mode == Mode.VIEW:
+			_active(true)
 		return
 	if key == KEY_ESCAPE:
 		if mode == Mode.MAP:
@@ -258,7 +268,7 @@ func _input(event: InputEvent) -> void:
 				if key == KEY_S:
 					flying = false
 					ui.update_view(path, flying, _clearance)
-				set_process(true)
+				_active(true)
 
 func _gui_input(event: InputEvent) -> void:
 	if mode != Mode.VIEW:
@@ -267,14 +277,17 @@ func _gui_input(event: InputEvent) -> void:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			_drag = event.pressed
 		elif event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-			path.climb(1.0 / 1.16 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.16)
-			_draw_view()
+			if path.climb(1.0 / 1.16 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.16):
+				_draw_view()
+				if not _keys.is_empty():
+					_active(true)
 		accept_event()
 	elif event is InputEventMouseMotion and _drag:
 		_drag = (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0
-		if _drag:
-			path.turn(Vector2(-event.relative.x, event.relative.y) * 0.19)
+		if _drag and path.turn(Vector2(-event.relative.x, event.relative.y) * 0.19):
 			_draw_view()
+			if not _keys.is_empty():
+				_active(true)
 		accept_event()
 
 func close() -> void:
@@ -294,7 +307,7 @@ func close() -> void:
 	# Esc реагирует сразу. Рабочий поток лишь заканчивает чтение, без создания сцены.
 	if _reader.is_alive():
 		_cancel.post()
-		set_process(true)
+		_active(true)
 	else:
 		queue_free()
 	closed.emit()

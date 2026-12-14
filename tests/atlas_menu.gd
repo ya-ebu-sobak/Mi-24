@@ -117,6 +117,11 @@ func _run() -> void:
 		await process_frame
 		await process_frame
 		assert(not canceled.get_ref() and not atlas.is_processing())
+		assert(OS.low_processor_usage_mode and not game.sim.can_process())
+		_key(KEY_H)
+		assert(not atlas.ui.chrome.visible)
+		_key(KEY_H)
+		assert(OS.low_processor_usage_mode and atlas.ui.chrome.visible)
 		assert(root.disable_3d and not game.started and not menu.showroom.visible)
 		assert(atlas.stage.world_3d != root.world_3d and atlas.stage.get_camera_3d() == atlas.camera)
 		assert(atlas.ui.title.text == ("Bay of Kotor" if locale == "en" else "Которский залив"))
@@ -124,11 +129,14 @@ func _run() -> void:
 		var previous_grid: WeakRef = weakref(atlas._grid)
 		assert(not ResourceLoader.has_cached("res://balkans/data/overview.png"))
 		_key(KEY_SPACE)
-		assert(atlas.flying and not game.started)
+		assert(atlas.flying and not game.started and not game.sim.can_process() and not OS.low_processor_usage_mode)
 		_click(atlas.ui.shortcut)
 		assert(atlas.mode == atlas.Mode.MAP and not atlas.flying)
-		await process_frame
-		await process_frame
+		var deadline := Time.get_ticks_msec() + 8000
+		while not atlas.ui.chart._background and Time.get_ticks_msec() < deadline:
+			await process_frame
+		assert(atlas.ui.chart._background and atlas.ui.chart._marker.visible)
+		assert(OS.low_processor_usage_mode and not game.sim.can_process())
 		assert(ResourceLoader.has_cached("res://balkans/data/overview.png"))
 		await _check_keyboard(atlas)
 		_key(KEY_ESCAPE)

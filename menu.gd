@@ -78,6 +78,7 @@ var plan_launch_button: Button
 var plan_speed_button: Button
 const Training = preload("res://training_flights.gd")
 signal preview_requested(pilot: int)
+signal region_activity_changed()
 var training: Training
 var training_toggle: CheckButton
 var _chart_row: HBoxContainer
@@ -193,6 +194,7 @@ func _open_region(center: Control) -> void:
 	if balkans or not _pages.main.is_visible_in_tree():
 		return
 	balkans = load("res://balkans/atlas.gd").new()
+	balkans.activity_changed.connect(region_activity_changed.emit)
 	balkans.closed.connect(func():
 		balkans = null
 		center.show()
@@ -200,6 +202,7 @@ func _open_region(center: Control) -> void:
 			_balkans_button.grab_focus())
 	center.hide()
 	add_child(balkans)
+	region_activity_changed.emit()
 
 func _change_language(index: int) -> void:
 	var locale := "en" if index == 1 else "ru"

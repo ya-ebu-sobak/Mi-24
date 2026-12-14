@@ -70,6 +70,33 @@ func _check_journey() -> void:
 		assert(travel.altitude >= travel.ground + Journey.MIN_HEIGHT and Relief.BOUNDS.has_point(travel.location()))
 	assert(travel.distance > 110000.0 and travel.index < 0)
 
+# У предела не обновляем море и камеру по неподвижной картинке.
+# Если отпустить одну из встречных клавиш, вторая должна снова работать.
+func _check_rest() -> void:
+	scene.path.climb(1000.0)
+	scene.path.turn(Vector2(0, 180))
+	scene._draw_view()
+	var still := scene.camera.transform
+	var stamp := scene._elapsed
+	for key in [KEY_SHIFT, KEY_E, KEY_UP]:
+		_key(key)
+		scene._process(1.0 / 60.0)
+		assert(not scene.is_processing() and scene.camera.transform == still and scene._elapsed == stamp)
+		_key(key, false)
+	_key(KEY_LEFT)
+	_key(KEY_RIGHT)
+	scene._process(1.0 / 60.0)
+	assert(not scene.is_processing() and scene._elapsed == stamp)
+	_key(KEY_LEFT, false)
+	assert(scene.is_processing())
+	scene._process(1.0 / 60.0)
+	assert(scene.camera.transform != still and scene._elapsed > stamp)
+	_key(KEY_RIGHT, false)
+	scene.path.visit(0)
+	scene._process(1.0 / 60.0)
+	scene._draw_view()
+	assert(not scene.is_processing())
+
 func _run() -> void:
 	root.size = Vector2i(1280, 720)
 	root.disable_3d = true
@@ -90,6 +117,7 @@ func _run() -> void:
 	assert(not scene.low and scene.terrain.radius_m() == 42000.0)
 	assert(scene.ui.title.text == "Которский залив")
 	_check_journey()
+	_check_rest()
 	var here := scene.camera.position
 	var angle := scene.camera.rotation
 	var midfield := root.get_visible_rect().get_center()
@@ -119,8 +147,11 @@ func _run() -> void:
 	assert(not scene.ui.chrome.visible)
 	_key(KEY_M)
 	assert(not scene.flying and scene.ui.sheet.visible and scene.mode == Atlas.Mode.MAP)
-	for frame in 4:
+	var deadline := Time.get_ticks_msec() + 8000
+	while not scene.ui.chart._background and Time.get_ticks_msec() < deadline:
 		await process_frame
+	assert(scene.ui.chart._background)
+	await process_frame
 	var point := Vector2(15.75, 46.3)
 	_click(scene.ui.chart.global_position + scene.ui.chart.point_for(point))
 	assert(scene.mode == Atlas.Mode.BUILDING)

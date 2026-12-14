@@ -6,6 +6,7 @@ const Ring = preload("res://balkans/ring.gd")
 const METRES := 111195.0 / Ring.TICKS
 const OUTER_STEP := 64
 var include_water := true
+var use_palette := true
 var terrain_material: Material
 var water_material: Material
 var _source: Object
@@ -115,7 +116,7 @@ func move_to(lonlat: Vector2) -> void:
 	# После дальнего скачка сразу показываем редкую сетку 12×12.
 	# При обычном пролёте предыдущая поверхность видна до готовности новой.
 	var outer := _snap(point, _block * OUTER_STEP)
-	var coarse := Ring.new(outer, _block * OUTER_STEP / 2, 2, 0)
+	var coarse := Ring.new(outer, _block * OUTER_STEP / 2, 2, 0, null, use_palette)
 	if coarse.advance(_source, _layouts, 0x7fffffffffffffff):
 		_install([coarse], -1)
 
@@ -155,7 +156,7 @@ func _plan() -> void:
 		if old and old.center == at and old.hole == hole:
 			_next.append(old)
 		else:
-			_next.append(Ring.new(at, spacing, _block, hole, old))
+			_next.append(Ring.new(at, spacing, _block, hole, old, use_palette))
 		spacing *= 2
 
 func progress() -> float:

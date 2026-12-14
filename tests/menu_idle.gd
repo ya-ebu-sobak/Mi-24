@@ -80,11 +80,11 @@ func _run() -> void:
 	await process_frame
 	_expect(true)
 	menu.showroom.show()
-	_expect(false)
+	_expect(true)
 	menu.showroom.close()
 	_expect(true)
 	menu._balkans_button.pressed.emit()
-	_expect(false)
+	assert(not OS.low_processor_usage_mode and not game.sim.can_process())
 	menu.balkans.close()
 	_expect(true)
 	game._begin(false)

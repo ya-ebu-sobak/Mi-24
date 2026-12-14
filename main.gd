@@ -703,6 +703,7 @@ func _watch_flight(i: int) -> void:
 	watch = preload("res://training_watch.gd").new()
 	add_child(watch)
 	watch.closed.connect(func(): watch = null)
+	_idle.bind_watch(watch)
 	watch.open(i, menu, world, view.cam, [view.cockpit, sim.targets, world._structs_root])
 
 func _process(d: float) -> void:
