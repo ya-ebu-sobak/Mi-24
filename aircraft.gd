@@ -46,18 +46,22 @@ static func info(id: int = -1) -> Dictionary:
 # Загружаем файлы проекта по требованию. В Windows можно использовать
 # неизменённую папку assets рядом с игрой. В самом EXE остаются эскизы.
 static func showroom(id: int) -> String:
-	var entry := info(id)
+	var folder := "" if OS.has_feature("editor") else OS.get_executable_path().get_base_dir()
+	return _showroom_path(info(id), folder)
+
+static func _showroom_path(entry: Dictionary, folder: String) -> String:
 	if not entry.has("showroom"):
 		return ""
 	var path: String = entry.models[0]
+	# В копии проекта рядом с EXE могут лежать gallery.tscn и .import
+	# без кэша редактора. В сборке читаем только сам ZIP или GLB.
+	if not folder.is_empty():
+		var file := folder.path_join(path.trim_prefix("res://"))
+		return file if FileAccess.file_exists(file) else entry.showroom
 	if entry.has("asset_showroom") and ResourceLoader.exists(entry.asset_showroom) and ResourceLoader.exists(path):
 		return entry.asset_showroom
 	if path.ends_with(".zip") and FileAccess.file_exists(path):
 		return path
-	if not OS.has_feature("editor"):
-		var external := OS.get_executable_path().get_base_dir().path_join(path.trim_prefix("res://"))
-		if FileAccess.file_exists(external):
-			return external
 	return entry.showroom
 
 static func title(id: int = -1) -> String:
