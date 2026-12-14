@@ -54,6 +54,7 @@ run_check planning_clock PLANNING_OK --training-flights
 run_check planning_return PLANNING_RETURN_OK
 run_check snapshot_transport SNAPSHOT_OK
 run_check menu_navigation NAVIGATION_OK
+run_check menu_idle IDLE_OK
 run_check lobby_fields LOBBY_FIELDS_OK
 run_check coop_lobby LOBBY_OK
 run_check delete_campaign DELETE_OK
