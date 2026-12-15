@@ -11,6 +11,8 @@ signal quit_requested()
 signal saves_deleted(slots: Array)
 signal comfort_changed(volume: float, vibration: float)
 
+const Landing = preload("res://menu_stage.gd")
+var _stage := Landing.new()
 const COMFORT_PATH := "user://comfort.cfg"
 var _volume := OptionButton.new()
 var _vibration := OptionButton.new()
@@ -101,20 +103,14 @@ func _ready() -> void:
 	TranslationServer.set_locale("en" if english else "ru")
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var bg := ColorRect.new()
-	# непрозрачный фон: до начала игры никакого мира и внутриигрового интерфейса не видно
-	bg.color = Color(0.05, 0.06, 0.045, 1.0)
+	bg.color = Color("10202c")
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
-	var panel := PanelContainer.new()
-	center.add_child(panel)
+	add_child(_stage)
+	var center := _stage
 	var root := VBoxContainer.new()
-	root.theme = _navigation.theme()
 	root.add_theme_constant_override("separation", 12)
-	panel.add_child(root)
-	root.add_child(_build_main())
+	_stage.build(_build_main(), root, _navigation.theme())
 	_balkans_button.pressed.connect(_open_region.bind(center))
 	_arena_button.pressed.connect(_open_arena.bind(center))
 	root.add_child(_build_coop())
@@ -142,25 +138,42 @@ func _ready() -> void:
 	tree_exiting.connect(_navigation.pad_actions.bind(false))
 	_navigation.pad_actions(is_visible_in_tree())
 	_show("main")
+	if is_visible_in_tree():
+		_hard.grab_focus()
 
 func _build_main() -> VBoxContainer:
 	var v := VBoxContainer.new()
+	v.custom_minimum_size.x = Landing.WIDTH
 	v.add_theme_constant_override("separation", 10)
 	_pages["main"] = v
-	var t := lbl("МИ-35М", 34)
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(t)
-	var s := lbl("Выбери режим полёта", 16)
-	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(s)
+	var title := Landing.row(v)
+	Landing.heading(title, lbl("МИ-35М", 50))
+	var prompt := lbl("Выбери режим полёта", 16)
+	prompt.add_theme_color_override("font_color", Landing.SKY)
+	v.add_child(prompt)
+	var flights := Landing.row(v)
+	Landing.mode(flights, btn("Случайная битва", func(): _select(Mode.BATTLE, "")), true)
+	_arena_button.text = "Воздушная арена"
+	Landing.mode(flights, _arena_button)
+	var worlds := Landing.row(v)
+	Landing.mode(worlds, btn("Кампания…", func(): _show("camp")))
+	_balkans_button.text = "Балканы · Обзор в 3D"
+	Landing.mode(worlds, _balkans_button)
+	Landing.mode(v, btn("Совместная игра…", func(): _show("coop")))
+	Landing.rule(v)
 	_hard = CheckBox.new()
 	_hard.text = "Хардкор (сильная инерция, реалистичный полёт)"
+	_hard.custom_minimum_size.y = 29
 	v.add_child(_hard)
-	v.add_child(lbl("Машина:", 14))
-	var aircraft_row := HBoxContainer.new()
-	aircraft_row.custom_minimum_size.x = 680
-	aircraft_row.add_theme_constant_override("separation", 10)
-	aircraft_row.add_child(_aircraft_option())
+	var craft := Landing.row(v)
+	var label := lbl("Машина:", 16)
+	label.custom_minimum_size.x = 86
+	label.add_theme_color_override("font_color", Landing.FAINT)
+	craft.add_child(label)
+	var picker := _aircraft_option()
+	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	craft.add_child(picker)
+	var aircraft_row := Landing.row(v)
 	_inspect.name = "InspectAircraft"
 	_inspect.text = "Осмотреть Су-25СМ3"
 	_inspect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -171,31 +184,19 @@ func _build_main() -> VBoxContainer:
 	_inspect_30.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_inspect_30.pressed.connect(_inspect_aircraft.bind(Aircraft.Id.SU30))
 	aircraft_row.add_child(_inspect_30)
-	v.add_child(aircraft_row)
-	var flights := HBoxContainer.new()
-	flights.add_theme_constant_override("separation", 10)
-	var battle := btn("Случайная битва", func(): _select(Mode.BATTLE, ""))
-	battle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	flights.add_child(battle)
-	_arena_button.text = "Воздушная арена"
-	_arena_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	flights.add_child(_arena_button)
-	v.add_child(flights)
-	var worlds := HBoxContainer.new()
-	worlds.add_theme_constant_override("separation", 10)
-	var campaign := btn("Кампания…", func(): _show("camp"))
-	campaign.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	worlds.add_child(campaign)
-	_balkans_button.text = "Балканы · Обзор в 3D"
-	_balkans_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	worlds.add_child(_balkans_button)
-	v.add_child(worlds)
-	v.add_child(btn("Совместная игра…", func(): _show("coop")))
-	v.add_child(btn("Настройки управления…", func(): _show("ctr")))
-	v.add_child(btn("Графика…", func(): _show("graphics")))
-	v.add_child(btn("Выход", quit_requested.emit))
-	var hint := lbl("На Ми-35М можно летать, а Су-25СМ3 и Су-30 — осмотреть на стоянке.\nСоздать игру или подключиться можно в «Совместной игре» или по F1 в полёте.\nTab и стрелки · выбор      Enter · открыть      Esc · назад", 13)
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_inspect.custom_minimum_size.y = 38
+	_inspect_30.custom_minimum_size.y = 38
+	Landing.rule(v)
+	var settings := Landing.row(v)
+	for b: Button in [btn("Настройки управления…", func(): _show("ctr")),
+			btn("Графика…", func(): _show("graphics")), btn("Выход", quit_requested.emit)]:
+		b.custom_minimum_size = Vector2(225 if settings.get_child_count() == 0 else 0, 38)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		settings.add_child(b)
+	var hint := lbl("Ми-35М доступен для полёта. Су-25СМ3 и Су-30 — для осмотра.\nДля игры вдвоём выбери «Совместная игра» или нажми F1 в полёте.\nTab и стрелки · выбор      Enter · открыть      Esc · назад", 13)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.add_theme_color_override("font_color", Landing.FAINT)
+	hint.add_theme_constant_override("line_spacing", 3)
 	v.add_child(hint)
 	var language := OptionButton.new()
 	language.name = "Language"
@@ -203,7 +204,9 @@ func _build_main() -> VBoxContainer:
 	language.add_item("English")
 	language.select(1 if TranslationServer.get_locale() == "en" else 0)
 	language.item_selected.connect(_change_language)
-	v.add_child(language)
+	language.custom_minimum_size = Vector2(123, 34)
+	language.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	title.add_child(language)
 	return v
 
 # Мир арены создаём по запросу и освобождаем при возврате в меню.
@@ -469,6 +472,7 @@ func _show(which: String) -> void:
 	if balkans and balkans.planning:
 		balkans.close()
 	_navigation.change(which, get_viewport().gui_get_focus_owner(), _pages)
+	_stage.select(which == "main")
 	for k in _pages:
 		_pages[k].visible = k == which
 	plan_open = which == "plan"   # из меню планирования война получает паузу (этап 7)

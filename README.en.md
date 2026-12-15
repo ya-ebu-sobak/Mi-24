@@ -6,9 +6,11 @@ Download the [Windows build](https://github.com/ya-ebu-sobak/Mi-24/releases/tag/
 
 ## Menu navigation
 
+Switch languages next to the title. The backdrop is a still from a flight over the river, so the game can stop drawing frames while the menu is idle.
+
 Use **Tab** and **Shift+Tab** to move between controls. **Enter** selects an item and **Esc** goes back. If a deletion is pending, **Esc** cancels it first. Closing the map or journal returns you to the [same save](docs/menus/slot-en.jpg). Scroll the journal with **Page Up** and **Page Down**, or jump to the top or bottom with **Home** and **End**.
 
-In the main menu and its submenus, use the D-pad to move, **A** to select and **B** to go back. Existing gamepad bindings take precedence. In the **F1** menu, **Esc** closes the map or journal first and returns focus to the button that opened it.
+In the [main menu](docs/menus/valley-en.jpg) and its submenus, use the D-pad to move, **A** to select and **B** to go back. Existing gamepad bindings take precedence. In the **F1** menu, **Esc** closes the map or journal first and returns focus to the button that opened it.
 
 The [campaign list](docs/menus/slot-en.jpg) shows creation times in UTC, newest campaigns first. Manual copies keep their names. Hover over a save to see its filename. If a file is in use during deletion, close it and try again.
 

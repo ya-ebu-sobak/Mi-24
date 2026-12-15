@@ -57,7 +57,7 @@ msgstr "Controls…"
 msgid "Выход"
 msgstr "Quit"
 
-msgid "На Ми-35М можно летать, а Су-25СМ3 и Су-30 — осмотреть на стоянке.\nСоздать игру или подключиться можно в «Совместной игре» или по F1 в полёте.\nTab и стрелки · выбор      Enter · открыть      Esc · назад"
+msgid "Ми-35М доступен для полёта. Су-25СМ3 и Су-30 — для осмотра.\nДля игры вдвоём выбери «Совместная игра» или нажми F1 в полёте.\nTab и стрелки · выбор      Enter · открыть      Esc · назад"
 msgstr "Fly the Mi-35M or inspect the Su-25SM3 and Su-30 on the ground.\nTo host or join a game, choose Co-op or press F1 in flight.\nTab or arrows · move      Enter · select      Esc · back"
 
 msgid "Совместная игра"
