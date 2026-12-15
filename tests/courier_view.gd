@@ -67,6 +67,13 @@ func _run() -> void:
 		assert(editor.visible and editor.vehicle.has_focus() and not watch._overlay.visible)
 		assert(root.get_visible_rect().encloses(editor._window.get_global_rect()))
 		var chart = editor.chart
+		# Обе схемы используют одну сетку. Сама карта не перехватывает ввод.
+		assert(chart._has_grid and watch.mini._has_grid)
+		var heights: Texture2D = chart._relief._sheet.texture
+		assert(heights and watch.mini._relief._sheet.texture == heights)
+		assert(heights.get_width() == Terrain.GRID_N + 1)
+		assert(not chart._relief._sheet.flip_v and not watch.mini._relief._sheet.flip_v)
+		assert(chart._relief._sheet.mouse_filter == Control.MOUSE_FILTER_IGNORE)
 		var line: PackedVector2Array = chart._lines[3]
 		var crossing: Vector2 = chart.global_position + line[line.size() / 2]
 		_click(crossing)

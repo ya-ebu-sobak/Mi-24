@@ -22,14 +22,14 @@ func _game(label: String):
 
 func _wait(test: Callable, retry := Callable()) -> bool:
 	var limit := Time.get_ticks_msec() + 5000
-	var next := Time.get_ticks_msec() + 100
+	var frame := Engine.get_physics_frames()
 	while not test.call():
 		if Time.get_ticks_msec() > limit:
 			return false
-		# В игре свежие снимки идут каждый тик. В тесте физика остановлена.
-		if retry.is_valid() and Time.get_ticks_msec() >= next:
+		# Как в игре, отправляем снимок раз за такт физики. Сама симуляция стоит.
+		if retry.is_valid() and Engine.get_physics_frames() != frame:
 			retry.call()
-			next = Time.get_ticks_msec() + 100
+			frame = Engine.get_physics_frames()
 		await process_frame
 	return true
 

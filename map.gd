@@ -10,6 +10,7 @@ const Campaign = preload("res://campaign.gd")
 const FactionBadges = preload("res://faction_badges.gd")
 const Targets = preload("res://targets.gd")
 const Terrain = preload("res://terrain.gd")
+const Relief = preload("res://map_relief.gd")
 
 const EXT_X := 12000.0           # половина ширины карты, м (завод стоит на ±10500)
 const EXT_Y := 5600.0            # половина высоты карты, м
@@ -40,6 +41,7 @@ signal depot_requested(node_idx: int)
 const Training = preload("res://training_flights.gd")
 var state := {}
 var planning := false
+var _relief: Relief
 var training: Training
 var info := ""
 var hardcore := false            # режим разведки (шаг 6): свои — только позиция, враги — если видны
@@ -108,6 +110,8 @@ static func _land_col(h: float) -> Color:
 	return Color("aab0b6")                   # снег
 
 func _ready() -> void:
+	_relief = Relief.new(Relief.Style.REGION)
+	add_child(_relief)
 	resized.connect(queue_redraw)
 
 # Подписи живут в заголовке, чтобы не закрывать карту при малой ширине окна.
@@ -196,6 +200,7 @@ func _draw_tasks(f: Font, margin: float) -> float:
 func _draw() -> void:
 	var f := ThemeDB.fallback_font
 	if state.is_empty() or not state.has("regiments"):
+		_relief.hide()
 		draw_string(f, Vector2(24, 44), tr("Карта войны недоступна: кампания не ведётся."), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, COL_TEXT)
 		if info != "":
 			draw_string(f, Vector2(24, 68), info, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_TEXT)
@@ -203,8 +208,8 @@ func _draw() -> void:
 	var m := 26.0
 	var legend_h := _legend_height()
 	# Подписи, команды и легенда не должны перекрывать саму карту.
-	if planning:
-		draw_rect(Rect2(Vector2.ZERO, size), Color("171f22"))
+	_relief.show()
+	_relief.color = Color("171f22") if planning else Color.TRANSPARENT
 	var ended := not Campaign.war_over_text(state).is_empty()
 	var top := 58.0 if ended else _draw_tasks(f, m)
 	var bottom := size.y - legend_h - (62.0 if editable else 8.0)
@@ -212,9 +217,12 @@ func _draw() -> void:
 	var off := Vector2(size.x / 2.0, (top + bottom) / 2.0)
 	_sc = sc
 	_off = off
-	# ландшафт (этап «карты»: море, реки, горы, снег — те же цвета, что в мире)
-	var tex := terrain_texture()
-	draw_texture_rect(tex, Rect2(_px(Vector2(-EXT_X, EXT_Y), sc, off), Vector2(2.0 * EXT_X * sc, 2.0 * EXT_Y * sc)), false)
+	# На карте те же координаты и высоты, что в основном мире.
+	var frame := Rect2(_px(Vector2(-EXT_X, EXT_Y), sc, off), Vector2(2.0 * EXT_X * sc, 2.0 * EXT_Y * sc))
+	if _relief.project(frame, sc):
+		draw_mesh(_relief.roads, null)
+	else:
+		draw_texture_rect(terrain_texture(), frame, false)
 	for gx in range(-4, 5):
 		var wx := gx * 2000.0
 		draw_line(_px(Vector2(wx, -EXT_Y), sc, off), _px(Vector2(wx, EXT_Y), sc, off), COL_GRID, 1.0)

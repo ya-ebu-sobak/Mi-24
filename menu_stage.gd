@@ -54,12 +54,12 @@ func _backdrop() -> void:
 	_photo.texture = load(PLATE) if is_visible_in_tree() else null
 
 func build(home: VBoxContainer, pages: VBoxContainer, palette: Theme) -> void:
-	_style(palette)
-	_home.add_theme_stylebox_override("panel", _frame(24, 20))
+	style(palette)
+	_home.add_theme_stylebox_override("panel", frame(24, 20))
 	_home.add_child(home)
 	home.theme = palette
 	var sheet := PanelContainer.new()
-	sheet.add_theme_stylebox_override("panel", _frame(20, 9))
+	sheet.add_theme_stylebox_override("panel", frame(20, 9))
 	_other.add_child(sheet)
 	sheet.add_child(pages)
 	pages.theme = palette
@@ -69,7 +69,7 @@ func select(home: bool) -> void:
 	_other.visible = not home
 	_film.color = Color("081c2a18") if home else Color("08131fc2")
 
-static func _frame(x: int, y: int) -> StyleBoxFlat:
+static func frame(x: int, y: int) -> StyleBoxFlat:
 	var panel := _box(Color("0d1c28f2"), Color("7395aa94"), 2)
 	panel.content_margin_left = x
 	panel.content_margin_right = x
@@ -88,12 +88,13 @@ static func _box(fill: Color, border: Color, weight := 1) -> StyleBoxFlat:
 	panel.set_corner_radius_all(4)
 	return panel
 
-static func _style(palette: Theme) -> void:
+static func style(palette: Theme) -> void:
 	var focus := _box(Color.TRANSPARENT, SKY, 2)
 	focus.draw_center = false
 	for type: String in ["Button", "OptionButton", "CheckBox", "CheckButton", "LineEdit"]:
 		palette.set_stylebox("focus", type, focus)
 		palette.set_color("font_color", type, WHITE)
+		palette.set_color("font_disabled_color", type, Color("96acb9"))
 		palette.set_color("font_focus_color", type, WHITE)
 		palette.set_color("font_hover_color", type, Color.WHITE)
 		var check := type == "CheckBox" or type == "CheckButton"
