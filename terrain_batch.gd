@@ -19,6 +19,11 @@ func _init(queue: Array, files: Dictionary) -> void:
 	for key in queue.slice(0, COUNT):
 		if files.has(key):
 			keys[key] = files[key]
+	# В режиме без окна заглушка рендера создаёт RID для ArrayMesh
+	# без блокировки. Не совмещаем чтение с постройкой соседней сетки.
+	if DisplayServer.get_name() == "headless":
+		_read()
+		return
 	if _thread.start(_read) != OK:
 		for key in keys:
 			meshes[key] = null

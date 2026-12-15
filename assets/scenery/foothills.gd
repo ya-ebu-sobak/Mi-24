@@ -23,6 +23,9 @@ func build(simple: bool) -> ArrayMesh:
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = _points
 	arrays[Mesh.ARRAY_NORMAL] = _normals
+	# В Compatibility дальние склоны иногда получают одинаковую глубину.
+	# Обратный порядок задаёт обход по часовой стрелке и рисует дальний пояс первым.
+	_faces.reverse()
 	arrays[Mesh.ARRAY_INDEX] = _faces
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)

@@ -155,6 +155,13 @@ func _wait_for_model(room) -> void:
 	await process_frame
 	await process_frame
 
+	var detail := preload("res://scenery.gd").enabled("ground")
+	for backdrop in ["Ridgeline", "Groves"]:
+		var distant: GeometryInstance3D = room.viewer.get_node_or_null(backdrop)
+		assert((distant != null) == detail)
+		if distant:
+			assert(distant.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+
 # Проверяем сам импорт до показа модели. В просмотре те же свойства
 # устанавливаются и для старых импортов, поэтому там ошибку уже не заметить.
 func _check_paint() -> void:

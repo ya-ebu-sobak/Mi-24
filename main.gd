@@ -12,6 +12,7 @@ const View = preload("res://view.gd")
 const Menu = preload("res://menu.gd")
 const GameClock = preload("res://game_clock.gd")
 const Campaign = preload("res://campaign.gd")
+const Traffic = preload("res://training_traffic.gd")
 
 const WORLD_SEED := 12345                  # общий seed: у всех клиентов мир одинаковый
 
@@ -21,7 +22,7 @@ var roles
 var net
 var join_dialog
 var _idle := preload("res://menu_idle.gd").new()
-var traffic := preload("res://training_traffic.gd").new()
+var traffic: Traffic
 var watch
 var view
 var menu                           # menu.gd — главное меню (стартовый экран)
@@ -84,6 +85,7 @@ func _ready() -> void:
 	menu.comfort_changed.connect(view.set_comfort)
 	view.hud.add_child(menu)
 	view.bind_menu(menu)
+	traffic = Traffic.new()
 	add_child(traffic)
 	menu.visibility_changed.connect(traffic.clear)
 	menu.preview_requested.connect(_watch_flight)

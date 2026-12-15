@@ -54,3 +54,6 @@ static func build(parent: Node3D, panorama: Texture2D, surface: Texture2D, shade
 		material.set_shader_parameter("on_display", true)
 		Pedestals.build(parent)
 	parent.add_child(ground)
+	if preload("res://scenery.gd").enabled("ground"):
+		material.set_shader_parameter("detailed", true)
+		preload("res://showroom/backdrop.gd").build(parent, sun.transform.basis.z, ground.position.y)

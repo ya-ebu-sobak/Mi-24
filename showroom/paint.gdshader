@@ -110,9 +110,26 @@ float value(vec2 coord) {
 	return dot(textureLod(paint, coord, 0.0).rgb, LUMA);
 }
 
+// На границе мазка оцениваем покрытие в центрах четвертей пикселя.
+// Смещения берём из исходной развёртки, без новых чтений текстуры.
+// Сплошная краска и фон остаются без изменений.
+float edge_coverage(float offset, float pixel, vec2 slope_px) {
+	float aa = clamp(pixel * 0.39, 0.061, 0.30);
+	float stroke = 1.0 - smoothstep(0.115 - aa, 0.115 + aa, abs(offset));
+	float edge = smoothstep(0.0, 0.10, min(stroke, 1.0 - stroke));
+	float weight = edge * (1.0 - smoothstep(0.22, 0.49, length(slope_px))) * (1.0 - smoothstep(0.24, 0.42, pixel));
+	vec2 step_uv = vec2(slope_px.x + slope_px.y, slope_px.x - slope_px.y) * 0.25;
+	vec4 d = abs(vec4(offset) + vec4(step_uv, -step_uv));
+	float half_pixel = 0.5 * pixel;
+	float w = clamp(half_pixel * 0.39, 0.061, 0.30);
+	vec4 samples = 1.0 - smoothstep(vec4(0.115 - w), vec4(0.115 + w), d);
+	samples = mix(samples, smoothstep(vec4(0.0), vec4(1.0), samples), 1.0 - smoothstep(0.12, 0.36, half_pixel));
+	return mix(coverage_at_zoom(stroke, pixel), dot(samples, vec4(0.25)), 0.80 * weight);
+}
+
 // На круг приходится 11–33 текселя. У края уточняем положение только тех
 // штрихов, у которых на исходном рисунке виден поперечный максимум.
-vec3 printed(vec3 dye, vec2 uv, vec2 xy, vec2 unit, float radius, float r, float pixel) {
+vec3 printed(vec3 dye, vec2 uv, vec2 xy, vec2 unit, float radius, float r, float pixel, vec2 dx, vec2 dy) {
 	vec2 axis = (tandem ? vec2(xy.y, -xy.x) : xy) / r;
 	vec2 sample_at = uv + axis * unit * radius * ((0.69 - r) * 0.70);
 	vec2 along = axis * unit * radius * 0.106;
@@ -122,13 +139,16 @@ vec3 printed(vec3 dye, vec2 uv, vec2 xy, vec2 unit, float radius, float r, float
 	float right = value(sample_at + side + along) + value(sample_at + side - along) + value(sample_at + side) * 1.5;
 	float slope = 2.0 * peak - left - right;
 	float height = smoothstep(tandem ? 0.02 : 0.20, tandem ? 0.20 : 1.03, slope);
-	float x = abs((right - left) * 0.5 / max(slope, 0.02));
+	float offset = (right - left) * 0.5 / max(slope, 0.02);
 	float luma = dot(dye, LUMA);
-	float aa = clamp(pixel * 0.39, 0.061, 0.30);
 	float region = smoothstep(0.465, 0.63, r) * (1.0 - smoothstep(0.85, 0.94, r));
 	float valid = smoothstep(tandem ? 0.157 : 0.115, tandem ? 0.213 : 0.30, luma);
-	float stroke = 1.0 - smoothstep(0.115 - aa, 0.115 + aa, x);
-	float line = coverage_at_zoom(stroke, pixel) * height * region * valid;
+	// Смотрим, какую часть штриха покрывает пиксель поперёк луча.
+	vec2 tangent = vec2(-axis.y, axis.x);
+	float span = mix(1.0, 0.69 / r, 0.70);
+	float factor = mix(0.91, 0.70, smoothstep(0.21, 0.38, pixel));
+	vec2 gradient = vec2(dot(dx, tangent), dot(dy, tangent)) * (span * factor);
+	float line = edge_coverage(offset, pixel, gradient) * height * region * valid;
 	float protect = smoothstep(0.47, 0.66, r);
 	vec3 ink = pigment(uv, pixel, dye);
 	ink = mix(ink, dye, protect * (tandem ? 0.7 : 0.65));
@@ -157,13 +177,15 @@ void fragment() {
 		SPECULAR = 0.32;
 	} else {
 		vec2 unit = 1.0 / vec2(textureSize(paint, 0));
-		vec2 delta = fwidth(UV) / unit;
+		vec2 dx = dFdx(UV) / unit;
+		vec2 dy = dFdy(UV) / unit;
+		vec2 delta = abs(dx) + abs(dy);
 		float pixel = max(delta.x, delta.y);
-		float radius = length(dFdx(UV) / unit) / max(length(dFdx(UV2)), 0.00001);
+		float radius = length(dx) / max(length(dFdx(UV2)), 0.00001);
 		float r = max(length(UV2), 0.0001);
 		float rim = smoothstep(0.82, 1.0, r);
 		if (pixel < 1.0) {
-			vec3 ink = printed(dye, UV, UV2, unit, radius, r, pixel);
+			vec3 ink = printed(dye, UV, UV2, unit, radius, r, pixel, dx, dy);
 			dye = mix(dye, ink, 1.0 - smoothstep(0.38, 1.0, pixel));
 		}
 

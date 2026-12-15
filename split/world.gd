@@ -3,6 +3,7 @@ extends Node3D
 # Высоты превью изолированы от сетки и сохранений кампании.
 const Terrain = preload("res://split/terrain.gd")
 const Scenery = preload("res://scenery.gd")
+const Daylight = preload("res://assets/scenery/daylight.gd")
 const CHUNKS := 12
 const STREAM_RADIUS := 2
 const SEA_FLOOR := preload("res://split/elevation.gd").SEA_FLOOR
@@ -10,7 +11,7 @@ var _chunks := {}                # Vector2i → MeshInstance3D или null дл�
 var _chunk_queue: Array = []     # недостающие чанки, ближайшие первыми
 var _stream_cell := Vector2i(-1, -1)  # последняя ячейка стриминга
 var _anchor := Vector2i(-1, -1)  # ближайший узел сетки
-var _tm: StandardMaterial3D      # общий материал чанков рельефа
+var _tm: Material      # общий материал чанков рельефа
 var _hs := PackedFloat32Array()
 
 # Координаты камеры в плоскости XZ.
@@ -175,78 +176,38 @@ func build(grid: PackedFloat32Array) -> bool:
 	if not _hs.is_empty() or grid.size() != side * side:
 		return false
 	_hs = grid
-	_tm = StandardMaterial3D.new()
-	_tm.vertex_color_use_as_albedo = true
-	_tm.roughness = 1.0
-	_tm.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_environment()
-	_build_water()
+	var grain := Daylight.grain()
+	# Только небо и свет. Все горы и берега берём из исходной плитки.
+	var sunlight := Daylight.install(self, grain, false)
+	var ground := Scenery.enabled("ground")
+	var waves := Scenery.enabled("water")
+	var heights: ImageTexture
+	if ground or waves:
+		var image := Image.create_from_data(side, side, false, Image.FORMAT_RF, grid.to_byte_array())
+		image.generate_mipmaps()
+		heights = ImageTexture.create_from_image(image)
+	_tm = _material(preload("res://split/land.gdshader"), sunlight, grain, heights, ground)
+	var sea := _material(preload("res://split/sea.gdshader"), sunlight, grain, heights, waves)
+	sea.set_shader_parameter("sea_floor", SEA_FLOOR)
+	sea.set_shader_parameter("clear_sky", not Scenery.enabled("clouds"))
+	_build_water(sea)
 	return true
 
-func _environment() -> void:
-	var env := Environment.new()
-	var sky := Sky.new()
-	var daylight := ProceduralSkyMaterial.new()
-	daylight.sky_top_color = Color("074b99")
-	daylight.sky_horizon_color = Color("c6d3d7")
-	daylight.ground_horizon_color = daylight.sky_horizon_color
-	daylight.ground_bottom_color = Color("807e68")
-	daylight.sky_curve = 0.24
-	# Облака на встроенной панораме неба, без дополнительных мешей.
-	if Scenery.enabled("clouds"):
-		var noise := FastNoiseLite.new()
-		noise.frequency = 0.024
-		var clouds := NoiseTexture2D.new()
-		clouds.width = 512
-		clouds.height = 1024
-		clouds.seamless = true
-		clouds.noise = noise
-		var ramp := Gradient.new()
-		ramp.offsets = PackedFloat32Array([0.46, 0.87])
-		ramp.colors = PackedColorArray([Color(1, 1, 1, 0), Color(1, 0.94, 0.80, 0.28)])
-		clouds.color_ramp = ramp
-		daylight.sky_cover = clouds
-	sky.sky_material = daylight
-	env.background_mode = Environment.BG_SKY
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.fog_enabled = true
-	env.fog_light_color = Color("b6cfdf")
-	env.fog_density = 0.000009
-	env.fog_sky_affect = 0.08
-	var we := WorldEnvironment.new()
-	we.environment = env
-	add_child(we)
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-32, -30, 0)
-	sun.light_color = Color("ffefd4")
-	sun.light_energy = 1.35
-	add_child(sun)
+func _material(shader: Shader, sunlight: Vector3, grain: ImageTexture, heights: ImageTexture, detail: bool) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
+	mat.set_shader_parameter("sunlight", sunlight)
+	mat.set_shader_parameter("compat", RenderingServer.get_current_rendering_method() == "gl_compatibility")
+	mat.set_shader_parameter("simple", not detail)
+	if detail:
+		mat.set_shader_parameter("grain", grain)
+		mat.set_shader_parameter("elevations", heights)
+		mat.set_shader_parameter("extent", Terrain.SIZE)
+	return mat
 
-func _build_water() -> void:
+func _build_water(mat: ShaderMaterial) -> void:
 	var wm := PlaneMesh.new()
 	wm.size = Vector2(Terrain.SIZE * 2.4, Terrain.SIZE * 2.4)
-	var mat := StandardMaterial3D.new()
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
-	mat.albedo_color = Color(0.1, 0.25, 0.35, 0.82)
-	mat.roughness = 0.15
-	# Мелкая рябь меняет только освещение. Уровень воды и берега прежние.
-	if Scenery.enabled("water"):
-		var noise := FastNoiseLite.new()
-		noise.frequency = 0.09
-		noise.fractal_octaves = 3
-		var ripples := NoiseTexture2D.new()
-		ripples.width = 256
-		ripples.height = 256
-		ripples.noise = noise
-		ripples.seamless = true
-		ripples.as_normal_map = true
-		ripples.bump_strength = 2.0
-		mat.normal_enabled = true
-		mat.normal_texture = ripples
-		mat.normal_scale = 0.45
-		mat.uv1_scale = Vector3(wm.size.x / 270.0, wm.size.y / 95.0, 1.0)
-		mat.albedo_color = Color(0.10, 0.33, 0.38, 0.82)
 	wm.material = mat
 	var water := MeshInstance3D.new()
 	water.mesh = wm

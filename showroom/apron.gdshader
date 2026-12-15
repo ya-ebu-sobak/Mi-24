@@ -3,6 +3,7 @@ render_mode specular_disabled;
 
 uniform sampler2D concrete : filter_linear_mipmap, repeat_enable;
 uniform bool on_display = false;
+uniform bool detailed = false;
 varying vec2 ground;
 
 void vertex() {
@@ -52,5 +53,33 @@ void fragment() {
 	float field = texture(concrete, p * vec2(0.009, 0.025)).r;
 	vec3 grass = mix(vec3(0.304, 0.321, 0.18), vec3(0.395, 0.386, 0.25), smoothstep(0.39, 0.63, field));
 	float verge = smoothstep(54.5, 55.0, max(abs(p.x), abs(p.y)) + 2.1 * (grainy - 0.5));
+	if (detailed) {
+		// Мелкий щебень в бетоне и потемнение по краям плит.
+		float granule = texture(concrete, p * 0.476).r - 0.5;
+		float aging = grain(floor(p / slab) + 7.4) - 0.5;
+		float dusty = exp(-8.7 * abs(joint)) * (1.0 - smoothstep(0.04, 0.23, aa));
+		color *= vec3(1.0, 0.981, 0.942) * (0.943 + 0.075 * aging + 0.52 * granule - 0.116 * dusty);
+		color += (grainy - 0.5) * 0.067 + (stain - 0.5) * 0.038;
+		// Полоса травы обрамляет площадку, сохраняя её исходные размеры и разметку.
+		float verge_noise = texture(concrete, p * 0.0037).r - 0.5;
+		float edge_m = max(abs(p.x), abs(p.y)) + 2.1 * (grainy - 0.5);
+		float cut = sin(dot(p, vec2(0.22, -0.42))) * (1.0 - smoothstep(0.32, 1.21, aa));
+		float dry = smoothstep(0.399, 0.65, field + 0.53 * verge_noise);
+		grass = mix(vec3(0.108, 0.176, 0.078), vec3(0.274, 0.267, 0.123), dry);
+		grass *= 0.988 + 0.058 * cut + (grainy - 0.5) * 1.43;
+		// Под рощами — мягкая полоса тени без второй карты теней.
+		if (edge_m > 119.0) {
+			float angle = atan(ground.y, ground.x);
+			float grove = abs(length(ground) - 270.0 - 30.0 * cos(7.0 * angle));
+			float shade = (0.76 + 0.24 * cos(36.0 * angle)) * (1.0 - smoothstep(6.0, 56.0, grove));
+			grass *= 1.0 - 0.51 * shade;
+		}
+		if (OUTPUT_IS_SRGB) {
+			grass = sqrt(max(vec3(0.0), grass)) * 0.764;
+			color = mix(color, sqrt(max(vec3(0.0), color)), 0.16);
+		}
+		float gravel = 1.0 - smoothstep(55.5, 58.2, edge_m + (field - 0.5) * 9.8);
+		grass = mix(grass, vec3(0.317, 0.274, 0.196) * (1.0 + granule), gravel);
+	}
 	ALBEDO = mix(color * contact(ground), grass * (0.51 + 0.98 * stain), verge);
 }

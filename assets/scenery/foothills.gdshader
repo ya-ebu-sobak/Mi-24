@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, fog_disabled, cull_disabled;
+render_mode unshaded, fog_disabled, cull_back;
 #include "res://arena/light.gdshaderinc"
 
 varying vec3 point;
