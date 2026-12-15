@@ -112,7 +112,12 @@ func _cancel(hs: PackedFloat32Array, files: Dictionary) -> void:
 	next._tiles = files
 	next.stream(Vector2(11000, 11000))
 	next._process(0.016)
-	assert(not next._batch)
+	if DisplayServer.get_name() == "headless":
+		assert(not ref.get_ref() and not World.TerrainBatch.busy)
+		assert(next._batch and next._batch.ready())
+		assert(next._batch.meshes.size() == World.TerrainBatch.COUNT)
+	else:
+		assert(not next._batch)
 	next.free()
 	while ref.get_ref():
 		await process_frame

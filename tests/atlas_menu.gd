@@ -24,6 +24,16 @@ func _click(button: Button) -> void:
 		event.pressed = pressed
 		root.push_input(event, true)
 
+func _check_finish(atlas) -> void:
+	const Scenery = preload("res://scenery.gd")
+	var land: ShaderMaterial = atlas.terrain.terrain_material
+	var sky: ShaderMaterial = atlas.camera.environment.sky.sky_material
+	assert(land.get_shader_parameter("sunlight").is_equal_approx(sky.get_shader_parameter("sunlight")))
+	assert(land.get_shader_parameter("terrain_detail") == (not atlas.low and Scenery.enabled("ground")))
+	assert(land.get_shader_parameter("ripples") == Scenery.enabled("water"))
+	assert(sky.get_shader_parameter("clear_sky") == (not Scenery.enabled("clouds")))
+	assert(land.get_shader_parameter("clear_sky") == (atlas.low or not Scenery.enabled("clouds")))
+
 func _check_unloaded() -> void:
 	for path in ["data/overview.png", "land.gdshader", "day.gdshader"]:
 		assert(not ResourceLoader.has_cached("res://balkans/" + path), "Остался ресурс " + path)
@@ -124,6 +134,7 @@ func _run() -> void:
 		assert(OS.low_processor_usage_mode and atlas.ui.chrome.visible)
 		assert(root.disable_3d and not game.started and not menu.showroom.visible)
 		assert(atlas.stage.world_3d != root.world_3d and atlas.stage.get_camera_3d() == atlas.camera)
+		_check_finish(atlas)
 		assert(atlas.ui.title.text == ("Bay of Kotor" if locale == "en" else "Которский залив"))
 		var previous_stage: WeakRef = weakref(atlas.stage)
 		var previous_grid: WeakRef = weakref(atlas._grid)

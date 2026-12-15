@@ -168,9 +168,11 @@ tabs and press F5 again. After importing the project, you can also run
 `godot --path .` from the project directory. If the game fails to start,
 check the first distinct error in the output.
 
+Elevation and slope shape the fields and snow line. The cloud, water ripple and terrain detail settings apply here too.
+
 ## Split coast preview
 
-[Setup and elevation data](split/README.md). Explore a 48 × 48 km region separately from the campaign. Normal startup is unchanged.
+[Setup and elevation data](split/README.md). Explore a [48 × 48 km region](docs/balkans/hgt.jpg) separately from the campaign. Normal startup is unchanged.
 
 ## Simple scenery
 

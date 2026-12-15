@@ -15,7 +15,7 @@ func _run() -> void:
 	var game = load("res://main.tscn").instantiate()
 	root.add_child(game)
 	var preview = game.get_child(0)
-	assert(game.sim == null and game.campaign == null)
+	assert(game.sim == null and game.campaign == null and game.traffic == null)
 	# Верхний угол кадра не должен выходить за запас загруженного рельефа.
 	var original := root.size
 	for width in [3840, 5120, 1920]:
@@ -65,6 +65,7 @@ func _run() -> void:
 		extra.free()
 		assert(hash(preview.world._hs) == 2979803343, "Изменились высоты или береговая линия")
 		assert(preview.loaded)
+		_check_scenery(preview.world)
 		for i in 500:
 			await process_frame
 			if preview.ready_to_move:
@@ -102,9 +103,26 @@ func _run() -> void:
 	await process_frame
 	assert(not is_instance_valid(preview))
 	assert(game.menu.visible and not game.started and game.campaign == null)
-	assert(game.can_process())
+	assert(game.can_process() and game.traffic.get_parent() == game)
 	print("SPLIT_PREVIEW_OK")
 	quit()
+
+func _check_scenery(world) -> void:
+	# На карте высот не должно быть вымышленных гор за морем.
+	assert(not world.has_node("Foothills"))
+	var sea: ShaderMaterial
+	for node in world.get_children():
+		if node is MeshInstance3D and node.mesh is PlaneMesh:
+			assert(is_equal_approx(node.position.y, world.Terrain.WATER_LEVEL))
+			sea = node.mesh.material
+	assert(sea != null)
+	var land: ShaderMaterial = world._tm
+	assert(sea.get_shader_parameter("clear_sky") == (not world.Scenery.enabled("clouds")))
+	for pair in [[land, "ground"], [sea, "water"]]:
+		var mat: ShaderMaterial = pair[0]
+		var detail: bool = world.Scenery.enabled(pair[1])
+		assert(mat.get_shader_parameter("simple") == (not detail))
+		assert((mat.get_shader_parameter("elevations") != null) == detail)
 
 func _check_seabed() -> void:
 	var world := preload("res://split/world.gd").new()

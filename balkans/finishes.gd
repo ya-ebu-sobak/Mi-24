@@ -2,6 +2,7 @@ extends RefCounted
 
 # Небо принадлежит только камере обзора. Освещение, дымка и блики
 # используют одно направление солнца в обоих шейдерах.
+const Scenery = preload("res://scenery.gd")
 const Stream = preload("res://balkans/stream.gd")
 
 static func apply(camera: Camera3D, stream: Stream, low_quality := false) -> void:
@@ -10,10 +11,17 @@ static func apply(camera: Camera3D, stream: Stream, low_quality := false) -> voi
 	var clouds := ShaderMaterial.new()
 	ground.shader = load("res://balkans/land.gdshader")
 	clouds.shader = load("res://balkans/day.gdshader")
+	var clear := not Scenery.enabled("clouds")
 	for material in [ground, clouds]:
 		material.set_shader_parameter("grain", noise)
+		material.set_shader_parameter("sunlight", Vector3(-0.751, 0.345, 0.563).normalized())
 		material.set_shader_parameter("simple", low_quality)
 		material.set_shader_parameter("compat", RenderingServer.get_current_rendering_method() == "gl_compatibility")
+	clouds.set_shader_parameter("clear_sky", clear)
+	# На слабых ПК не вычисляем отражение облаков в каждом пикселе моря.
+	ground.set_shader_parameter("clear_sky", clear or low_quality)
+	ground.set_shader_parameter("terrain_detail", not low_quality and Scenery.enabled("ground"))
+	ground.set_shader_parameter("ripples", Scenery.enabled("water"))
 	stream.terrain_material = ground
 	# Морское дно и берег входят в тот же меш, координаты волн привязаны к суше.
 	stream.include_water = false
