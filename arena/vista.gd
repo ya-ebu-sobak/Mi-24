@@ -9,7 +9,7 @@ var _shore: Shore
 
 func setup(low: bool) -> void:
 	_simple = low
-	_grain = _texture()
+	_grain = preload("res://assets/scenery/daylight.gd").grain()
 	var sky := Sky.new()
 	sky.radiance_size = Sky.RADIANCE_SIZE_32
 	sky.sky_material = _paint(preload("res://arena/sky.gdshader"))
@@ -77,14 +77,3 @@ func _paint(shader: Shader) -> ShaderMaterial:
 	material.set_shader_parameter("sunlight", SUN.normalized())
 	material.set_shader_parameter("grain", _grain)
 	return material
-
-func _texture() -> ImageTexture:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 71113
-	var data := PackedByteArray()
-	data.resize(128 * 128 * 4)
-	for i in 128 * 128:
-		data.encode_u32(i * 4, rng.randi())
-	var image := Image.create_from_data(128, 128, false, Image.FORMAT_RGBA8, data)
-	image.generate_mipmaps()
-	return ImageTexture.create_from_image(image)

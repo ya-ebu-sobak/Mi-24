@@ -83,6 +83,10 @@ run_check delete_campaign DELETE_OK
 run_check height_grid GRID_OK --expect-grid
 run_check terrain_cache TERRAIN_CACHE_OK --expect-grid
 run_check terrain_interrupt INTERRUPT_OK
+run_check groves GROVES_OK
+run_check daylight DAYLIGHT_OK
+run_check daylight DAYLIGHT_OK --no-clouds --simple-ground --simple-trees --simple-water
+run_check daylight DAYLIGHT_OK --no-clouds --simple-buildings
 run_check terrain_interrupt INTERRUPT_OK --simple-buildings --simple-trees
 run_check terrain_interrupt INTERRUPT_OK --simple-ground
 run_check road_surface ROAD_OK --expect-grid

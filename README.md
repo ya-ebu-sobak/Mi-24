@@ -97,6 +97,8 @@
 
 ## Вид рельефа
 
+На основной карте теперь такое же небо, как на арене. Из [кабины](docs/valley/approach.jpg) видны [солнечные блики на воде](docs/valley/channel.jpg) и [дальние хребты](docs/valley/shore.jpg). Над [рекой](docs/valley/bridge.jpg) видны опоры и перила, а у [посадочного круга](docs/valley/landing.jpg) — ангар и вышка. Облака и рябь на воде можно отключить отдельно.
+
 Настройка **«Детали рельефа»** добавляет [поля и скалы](docs/planning/fields.jpg) и смягчает [границу воды](docs/planning/shore.jpg). На обычной карте она также включает [отделку домов](docs/countryside/house.jpg), [ели](docs/countryside/pine.jpg) и [разметку дорог](docs/countryside/road.jpg). У [домов на склонах](docs/countryside/hill.jpg) окна и входы учитывают высоту земли. Разметка продолжается на [мостах](docs/countryside/bridge.jpg) и прерывается на [перекрёстках](docs/countryside/junction.jpg).
 
 Перезапустите игру после изменения настройки. Для [упрощённого вида](docs/planning/plain.jpg) на один запуск используйте `Mi24.exe -- --simple-ground`. В этом режиме игра не загружает текстуры фасадов и хвои.
