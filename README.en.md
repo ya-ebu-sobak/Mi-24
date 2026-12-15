@@ -76,6 +76,12 @@ On **Windows**, use either or both of the following files from the project. Keep
 
 If a file is missing, the viewer labels the built-in [Su-25SM3](studies/su25/README.en.md) or [Su-30](studies/su30/overview-en.jpg) as a **Study**. The Su-30 study offers exterior views only.
 
+## In-flight maps
+
+Press **M** to open or close the [terrain map](docs/menus/region-en.jpg). The [F1 menu](docs/menus/session-en.jpg) hides it until you resume. You can still see the attitude indicator below the map.
+
+The [planning screen](docs/menus/relief-en.jpg), saved game preview and [F1 campaign map](docs/menus/campaign-en.jpg) show the central part of the same landscape. The **M** map uses the opposite vertical orientation.
+
 ## Training flights
 
 Press **T** in planning to show Anna and Boris on the [map and schedule](docs/planning/en.jpg). Choose **Speed up** to run the campaign clock and **Reset** to pause it.

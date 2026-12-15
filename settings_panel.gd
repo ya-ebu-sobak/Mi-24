@@ -1,5 +1,7 @@
 extends PanelContainer
 
+const Landing = preload("res://menu_stage.gd")
+
 # Заголовок и «Закрыть» остаются над прокруткой. В узком окне текст
 # настроек не смешивается с приборами, слева по-прежнему видно игру.
 var body := VBoxContainer.new()
@@ -8,11 +10,8 @@ var close := Button.new()
 
 func _ready() -> void:
 	theme = preload("res://menu_navigation.gd").new().theme()
-	var panel := StyleBoxFlat.new()
-	panel.bg_color = Color("131e21")
-	panel.set_content_margin_all(12)
-	panel.set_corner_radius_all(6)
-	add_theme_stylebox_override("panel", panel)
+	Landing.style(theme)
+	add_theme_stylebox_override("panel", Landing.frame(14, 12))
 	var stack := VBoxContainer.new()
 	stack.add_theme_constant_override("separation", 8)
 	add_child(stack)

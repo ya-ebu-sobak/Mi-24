@@ -10,6 +10,11 @@ const Damage = preload("res://damage.gd")
 const StratMap = preload("res://map.gd")
 const FactionBadges = preload("res://faction_badges.gd")
 const Roles = preload("res://roles.gd")
+const Landing = preload("res://menu_stage.gd")
+var _badge := Landing.frame(0, 0)
+const Relief = preload("res://map_relief.gd")
+var _sheet := Control.new()
+var _region := Relief.new(Relief.Style.FLIGHT)
 const AMBER := Color("ffb000")
 
 var ctl
@@ -139,14 +144,23 @@ class Adi extends Control:
 		var c := size / 2.0
 		var off := pitch * 70.0
 		draw_set_transform(c, -roll, Vector2.ONE)
-		draw_rect(Rect2(-300, -600 + off, 600, 600), Color("5b86a8"))
-		draw_rect(Rect2(-300, off, 600, 600), Color("6b5232"))
-		draw_line(Vector2(-300, off), Vector2(300, off), Color.WHITE, 2.0)
+		# Плавный переход оттенков неба и земли у горизонта.
+		draw_rect(Rect2(-300, -600 + off, 600, 600), Color("376c9c"))
+		draw_rect(Rect2(-300, off, 600, 600), Color("684633"))
+		var sky := Color("8bc1d9")
+		var earth := Color("b0895c")
+		draw_polygon(PackedVector2Array([Vector2(-190, off), Vector2(190, off), Vector2(190, off - 70), Vector2(-190, off - 70)]),
+				PackedColorArray([sky, sky, Color("8bc1d900"), Color("8bc1d900")]))
+		draw_polygon(PackedVector2Array([Vector2(-190, off), Vector2(190, off), Vector2(190, off + 70), Vector2(-190, off + 70)]),
+				PackedColorArray([earth, earth, Color("b0895c00"), Color("b0895c00")]))
+		draw_line(Vector2(-300, off), Vector2(300, off), Color.WHITE, 1.6, true)
 		for d in [-20, -10, 10, 20]:
 			var y := off - deg_to_rad(float(d)) * 70.0
-			draw_line(Vector2(-14, y), Vector2(14, y), Color.WHITE, 2.0)
+			draw_line(Vector2(-14, y), Vector2(14, y), Color.WHITE, 1.6, true)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		draw_polyline(PackedVector2Array([c + Vector2(-35, 0), c + Vector2(-14, 0), c + Vector2(0, 7), c + Vector2(14, 0), c + Vector2(35, 0)]), Color("ffb000"), 3.0)
+		var mark := PackedVector2Array([c + Vector2(-35, 0), c + Vector2(-14, 0), c + Vector2(0, 7), c + Vector2(14, 0), c + Vector2(35, 0)])
+		draw_polyline(mark, Color("243244"), 5.0, true)
+		draw_polyline(mark, Color("ffc375"), 2.6, true)
 
 class Mon extends Control:
 	var ctl
@@ -166,9 +180,9 @@ class Mon extends Control:
 		for i in 10:
 			var y := i * 17.0
 			var v: float = ctl.raw(i)
-			draw_string(f, Vector2(0, y + 13), tr("ось %d") % i, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.8, 0.8, 0.7))
-			draw_rect(Rect2(50, y + 2, 200, 12), Color(0.15, 0.18, 0.13))
-			draw_rect(Rect2(150, y + 2, 100.0 * v, 12) if v >= 0.0 else Rect2(150.0 + 100.0 * v, y + 2, -100.0 * v, 12), Color("ffb000"))
+			draw_string(f, Vector2(0, y + 13), tr("ось %d") % i, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("bed0db"))
+			draw_rect(Rect2(50, y + 2, 200, 12), Color("283e4e"))
+			draw_rect(Rect2(150, y + 2, 100.0 * v, 12) if v >= 0.0 else Rect2(150.0 + 100.0 * v, y + 2, -100.0 * v, 12), Color("ffc375"))
 			draw_line(Vector2(150, y), Vector2(150, y + 16), Color.WHITE, 1.0)
 			var tag := ""
 			for a in ctl.ORDER:
@@ -178,10 +192,20 @@ class Mon extends Control:
 
 func _ready() -> void:
 	font = ThemeDB.fallback_font
+	_badge.bg_color = Color("0d1c28d4")
+	_badge.shadow_size = 0
+	_badge.set_border_width_all(0)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	adi = Adi.new()
 	add_child(adi)
+	# На отдельном слое карта закрывает весь прямоугольник, включая авиагоризонт.
+	_sheet.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_sheet.hide()
+	add_child(_sheet)
+	_sheet.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_sheet.add_child(_region)
+	_sheet.draw.connect(_draw_map)
 	terrain = Terrain.new()
 	road_lines = terrain.roads()
 	build_thermal()
@@ -202,6 +226,7 @@ func open_start() -> void:
 # в главном меню вместо него menu.gd (main.gd вызывает при старте и «Выйти в меню»)
 func show_game_ui(on: bool) -> void:
 	game_ui = on
+	_sheet.visible = _show_sheet()
 	set_process(on)
 	if adi != null:
 		adi.visible = on and show_panel
@@ -526,17 +551,19 @@ func _on_net_leave() -> void:
 # только хост кампании; всем остальным map.gd рисует сообщение о недоступности.
 func build_map_overlay() -> void:
 	map_overlay = Control.new()
+	map_overlay.theme = menu.theme
 	map_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	map_overlay.visible = false
 	add_child(map_overlay)
 	var bg := ColorRect.new()
-	bg.color = Color(0.03, 0.04, 0.03, 0.9)
+	bg.color = Color("081522bc")
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	map_overlay.add_child(bg)
 	var cc := CenterContainer.new()
 	cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	map_overlay.add_child(cc)
 	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", Landing.frame(20, 14))
 	cc.add_child(panel)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
@@ -547,18 +574,26 @@ func build_map_overlay() -> void:
 	map_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	map_info.custom_minimum_size = Vector2(900, 0)
 	v.add_child(map_info)
-	strat_map.custom_minimum_size = Vector2(940, 540)
+	# На 720 строках оставляем место под сводку в две строки и все кнопки.
+	panel.custom_minimum_size.y = 682
+	strat_map.custom_minimum_size = Vector2(940, 432)
+	strat_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(strat_map)
 	sur_btn = Button.new()
 	sur_btn.text = "Объявить капитуляцию"
 	sur_btn.custom_minimum_size.x = 460
 	sur_btn.pressed.connect(_on_surrender)
-	v.add_child(sur_btn)
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 10)
+	v.add_child(actions)
+	sur_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	actions.add_child(sur_btn)
 	plan_btn = Button.new()
 	plan_btn.text = "Вернуться в планирование (перегон на базу)"
 	plan_btn.custom_minimum_size.x = 460
 	plan_btn.pressed.connect(_on_plan_return)
-	v.add_child(plan_btn)
+	plan_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	actions.add_child(plan_btn)
 	_map_close = Button.new()
 	_map_close.text = "Закрыть карту"
 	_map_close.pressed.connect(toggle_map)
@@ -607,17 +642,19 @@ func _on_plan_return() -> void:
 # Журнал войны (шаг 6): живой текст из campaign.state, пушит main.gd (только хост кампании)
 func build_log_overlay() -> void:
 	log_overlay = Control.new()
+	log_overlay.theme = menu.theme
 	log_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	log_overlay.visible = false
 	add_child(log_overlay)
 	var bg := ColorRect.new()
-	bg.color = Color(0.03, 0.04, 0.03, 0.9)
+	bg.color = Color("081522bc")
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	log_overlay.add_child(bg)
 	var cc := CenterContainer.new()
 	cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	log_overlay.add_child(cc)
 	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", Landing.frame(20, 14))
 	cc.add_child(panel)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
@@ -628,6 +665,7 @@ func build_log_overlay() -> void:
 	sc.custom_minimum_size = Vector2(940, 540)
 	v.add_child(sc)
 	log_box = lbl("", 14)
+	log_box.add_theme_constant_override("line_spacing", 5)
 	log_box.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	log_box.custom_minimum_size = Vector2(900, 0)
 	sc.add_child(log_box)
@@ -842,6 +880,9 @@ func _process(_d: float) -> void:
 	if sight_mat != null:
 		sight_mat.set_shader_parameter("mode", 0 if not thermal else (2 if thermal_black else 1))
 		sight_mat.set_shader_parameter("zoom", 80.0 / maxf(fov, 1.0))
+	_sheet.visible = _show_sheet()
+	if _sheet.visible:
+		_sheet.queue_redraw()
 	adi.visible = show_panel and game_ui
 	adi.pitch = pitch
 	adi.roll = roll
@@ -884,18 +925,22 @@ func _draw() -> void:
 	var y0 := vp_size.y - 150.0
 
 	if show_panel:
-		draw_rect(Rect2(x0, y0, 460, 140), Color(0.06, 0.075, 0.055, 0.85))
-		draw_rect(Rect2(x0, y0, 460, 140), Color("3b4632"), false, 2.0)
+		draw_rect(Rect2(x0, y0, 460, 140), Color("0d1c28f1"))
+		draw_rect(Rect2(x0, y0, 460, 140), Color("59758a"), false, 1.4)
+		draw_rect(Rect2(x0 + 9, y0 + 9, 122, 122), Color("789cb4"), false, 1.0)
+		draw_line(Vector2(x0 + 359, y0 + 10), Vector2(x0 + 359, y0 + 116), Color("3c586c"))
 		adi.position = Vector2(x0 + 10, y0 + 10)
 		var rows := [["Скорость, км/ч", str(int(speed))], ["Высота, м", str(int(alt))], ["Верт. скорость, м/с", "%.1f" % vs], ["Курс, °", str(int(hdg))]]
 		for i in 4:
-			var y := y0 + 30.0 + i * 28.0
-			draw_string(font, Vector2(x0 + 144, y), tr(rows[i][0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("b79a4a"))
-			draw_string(font, Vector2(x0 + 144, y), rows[i][1], HORIZONTAL_ALIGNMENT_RIGHT, 200, 22, AMBER)
-		draw_rect(Rect2(x0 + 390, y0 + 14, 18, 100), Color("6b7a45"), false, 2.0)
-		draw_rect(Rect2(x0 + 390, y0 + 114 - col * 100.0, 18, col * 100.0), AMBER)
-		draw_line(Vector2(x0 + 385, y0 + 65), Vector2(x0 + 413, y0 + 65), Color.WHITE, 2.0)
-		draw_string(font, Vector2(x0 + 343, y0 + 134), tr("шаг") + " %d%%" % int(col * 100.0), HORIZONTAL_ALIGNMENT_CENTER, 112, 13, AMBER)
+			var y := y0 + 31.0 + i * 30.0
+			if i > 0:
+				draw_line(Vector2(x0 + 144, y - 22), Vector2(x0 + 344, y - 22), Color("30485a"))
+			draw_string(font, Vector2(x0 + 144, y), tr(rows[i][0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Landing.FAINT)
+			draw_string(font, Vector2(x0 + 144, y), rows[i][1], HORIZONTAL_ALIGNMENT_RIGHT, 200, 22, Landing.GOLD)
+		draw_rect(Rect2(x0 + 399, y0 + 14, 18, 100), Color("6794ae"), false, 2.0)
+		draw_rect(Rect2(x0 + 399, y0 + 114 - col * 100.0, 18, col * 100.0), Landing.GOLD)
+		draw_line(Vector2(x0 + 394, y0 + 65), Vector2(x0 + 422, y0 + 65), Color.WHITE, 2.0)
+		draw_string(font, Vector2(x0 + 352, y0 + 134), tr("шаг") + " %d%%" % int(col * 100.0), HORIZONTAL_ALIGNMENT_CENTER, 112, 13, Landing.GOLD)
 		# панель живучести узлов (двигатели, ротор, хвост, турель) — рядом с основной
 		if dmg != null and not dmg.intact():
 			var bx := x0 + 470.0
@@ -920,24 +965,31 @@ func _draw() -> void:
 	if head_info != "":
 		draw_string(font, Vector2(12, 84), head_info, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("9fe0ff"))
 	if ctl.device() < 0:
-		draw_string(font, Vector2(12, 44), tr("Джойстик не найден — работает клавиатура"), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("ff9a6a"))
+		var keyboard := tr("Джойстик не найден — работает клавиатура")
+		var width := font.get_string_size(keyboard, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		draw_style_box(_badge, Rect2(8, 6, width + 20, 26))
+		draw_string(font, Vector2(18, 24), keyboard, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Landing.WHITE)
 
 	if free_look:
 		draw_string(font, Vector2(0, 66), tr("СВОБОДНЫЙ ОБЗОР"), HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 16, Color("9fe0ff"))
 	if time_k > 1.5:
 		draw_string(font, Vector2(0, 88), tr("УСКОРЕНИЕ ВРЕМЕНИ ×2 (R)"), HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 16, Color("ffd06a"))
-	draw_string(font, Vector2(vp_size.x - 220, 24), tr("Цели: %d / %d") % [tgt_alive, tgt_total], HORIZONTAL_ALIGNMENT_RIGHT, 208, 18, Color("ff9a6a"))
-	if game != null and game.net != null and not game.net.is_solo():
-		draw_string(font, Vector2(vp_size.x - 220, 44), tr("Сбито: пилот %d · стрелок %d") % [kills[0], kills[1]], HORIZONTAL_ALIGNMENT_RIGHT, 208, 14, Color("ffd08a"))
+	# Счёт и связь должны читаться и на фоне облаков.
+	var online: bool = game != null and game.net != null and not game.net.is_solo()
+	var score_width := 226 if online else 178
+	draw_style_box(_badge, Rect2(vp_size.x - score_width - 8, 6, score_width, 66 if online else 46))
+	draw_string(font, Vector2(vp_size.x - 226, 26), tr("Цели: %d / %d") % [tgt_alive, tgt_total], HORIZONTAL_ALIGNMENT_RIGHT, 208, 18, Landing.GOLD)
+	if online:
+		draw_string(font, Vector2(vp_size.x - 226, 44), tr("Сбито: пилот %d · стрелок %d") % [kills[0], kills[1]], HORIZONTAL_ALIGNMENT_RIGHT, 208, 14, Landing.WHITE)
 	else:
-		draw_string(font, Vector2(vp_size.x - 220, 44), tr("Сбито: %d") % (int(kills[0]) + int(kills[1])), HORIZONTAL_ALIGNMENT_RIGHT, 208, 14, Color("ffd08a"))
-	if game != null and game.net != null and not game.net.is_solo():
+		draw_string(font, Vector2(vp_size.x - 226, 44), tr("Сбито: %d") % (int(kills[0]) + int(kills[1])), HORIZONTAL_ALIGNMENT_RIGHT, 208, 14, Landing.WHITE)
+	if online:
 		var pms: int = game.net.ping_ms
 		if pms >= 0:
 			var pc := Color("6dd06a") if pms < 80 else (Color("ffd06a") if pms < 200 else Color("ff7a5c"))
-			draw_string(font, Vector2(vp_size.x - 220, 64), tr("Пинг: %d мс") % pms, HORIZONTAL_ALIGNMENT_RIGHT, 208, 14, pc)
+			draw_string(font, Vector2(vp_size.x - 226, 64), tr("Пинг: %d мс") % pms, HORIZONTAL_ALIGNMENT_RIGHT, 208, 14, pc)
 		else:
-			draw_string(font, Vector2(vp_size.x - 220, 64), tr("Пинг: …"), HORIZONTAL_ALIGNMENT_RIGHT, 208, 14, Color("8a9478"))
+			draw_string(font, Vector2(vp_size.x - 226, 64), tr("Пинг: …"), HORIZONTAL_ALIGNMENT_RIGHT, 208, 14, Landing.FAINT)
 
 
 	# киллфид (новейшие сверху): только убийства игроками, записи гаснут и исчезают
@@ -969,28 +1021,48 @@ func _draw() -> void:
 		draw_string(font, Vector2(0, vp_size.y * 0.5 - 20), tr("Авария"), HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 42, Color("ff7a5c"))
 		draw_string(font, Vector2(0, vp_size.y * 0.5 + 20), crash_msg, HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 18, Color.WHITE)
 		draw_string(font, Vector2(0, vp_size.y * 0.5 + 54), tr("Респавн — меню (F1) или кнопка 1 на джойстике"), HORIZONTAL_ALIGNMENT_CENTER, vp_size.x, 16, Color(0.9, 0.85, 0.7))
-	if map_open:
-		_draw_map(vp_size)
 
-func _draw_map(vp: Vector2) -> void:
-	var ms := minf(vp.x, vp.y) * 0.78
-	var mc := vp * 0.5
+func _show_sheet() -> bool:
+	return game_ui and map_open and not menu_open and crash_msg.is_empty()
+
+func _chart_rect(vp: Vector2) -> Rect2:
+	# На экране должны помещаться заголовок карты, полётные данные и сообщения.
+	var top := 88.0 if vp.x - vp.y < 500.0 else 55.0
+	if free_look:
+		top = 122.0
+	if time_k > 1.5 or not head_info.is_empty():
+		top = 144.0
+	var bottom := vp.y - (168.0 if show_panel else 18.0)
+	if dmg != null and not dmg.intact():
+		bottom = vp.y - 198.0
+	var ms := floorf(minf(minf(vp.x, vp.y) * 0.78, bottom - top))
+	var y := clampf((vp.y - ms) * 0.5, top, bottom - ms)
+	return Rect2(floorf((vp.x - ms) * 0.5), floorf(y), ms, ms)
+
+func _draw_map() -> void:
+	var bounds := _chart_rect(_sheet.size)
+	var ms := bounds.size.x
+	var mc := bounds.get_center()
 	var sc := ms / float(Terrain.SIZE)
-	draw_rect(Rect2(mc - Vector2(ms, ms) * 0.5 - Vector2(8, 8), Vector2(ms, ms) + Vector2(16, 16)), Color(0.08, 0.16, 0.24, 0.88))
-	draw_circle(mc, Terrain.SEA_END * sc, Color(0.1, 0.22, 0.32, 0.95))
-	draw_circle(mc, Terrain.SEA_START * sc, Color(0.22, 0.3, 0.16, 0.95))
-	for shore in Terrain.lake_shores():
-		var lp := PackedVector2Array()
-		for p in shore:
-			lp.append(mc + p * sc)
-		if lp.size() >= 2:
-			draw_colored_polygon(lp, Color(0.1, 0.22, 0.32, 0.9))
+	if _region.project(bounds, sc):
+		_sheet.draw_rect(bounds.grow(2.0), Color("7090a7"), false, 4.0)
+		_sheet.draw_rect(bounds.grow(5.5), Color("0d1c28"), false, 5.0)
+	else:
+		_sheet.draw_rect(Rect2(mc - Vector2(ms, ms) * 0.5 - Vector2(8, 8), Vector2(ms, ms) + Vector2(16, 16)), Color(0.08, 0.16, 0.24, 0.88))
+		_sheet.draw_circle(mc, Terrain.SEA_END * sc, Color(0.1, 0.22, 0.32, 0.95))
+		_sheet.draw_circle(mc, Terrain.SEA_START * sc, Color(0.22, 0.3, 0.16, 0.95))
+		for shore in Terrain.lake_shores():
+			var lp := PackedVector2Array()
+			for p in shore:
+				lp.append(mc + p * sc)
+			if lp.size() >= 2:
+				_sheet.draw_colored_polygon(lp, Color(0.1, 0.22, 0.32, 0.9))
 	for pts in road_lines:
 		var pp := PackedVector2Array()
 		for p in pts:
 			pp.append(mc + p * sc)
 		if pp.size() >= 2:
-			draw_polyline(pp, Color(0.5, 0.47, 0.4, 0.9), 1.5)
+			_sheet.draw_polyline(pp, Color(0.5, 0.47, 0.4, 0.9), 1.5)
 	for u in units:
 		var up: Vector2 = mc + Vector2(u["p"]) * sc
 		if not u["alive"]:
@@ -1000,28 +1072,29 @@ func _draw_map(vp: Vector2) -> void:
 		if kind == "depot" or kind == "factory":
 			var sz := 6.0 if kind == "depot" else 8.0
 			var oc := Color(0.1, 0.1, 0.12) if u["friend"] else Color(0.2, 0.9, 0.25)
-			draw_rect(Rect2(up - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), oc, false, 1.5)
-			draw_rect(Rect2(up - Vector2(sz * 0.5, sz * 0.5 + 4.0), Vector2(sz * clampf(float(u.get("hp", 0.0)), 0.0, 1.0), 2.0)), oc)
+			_sheet.draw_rect(Rect2(up - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), oc, false, 1.5)
+			_sheet.draw_rect(Rect2(up - Vector2(sz * 0.5, sz * 0.5 + 4.0), Vector2(sz * clampf(float(u.get("hp", 0.0)), 0.0, 1.0), 2.0)), oc)
 			continue
-		draw_circle(up, 3.0, Color(0.1, 0.1, 0.12) if u["friend"] else Color(0.2, 0.9, 0.25))
+		_sheet.draw_circle(up, 3.0, Color(0.1, 0.1, 0.12) if u["friend"] else Color(0.2, 0.9, 0.25))
 	# авиабазы подскока (перезарядка и ремонт) и база
 	for ab: Vector2 in Terrain.AIRBASES:
 		var ap := mc + ab * sc
-		draw_circle(ap, 5.0, Color(1.0, 0.8, 0.3, 0.25))
-		draw_circle(ap, 5.0, Color(1.0, 0.8, 0.3), false, 1.5)
-		draw_string(font, ap + Vector2(8, 4), tr("АВ"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.8, 0.3))
+		_sheet.draw_circle(ap, 5.0, Color(1.0, 0.8, 0.3, 0.25))
+		_sheet.draw_circle(ap, 5.0, Color(1.0, 0.8, 0.3), false, 1.5)
+		_sheet.draw_string(font, ap + Vector2(8, 4), tr("АВ"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.8, 0.3))
 	var bp2 := mc + Terrain.BASE * sc
-	draw_rect(Rect2(bp2 - Vector2(5, 5), Vector2(10, 10)), Color(1.0, 0.85, 0.2), false, 2.0)
-	draw_string(font, bp2 + Vector2(8, 4), tr("БАЗА"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.85, 0.2))
+	_sheet.draw_rect(Rect2(bp2 - Vector2(5, 5), Vector2(10, 10)), Color(1.0, 0.85, 0.2), false, 2.0)
+	_sheet.draw_string(font, bp2 + Vector2(8, 4), tr("БАЗА"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.85, 0.2))
 	if seat == 2:
-		draw_circle(mc + obs_pos * sc, 3.5, Color.WHITE)
+		_sheet.draw_circle(mc + obs_pos * sc, 3.5, Color.WHITE)
 	else:
 		var hp2 := mc + heli_pos * sc
 		var ang := atan2(heli_fwd.y, heli_fwd.x)
-		draw_set_transform(hp2, ang, Vector2.ONE)
-		draw_colored_polygon(PackedVector2Array([Vector2(9, 0), Vector2(-6, 6), Vector2(-6, -6)]), Color(1.0, 0.85, 0.2))
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	draw_string(font, mc + Vector2(-ms, -ms) * 0.5 - Vector2(0, 22), tr("КАРТА · M — закрыть"), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.85, 0.92, 1.0))
+		_sheet.draw_set_transform(hp2, ang, Vector2.ONE)
+		_sheet.draw_colored_polygon(PackedVector2Array([Vector2(9, 0), Vector2(-6, 6), Vector2(-6, -6)]), Color(1.0, 0.85, 0.2))
+		_sheet.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	_sheet.draw_style_box(_badge, Rect2(bounds.position - Vector2(8, 45), Vector2(ms + 16, 36)))
+	_sheet.draw_string(font, bounds.position + Vector2(6, -22), tr("КАРТА · M — закрыть"), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.85, 0.92, 1.0))
 
 
 var _glass_ctr := Vector2.ZERO

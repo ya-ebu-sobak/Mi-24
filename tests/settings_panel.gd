@@ -76,11 +76,47 @@ func _run() -> void:
 		hud._map_entry.grab_focus()
 		await _key(KEY_ENTER)
 		assert(hud._map_close.has_focus() and not hud.center.visible)
+		# У хоста кампании есть ещё две кнопки. Вместе со сводкой в две
+		# строки они раньше вытесняли «Закрыть» за нижний край окна.
+		hud.map_info.text = "…\n…"
+		hud.sur_btn.show()
+		hud.plan_btn.show()
+		await _settle()
+		var previous: Rect2
+		for item: Control in [hud.strat_map, hud.sur_btn, hud.plan_btn, hud._map_close]:
+			var bounds := item.get_global_rect()
+			assert(bounds.has_area() and root.get_visible_rect().encloses(bounds))
+			assert(not previous.intersects(bounds))
+			previous = bounds
 		await _key(KEY_ENTER)
 		assert(hud._map_entry.has_focus() and hud.center.visible)
 		hud.menu.close.grab_focus()
 		await _key(KEY_ENTER)
 		assert(not hud.menu_open and not hud._monitor.is_processing())
+	# У карты M ось Z противоположна схеме планирования.
+	assert(hud._region._sheet.flip_v and not hud.strat_map._relief._sheet.flip_v)
+	await _key(KEY_M)
+	assert(hud.map_open and hud._sheet.is_visible_in_tree())
+	await _key(KEY_F1)
+	assert(hud.menu_open and hud.map_open and not hud._sheet.visible)
+	await _key(KEY_F1)
+	assert(not hud.menu_open and hud.map_open and hud._sheet.is_visible_in_tree())
+	hud.crash_msg = "…"
+	await _settle()
+	assert(not hud._sheet.visible)
+	hud.crash_msg = ""
+	hud.free_look = true
+	hud.time_k = 2.0
+	await _settle()
+	assert(hud._sheet.visible)
+	for viewport: Vector2 in [Vector2(1280, 720), Vector2(1280, 1024), Vector2(2560, 720)]:
+		var chart: Rect2 = hud._chart_rect(viewport)
+		assert(chart.position.y - 45.0 > 95.0 and chart.end.y + 8.0 < viewport.y - 150.0)
+		assert(chart.size.x == chart.size.y and chart.size.x > 400.0)
+	hud.free_look = false
+	hud.time_k = 1.0
+	await _key(KEY_M)
+	assert(not hud.map_open and not hud._sheet.visible)
 	# В маленьком окне Escape сначала закрывает вложенную страницу и
 	# возвращает фокус на её кнопку. Следующее нажатие закрывает настройки.
 	root.size = Vector2i(800, 450)

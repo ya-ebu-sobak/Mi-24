@@ -5,6 +5,7 @@ extends Control
 signal selected(stop: int)
 signal road_pressed(edge: int)
 const Terrain = preload("res://terrain.gd")
+const Relief = preload("res://map_relief.gd")
 const Atlas = preload("res://map.gd")
 const Trip = preload("res://courier/trip.gd")
 const INK := Color("142631")
@@ -20,8 +21,12 @@ var _stops := PackedVector2Array()
 var _lines: Array[PackedVector2Array] = []
 var _node := -1
 var _edge := -1
+var _relief: Relief
+var _has_grid := false
 
 func _ready() -> void:
+	_relief = Relief.new(Relief.Style.PREVIEW if small else Relief.Style.ROAD)
+	add_child(_relief)
 	clip_contents = true
 	resized.connect(_project)
 	if small:
@@ -38,6 +43,7 @@ func at(p: Vector2) -> Vector2:
 	return size * 0.5 + Vector2(p.x, -p.y) * _scale()
 
 func _project() -> void:
+	_has_grid = _relief.project(Rect2(Vector2.ZERO, size), _scale())
 	_stops.clear()
 	_lines.clear()
 	for point: Vector2 in Terrain.ROAD_NODES:
@@ -93,26 +99,33 @@ func _gui_input(event: InputEvent) -> void:
 func _draw() -> void:
 	if not trip or _stops.is_empty():
 		return
-	var half := Vector2(Atlas.EXT_X, Atlas.EXT_Y) * _scale()
-	draw_rect(Rect2(Vector2.ZERO, size), INK)
-	draw_texture_rect(Atlas.terrain_texture(), Rect2(size * 0.5 - half, half * 2), false, Color("a2c9cd"))
-	draw_rect(Rect2(Vector2.ZERO, size), Color("1131475c"))
+	if not _has_grid:
+		var half := Vector2(Atlas.EXT_X, Atlas.EXT_Y) * _scale()
+		draw_rect(Rect2(Vector2.ZERO, size), INK)
+		draw_texture_rect(Atlas.terrain_texture(), Rect2(size * 0.5 - half, half * 2), false, Color("a2c9cd"))
+		draw_rect(Rect2(Vector2.ZERO, size), Color("1131475c"))
+	draw_rect(Rect2(Vector2.ZERO, size), Color("b3d3d43a"), false, 2.0)
 	if not small:
 		for i in range(-5, 6):
 			var p := at(Vector2(i * 2000.0, i * 2000.0))
 			draw_line(Vector2(p.x, 0), Vector2(p.x, size.y), Color("e3fff113"))
 			draw_line(Vector2(0, p.y), Vector2(size.x, p.y), Color("e3fff113"))
 	for k in _lines.size():
-		draw_polyline(_lines[k], INK, 2.5 if small else 5.0, true)
+		var width := 2.8 if small else 5.0
+		if k in trip.route.edges or k in trip.closed:
+			width = 4.5 if small else 7.3
+		draw_polyline(_lines[k], INK, width, true)
 		if not small and trip.steep(k):
 			var strip := _lines[k]
 			for i in range(1, strip.size()):
 				var mid := strip[i - 1].lerp(strip[i], 0.60)
-				draw_line(strip[i - 1], mid, Color("a3b0b4"), 1.8, true)
+				draw_line(strip[i - 1], mid, Color("aebac1"), 1.8, true)
 		else:
-			draw_polyline(_lines[k], Color("94b4ae"), 1.0 if small else 1.8, true)
+			draw_polyline(_lines[k], Color("aec6c2"), 1.0 if small else 1.8, true)
 	for k in trip.route.edges:
 		draw_polyline(_lines[k], ROUTE, 2.5 if small else 4.5, true)
+	if _edge >= 0:
+		draw_polyline(_lines[_edge], WARM, 5.0 if _edge in trip.closed else 4.0, true)
 	for k in trip.closed:
 		var line := _lines[k]
 		draw_polyline(line, BLOCKED, 2.0 if small else 3.0, true)
@@ -122,8 +135,6 @@ func _draw() -> void:
 		for sign_x in [-1, 1]:
 			d.x = d.y * sign_x
 			draw_line(mid + d, mid - d, BLOCKED, 2.0, true)
-	if _edge >= 0:
-		draw_polyline(_lines[_edge], WARM, 4.0, true)
 	for i in _stops.size():
 		var p := _stops[i]
 		var chosen := i == trip.start or i == trip.end
@@ -131,6 +142,8 @@ func _draw() -> void:
 		var radius := (4.5 if chosen else 1.8) if small else (11.0 if chosen else 5.0)
 		draw_circle(p, radius + 1.8, INK, true, -1, true)
 		draw_circle(p, radius, tint, true, -1, true)
+		if i == _node:
+			draw_arc(p, radius + 2.6, 0.0, TAU, 32, WARM, 1.3, true)
 		if chosen and not small:
 			var caption := "A" if i == trip.start else "B"
 			draw_string(ThemeDB.fallback_font, p + Vector2(-10, 5), caption, HORIZONTAL_ALIGNMENT_CENTER, 20, 14, INK)
@@ -151,4 +164,5 @@ func _tag(p: Vector2, title: String) -> void:
 	var top := p.y - 45.0 if p.y > 45 else p.y + 15.0
 	var origin := Vector2(clampf(p.x - w * 0.5, 4.0, size.x - w - 4.0), top)
 	draw_rect(Rect2(origin, Vector2(w, 29)), INK)
+	draw_rect(Rect2(origin, Vector2(2, 29)), WARM)
 	draw_string(font, origin + Vector2(0, 20), title, HORIZONTAL_ALIGNMENT_CENTER, w, 15, WARM)
