@@ -188,8 +188,7 @@ func setup(sim_ref, ctl_ref) -> void:
 	snd.stream = _make_engine_loop()   # один раз считаем секунду звука, дальше она просто зациклена
 	snd.bus = "Cockpit"
 	add_child(snd)
-	snd.play()
-	# в главном меню звука нет: main сразу вызывает set_audio(false)
+	# В меню тишина. Цикл запускает set_audio(true) при входе в игру.
 	_init_sfx()
 	sim.weapons.cannon_fired.connect(_on_cannon_fired)
 	sim.weapons.rocket_launched.connect(_on_rocket_launched)

@@ -20,6 +20,7 @@ func _check() -> void:
 		var f := FileAccess.open("user://campaigns/campaign_12345_%d.json" % (1700000000 + i), FileAccess.WRITE)
 		assert(f != null)
 		f.close()
+	var positions := {}
 	# Каждый новый экземпляр читает настройки с диска.
 	for english in [false, true, false]:
 		TranslationServer.set_locale("ru" if english else "en")
@@ -40,6 +41,7 @@ func _check() -> void:
 		assert(menu.tr("Назад") == ("Back" if english else "Назад"))
 		var display: CheckBox = menu._pages.graphics.details.flight_display
 		assert(display.tr(display.text) == ("Flight display and map" if english else "Экран полёта и карты"))
+		await _check_title(menu, positions)
 		for page in menu._pages:
 			menu._show(page)
 			for frame in 3:
@@ -69,3 +71,34 @@ func _check() -> void:
 		menu.free()
 	print("LANGUAGE_OK")
 	quit()
+
+# Две локали, от 5:4 до 32:9. При выборе языка указатель остаётся
+# над той же кнопкой. Кадр не занимает видеопамять во время полёта.
+func _check_title(menu: Menu, positions: Dictionary) -> void:
+	var original := root.size
+	var stage := menu._stage
+	assert(stage._photo.texture and not stage._other.visible)
+	assert(root.gui_get_focus_owner() == menu._hard)
+	for screen: Vector2i in [Vector2i(1000, 800), Vector2i(1280, 720), Vector2i(1920, 540)]:
+		root.size = screen
+		for i in 4:
+			await process_frame
+		var box := stage._home.get_global_rect()
+		assert(root.get_visible_rect().encloses(box))
+		var buttons: Array[Rect2] = []
+		for b: Button in menu._pages.main.find_children("*", "Button", true, false):
+			var area := b.get_global_rect()
+			assert(box.encloses(area))
+			for sibling in buttons:
+				assert(not area.intersects(sibling))
+			buttons.append(area)
+		assert(buttons.size() == 13)
+		if positions.has(screen):
+			assert(positions[screen] == buttons)
+		else:
+			positions[screen] = buttons
+	root.size = original
+	menu.hide()
+	assert(stage._photo.texture == null)
+	menu.show()
+	assert(stage._photo.texture != null)
