@@ -54,7 +54,7 @@ static func land_material() -> Material:
 # Размер ячейки в метрах совпадает с landscape.gdshader. В xy записан центр,
 # в zw — полуразмеры здания или масштаб ели и ноль. Учитываем мягкий край
 # во всех соседних ячейках, куда попадает тень.
-const CONTACT_SIDE := 160
+const CONTACT_SIDE := 240
 const CONTACT_CELL := 64.0
 
 static func contact_map(points: PackedVector4Array) -> Image:
@@ -63,7 +63,7 @@ static func contact_map(points: PackedVector4Array) -> Image:
 	var groups := {}
 	for point in points:
 		var p := Vector2(point.x, point.y)
-		var half := Vector2(point.z, point.w) + Vector2(7.0, 11.0)
+		var half := Vector2(point.z, point.w) + Vector2(11.0, 19.0)
 		if point.w == 0.0:
 			half = Vector2(6.5, 10.5) * point.z
 		var a := Vector2i(((p - half) / CONTACT_CELL).floor()) + Vector2i.ONE * (CONTACT_SIDE / 2)

@@ -3,17 +3,18 @@ render_mode cull_disabled;
 
 // Повторяемый бесшовный шум. Общие координаты мира сохраняют рисунок
 // на границах участков и при повторной загрузке.
-uniform sampler2D grain : repeat_enable, filter_linear_mipmap;
+#include "res://meadow.gdshaderinc"
+uniform sampler2D grove_shade : hint_default_black, filter_linear_mipmap, repeat_disable;
 uniform sampler2D contacts : hint_default_black, filter_nearest, repeat_disable;
 varying vec3 land;
-varying float steepness;
+varying vec3 slope;
 
 // Прямоугольное основание дома или ствол и крона ели.
 // Затемнение повторяет склон и плавно исчезает вдали.
 vec2 contact_shade(vec2 p, vec4 shape) {
 	vec2 q = p - shape.xy;
 	// Большая часть ячейки лежит за пределами силуэта.
-	vec2 bound = shape.w > 0.0 ? shape.zw + vec2(7.0, 11.0) : shape.z * vec2(6.5, 10.5);
+	vec2 bound = shape.w > 0.0 ? shape.zw + vec2(11.0, 19.0) : shape.z * vec2(6.5, 10.5);
 	if (any(greaterThan(abs(q), bound))) {
 		return vec2(0.0);
 	}
@@ -26,7 +27,7 @@ vec2 contact_shade(vec2 p, vec4 shape) {
 		float wall = length(max(abs(q) - half_span, vec2(0.0)));
 		float shade = 1.0 - min(1.0, wall * 0.33);
 		// Силуэт прямоугольника вдоль луча с мягким краем.
-		float half_length = clamp(min(half_span.x, half_span.y) * 0.55, 2.0, 5.5);
+		float half_length = clamp(min(half_span.x, half_span.y) * 1.3, 4.0, 9.8);
 		vec2 local = q - sun * half_length;
 		vec2 plane = abs(local) - half_span - abs(sun) * half_length;
 		float corner = abs(dot(local, normal)) - dot(half_span, normal);
@@ -72,54 +73,83 @@ vec2 ground_shade(vec2 p) {
 
 void vertex() {
 	land = VERTEX;
-	steepness = 1.0 - abs(NORMAL.y);
+	slope = NORMAL;
 }
 
 void fragment() {
 	vec2 p = land.xz;
-	float broad = texture(grain, p * 0.00038).r;
-	float medium = texture(grain, p * 0.0038).r;
-	float fine = texture(grain, p * 0.047).r;
-	float variation = 0.47 * (broad - 0.5) + 0.32 * (medium - 0.5) + 0.20 * (fine - 0.5);
-	vec3 tint = COLOR.rgb * (1.0 + variation);
-	// На равнинах — чередование пастбищ и полей. На склонах проступает скала.
-	vec2 parcel = mat2(vec2(0.92, 0.392), vec2(-0.392, 0.92)) * p / vec2(238.0, 131.0);
-	parcel += (broad - 0.5) * vec2(0.21, 0.32);
-	float crop = textureLod(grain, floor(parcel) * 0.187, 0.0).r;
-	vec2 edge = abs(fract(parcel) - 0.5);
-	float hedge = smoothstep(0.465, 0.50, max(edge.x, edge.y));
-	float meadow = smoothstep(6.0, 30.0, land.y) * (1.0 - smoothstep(70.0, 150.0, land.y));
-	meadow *= (1.0 - smoothstep(0.003, 0.025, steepness)) * smoothstep(0.28, 0.53, broad);
-	meadow *= 1.0 - smoothstep(1800.0, 6200.0, length(VERTEX));
-	vec3 field = mix(vec3(0.65, 0.83, 0.76), vec3(1.44, 1.16, 0.98), smoothstep(0.16, 0.86, crop));
-	tint *= mix(vec3(1.0), field * (1.0 - hedge * 0.22), meadow);
-	float rock = smoothstep(0.055, 0.43, steepness + (medium - 0.5) * 0.14);
-	tint = mix(tint, vec3(0.36, 0.34, 0.32) * (1.0 + variation * 1.65), rock * 0.85);
-	// Мелкие пятна травы и редкие борозды на пашне. Убираем борозды,
-	// когда между ними остаётся всего несколько пикселей.
-	float detail = 1.0 - smoothstep(85.0, 290.0, length(VERTEX));
-	float fleck = texture(grain, p * 0.36 + vec2(fine, medium) * 0.26).r - 0.5;
-	float furrow = dot(p, vec2(0.392, 0.92)) * 0.62 + medium * 0.3;
-	float planted = meadow * (1.0 - hedge) * smoothstep(0.50, 0.68, crop);
-	planted *= 1.0 - smoothstep(0.12, 0.36, fwidth(furrow));
-	float rows = 0.2 - smoothstep(0.30, 0.50, abs(fract(furrow) - 0.5));
-	tint *= 1.0 + detail * (0.26 * fleck + 0.045 * (fine - 0.5) + (0.04 + 0.05 * medium) * planted * rows);
-	float nearby = 1.0 - smoothstep(320.0, 680.0, length(VERTEX));
+	vec2 dx = dFdx(p);
+	vec2 dy = dFdy(p);
+	float dist = length(VERTEX);
+	vec4 v = ground_grain(p, dx, dy, dist);
+	vec3 n = normalize(slope);
+	float steep = 1.0 - abs(n.y);
+	float h = land.y;
+	vec3 tint = meadow(p, dx, dy, dist, h, steep, v);
+
+	// Слои камня следуют за высотой, а не растягиваются по стене.
+	vec2 front = vec2(p.x, h + p.x * 0.53);
+	vec2 side = vec2(p.y, h - p.y * 0.36);
+	vec2 fx = dFdx(front);
+	vec2 fy = dFdy(front);
+	vec2 sx = dFdx(side);
+	vec2 sy = dFdy(side);
+	float ridge = smoothstep(270.0, 640.0, h);
+	if (ridge > 0.0 || steep > 0.026) {
+		float blend = n.x * n.x / max(0.08, dot(n.xz, n.xz));
+		float a = sample_grain(front, fx, fy, vec2(0.00119, 0.00040));
+		float b = sample_grain(side, sx, sy, vec2(0.00137, 0.00051));
+		float seam = mix(a, b, blend);
+		float c = sample_grain(front, fx, fy, vec2(0.0063, 0.0031));
+		float d = sample_grain(side, sx, sy, vec2(0.0071, 0.0029));
+		float shard = mix(c, d, blend);
+		float crag = v.y * 0.34 + v.z * 0.23 + seam * 0.66 + shard * 0.33;
+		float split = seam + shard * 0.34 + v.x * 0.17;
+		float cleft = 1.0 - smoothstep(0.009, 0.102, abs(split));
+		cleft *= smoothstep(-0.42, 0.15, v.y - v.x * 0.7);
+		float stone = smoothstep(0.182, 0.419, steep + crag * 0.294 + ridge * 0.198);
+		stone *= smoothstep(0.026, 0.06, steep + ridge);
+		n = normalize(n + vec3(crag, seam * 0.43 - 0.184 * cleft, shard * 0.57 - v.y) * (0.46 * stone));
+		float warm = smoothstep(-0.17, 0.82, dot(n, vec3(-0.467, 0.358, 0.809)) + 0.29 * crag);
+		vec3 rock = mix(vec3(0.182, 0.269, 0.364), vec3(0.494, 0.453, 0.421), warm);
+		rock *= 1.01 + 0.401 * crag + 0.396 * v.x + 0.162 * shard + 0.108 * v.z - 0.139 * cleft;
+		tint = mix(tint, rock, stone);
+		float snow = smoothstep(571.0, 874.0, h + (n.y - 0.69) * 490.0 + crag * 181.0 + v.x * 162.0);
+		vec3 ice = mix(vec3(0.60, 0.749, 0.843), vec3(0.78, 0.811, 0.817), warm);
+		tint = mix(tint, ice * (1.0 + 0.24 * crag), snow);
+	}
+
+	// Метка в альфа-канале отделяет сухие низины от морского берега.
+	float shore = smoothstep(0.0, 0.25, 1.0 - COLOR.a);
+	float wet = 0.0;
+	if (shore > 0.0) {
+		float line = h + 1.05 * v.y + 0.82 * v.z + 0.34 * v.w;
+		vec3 sand = vec3(0.772, 0.652, 0.443) + 0.18 * v.y + 0.17 * v.z + 0.23 * v.w;
+		if (dist < 135.0) {
+			float grit = sample_grain(p, dx, dy, vec2(1.12));
+			float pebble = smoothstep(0.153, 0.31, grit + 0.81 * v.w + 0.26 * v.z);
+			pebble *= 1.0 - smoothstep(32.0, 135.0, dist);
+			sand = mix(sand + 0.14 * grit, vec3(0.434, 0.412, 0.38) + 0.6 * grit, pebble);
+		}
+		sand *= 0.74 + 0.26 * smoothstep(-0.25, 1.4, line);
+		tint = mix(tint, sand, shore * (1.0 - smoothstep(1.12, 4.65, line)));
+		wet = shore * (1.0 - smoothstep(-0.4, 0.21, mix(h, line, 0.31)));
+		tint = mix(tint, vec3(0.351, 0.661, 0.624), wet);
+	}
+	tint *= vec3(1.0) - vec3(0.62, 0.53, 0.43) * texture(grove_shade, land.xz / 24000.0 + 0.5).r * smoothstep(1.0, 3.0, h) * (1.0 - smoothstep(360.0, 425.0, h));
+	float nearby = 1.0 - smoothstep(320.0, 680.0, dist);
 	if (nearby > 0.0) {
 		vec2 contact = ground_shade(p);
 		// Вдоль стен видна утоптанная земля, под деревьями — хвоя.
-		vec3 earth = vec3(0.46, 0.39, 0.29) + 0.30 * fleck + 0.13 * (fine - 0.5);
-		float bare = smoothstep(0.0, 1.0, contact.y * (1.0 + (fine - 0.5) * 0.6 + fleck * 0.56));
+		vec3 earth = vec3(0.46, 0.39, 0.29) + 0.30 * v.w + 0.13 * v.z;
+		float bare = smoothstep(0.0, 1.0, contact.y * (1.0 + v.z * 0.6 + v.w * 0.56));
 		tint = mix(tint, earth, bare * nearby * 0.68);
 		tint *= 1.0 - contact.x * nearby;
 	}
-	// Альфа цвета помечает дно и кромку. Вода переходит в мокрый
-	// берег, не затрагивая пологие площадки на той же высоте.
-	float wet = smoothstep(0.0, 0.25, 1.0 - COLOR.a) * (1.0 - smoothstep(-0.4, 4.8, land.y + 1.5 * (medium - 0.5)));
-	tint = mix(tint, vec3(0.105, 0.33, 0.38), wet);
-	NORMAL = normalize(mix(NORMAL, VIEW_MATRIX[1].xyz, wet));
+	n = normalize(n + vec3(v.z, 0.0, v.w) * 0.087);
+	NORMAL = normalize(mat3(VIEW_MATRIX) * mix(n, vec3(0.0, 1.0, 0.0), wet));
 	// Палитра задаётся в sRGB. В Forward+ расчёт освещения линейный.
 	tint = clamp(tint, vec3(0.0), vec3(1.0));
 	ALBEDO = OUTPUT_IS_SRGB ? tint : tint * tint;
-	ROUGHNESS = mix(1.0, 0.15, wet);
+	ROUGHNESS = mix(1.0, 0.45, wet);
 }

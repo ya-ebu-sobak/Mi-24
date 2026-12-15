@@ -1,6 +1,7 @@
 extends Node3D
 
 const Scenery = preload("res://scenery.gd")
+const Daylight = preload("res://assets/scenery/daylight.gd")
 const Houses = preload("res://assets/scenery/houses.gd")
 # Декорации: небо, солнце, рельеф, вода, дороги, площадка, деревья, здания.
 # Только построение сцены, никакой логики; детерминировано по seed,
@@ -208,8 +209,12 @@ static func _foundation_range(p: Vector2, half: Vector2) -> Array[float]:
 			high = maxf(high, h)
 	return [low - 0.08, high]
 
-# Один дополнительный набор для всего посёлка.
-func _foundations(placements: Array[Transform3D], detail: Houses) -> void:
+# Сетка включает только те постройки, которые видны в текущем состоянии.
+func _update_shade(points: PackedVector4Array) -> void:
+	var mask := ImageTexture.create_from_image(Scenery.contact_map(points))
+	(_tm as ShaderMaterial).set_shader_parameter("contacts", mask)
+
+func _foundations(parent: Node3D, placements: Array[Transform3D], detail: Houses, grain: Texture2D = null) -> void:
 	if placements.is_empty():
 		return
 	var bases := MultiMesh.new()
@@ -222,58 +227,26 @@ func _foundations(placements: Array[Transform3D], detail: Houses) -> void:
 		stand.material_override = detail.material
 	else:
 		bases.instance_count = placements.size()
-		var concrete := StandardMaterial3D.new()
-		concrete.albedo_color = Color("655f56")
-		concrete.roughness = 1.0
-		stand.material_override = concrete
+		if grain:
+			var panel := ShaderMaterial.new()
+			panel.shader = preload("res://assets/scenery/terrace.gdshader")
+			panel.set_shader_parameter("grain", grain)
+			stand.material_override = panel
+		else:
+			var concrete := StandardMaterial3D.new()
+			concrete.albedo_color = Color("655f56")
+			concrete.roughness = 1.0
+			stand.material_override = concrete
 	for i in placements.size():
 		bases.set_instance_transform(i, placements[i])
 	stand.multimesh = bases
-	add_child(stand)
+	parent.add_child(stand)
 
 func build(world_seed: int) -> void:
 	_pending = Vector2i(-1, -1)
 	rng.seed = world_seed
-	var env := Environment.new()
-	var sky := Sky.new()
-	var daylight := ProceduralSkyMaterial.new()
-	daylight.sky_top_color = Color("074b99")
-	daylight.sky_horizon_color = Color("b5cddd")
-	daylight.ground_horizon_color = daylight.sky_horizon_color
-	# Нижняя часть панорамы продолжает дымку над водой за границей обзора.
-	daylight.ground_bottom_color = Color("67889d")
-	daylight.ground_curve = 0.125
-	daylight.sky_curve = 0.24
-	# Облака на встроенной панораме неба, без дополнительных мешей.
-	if Scenery.enabled("clouds"):
-		var noise := FastNoiseLite.new()
-		noise.frequency = 0.024
-		var clouds := NoiseTexture2D.new()
-		clouds.width = 512
-		clouds.height = 1024
-		clouds.seamless = true
-		clouds.noise = noise
-		var ramp := Gradient.new()
-		ramp.offsets = PackedFloat32Array([0.46, 0.87])
-		ramp.colors = PackedColorArray([Color(1, 1, 1, 0), Color(1, 0.94, 0.80, 0.28)])
-		clouds.color_ramp = ramp
-		daylight.sky_cover = clouds
-	sky.sky_material = daylight
-	env.background_mode = Environment.BG_SKY
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.fog_enabled = true
-	env.fog_light_color = Color("b6cfdf")
-	env.fog_density = 0.00012
-	env.fog_sky_affect = 0.08
-	var we := WorldEnvironment.new()
-	we.environment = env
-	add_child(we)
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-32, -30, 0)
-	sun.light_color = Color("ffefd4")
-	sun.light_energy = 1.35
-	add_child(sun)
+	var grain := Daylight.grain()
+	var sunlight := Daylight.install(self, grain)
 	var hs := Heights.read()
 	# Сетка высот — источник истины для Terrain.surface() (юниты, дороги, мосты)
 	Terrain.set_grid(hs)
@@ -284,36 +257,13 @@ func build(world_seed: int) -> void:
 	_tm = Scenery.land_material()
 	_stream_cell = Vector2i(-1, -1)
 	stream(Vector2(Terrain.BASE_X, Terrain.BASE_Z))
-	_build_water()
+	_build_water(sunlight, grain)
 	_build_roads()
+	if _tm is ShaderMaterial:
+		add_child(preload("res://assets/scenery/bridges.gd").new().build(_tm.get_shader_parameter("grain")))
 	# мосты — физические препятствия: снаряд попадает в настил, а не в воду под ним
 	building_boxes.append_array(Terrain.bridge_boxes())
-	# площадки: база + авиабазы подскока у фронта (перезарядка и ремонт) + зеркальный
-	# аэродром противника (был только на карте — в мире у врага не было ничего)
-	for pad_xy: Vector2 in [Vector2(Terrain.BASE_X, Terrain.BASE_Z), Vector2(-Terrain.AIRBASES[0].x, Terrain.AIRBASES[0].y)] + Terrain.AIRBASES:
-		var pad := MeshInstance3D.new()
-		var pm := CylinderMesh.new()
-		pm.top_radius = 14.0
-		pm.bottom_radius = 14.0
-		pm.height = 0.3
-		pad.mesh = pm
-		pad.position = Vector3(pad_xy.x, 0.15, pad_xy.y)
-		var padm := StandardMaterial3D.new()
-		padm.albedo_color = Color("4a4a48")
-		pad.material_override = padm
-		add_child(pad)
-		var ring := MeshInstance3D.new()
-		var rm := CylinderMesh.new()
-		rm.top_radius = 10.0
-		rm.bottom_radius = 10.0
-		rm.height = 0.02
-		ring.mesh = rm
-		ring.position = Vector3(pad_xy.x, 0.32, pad_xy.y)
-		var ringm := StandardMaterial3D.new()
-		ringm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		ringm.albedo_color = Color("c8b24a") if pad_xy != Vector2(Terrain.BASE_X, Terrain.BASE_Z) else Color.WHITE
-		ring.material_override = ringm
-		add_child(ring)
+	add_child(preload("res://assets/scenery/pads.gd").build(grain))
 	# деревья
 	var cone := CylinderMesh.new()
 	cone.top_radius = 0.0
@@ -326,7 +276,7 @@ func build(world_seed: int) -> void:
 	var simple := OS.get_cmdline_user_args().has("--simple-trees")
 	tmm.mesh = cone if simple else Scenery.conifer(cone.height, cone.bottom_radius)
 	var ground := _tm as ShaderMaterial
-	var contacts := PackedVector4Array()
+	_contacts.clear()
 	tmm.instance_count = 1100
 	for i in 1100:
 		var p := Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(90.0, 4800.0)
@@ -338,7 +288,7 @@ func build(world_seed: int) -> void:
 		p = _beside_road(p, cone.bottom_radius * s, 90.0)
 		tmm.set_instance_transform(i, _tree_transform(p, s, cone.height))
 		if ground:
-			contacts.append(Vector4(p.x, p.y, s, 0.0))
+			_contacts.append(Vector4(p.x, p.y, s, 0.0))
 	var tmi := MultiMeshInstance3D.new()
 	tmi.multimesh = tmm
 	if simple:
@@ -371,7 +321,7 @@ func build(world_seed: int) -> void:
 		var bpos := Vector3(p.x, h + sc.y * 0.5 - 1.0, p.y)
 		bmm.set_instance_transform(i, Transform3D(Basis().scaled(sc), bpos))
 		if ground:
-			contacts.append(Vector4(p.x, p.y, sc.x * 0.5, sc.z * 0.5))
+			_contacts.append(Vector4(p.x, p.y, sc.x * 0.5, sc.z * 0.5))
 		var bounds := _foundation_range(p, Vector2(sc.x, sc.z) * 0.5)
 		var bottom := bounds[0]
 		var floor_y := bpos.y - sc.y * 0.5
@@ -397,36 +347,16 @@ func build(world_seed: int) -> void:
 			bm.texture_repeat = false
 		bmi.material_override = bm
 	add_child(bmi)
+	preload("res://assets/scenery/groves.gd").new().plant(self, _hs, building_boxes, ground, simple)
 	if ground:
-		ground.set_shader_parameter("contacts", ImageTexture.create_from_image(Scenery.contact_map(contacts)))
-	_foundations(foundations, houses)
+		_update_shade(_contacts)
+	_foundations(self, foundations, houses)
 	_struct_box_from = building_boxes.size()
 
-func _build_water() -> void:
+func _build_water(sunlight: Vector3, grain: ImageTexture) -> void:
 	var wm := PlaneMesh.new()
 	wm.size = Vector2(Terrain.SIZE * 2.4, Terrain.SIZE * 2.4)
-	var mat := StandardMaterial3D.new()
-	# Непрозрачная вода скрывает границы загруженного дна.
-	mat.albedo_color = Color(0.1, 0.25, 0.35)
-	mat.roughness = 0.15
-	# Мелкая рябь меняет только освещение. Уровень воды и берега прежние.
-	if Scenery.enabled("water"):
-		var noise := FastNoiseLite.new()
-		noise.frequency = 0.09
-		noise.fractal_octaves = 3
-		var ripples := NoiseTexture2D.new()
-		ripples.width = 256
-		ripples.height = 256
-		ripples.noise = noise
-		ripples.seamless = true
-		ripples.as_normal_map = true
-		ripples.bump_strength = 2.0
-		mat.normal_enabled = true
-		mat.normal_texture = ripples
-		mat.normal_scale = 0.45
-		mat.uv1_scale = Vector3(wm.size.x / 270.0, wm.size.y / 95.0, 1.0)
-		mat.albedo_color = Color(0.10, 0.33, 0.38)
-	wm.material = mat
+	wm.material = preload("res://water.gd").material(_hs, sunlight, grain if Scenery.enabled("water") else null)
 	var water := MeshInstance3D.new()
 	water.mesh = wm
 	water.position = Vector3(0, Terrain.WATER_LEVEL, 0)
@@ -460,6 +390,7 @@ func _build_roads() -> void:
 # Постройки структур войны (депо/заводы/аэродромы, у обеих сторон): раньше на карте
 # они были отмечены, а в мире стояли только случайные здания у центра. Вызывает
 # main.gd после _apply_world; при смене владельца/разрушении — перестраивает.
+var _contacts := PackedVector4Array()
 var _struct_box_from := 0        # building_boxes с этого индекса — постройки структур
 
 func spawn_structures(structs: Array) -> void:
@@ -470,13 +401,19 @@ func spawn_structures(structs: Array) -> void:
 	while building_boxes.size() > _struct_box_from:
 		building_boxes.pop_back()   # старые AABB структур убираем, мосты/город не трогаем
 	_struct_box_from = building_boxes.size()
+	var ground := _tm as ShaderMaterial
+	var detailed := ground != null and not OS.get_cmdline_user_args().has("--simple-buildings")
+	var grain: Texture2D = ground.get_shader_parameter("grain") if detailed else null
+	var forecourts: Array[Vector2] = []
+	var facades := {}
+	var foundations: Array[Transform3D] = []
+	var contacts := _contacts.duplicate()
 	for st in structs:
 		if not st is Dictionary or not bool(st.get("alive", true)):
 			continue
 		var c: Vector2 = Vector2(float(st["center"][0]), float(st["center"][1]))
 		var foe := int(st.get("side", 0)) == 1
 		var col := Color("7a6a52") if foe else Color("5a6a58")   # у противника — серее/рыже
-		var h := Terrain.surface(c.x, c.y)
 		var boxes: Array = []
 		match str(st.get("kind", "")):
 			"depot":
@@ -488,8 +425,10 @@ func spawn_structures(structs: Array) -> void:
 				boxes = [[Vector3(0, 0, 0), Vector3(16, 9, 24)], [Vector3(22, 0, 6), Vector3(9, 6, 12)],
 					[Vector3(-14, 0, 14), Vector3(3, 18, 3)]]
 			"airbase":
-				# аэродром подскока: ангар и вышка
-				boxes = [[Vector3(0, 0, 0), Vector3(12, 6, 16)], [Vector3(16, 0, -10), Vector3(2, 7, 2)]]
+				if detailed:
+					forecourts.append(c)
+				# Центр остаётся свободным для посадки. Ангар и вышка в стороне от дороги.
+				boxes = [[Vector3(-28, 0, 26), Vector3(12, 6, 16)], [Vector3(-12, 0, 16), Vector3(2, 7, 2)]]
 			_:
 				continue
 		for b in boxes:
@@ -499,10 +438,33 @@ func spawn_structures(structs: Array) -> void:
 			var bm := BoxMesh.new()
 			bm.size = half * 2.0
 			mi.mesh = bm
-			var m := StandardMaterial3D.new()
-			m.albedo_color = col
-			mi.material_override = m
-			mi.position = Vector3(c.x + off.x, h + half.y - 0.5, c.y + off.z)
+			if detailed:
+				if not facades.has(col):
+					var facade := ShaderMaterial.new()
+					facade.shader = preload("res://assets/scenery/workshop.gdshader")
+					facade.set_shader_parameter("grain", grain)
+					facade.set_shader_parameter("paint", Vector3(col.r, col.g, col.b))
+					facades[col] = facade
+				mi.material_override = facades[col]
+			else:
+				var m := StandardMaterial3D.new()
+				m.albedo_color = col
+				mi.material_override = m
+			var site := c + Vector2(off.x, off.z)
+			var span := _foundation_range(site, Vector2(half.x, half.z))
+			var floor_y := span[1] - 0.18
+			if floor_y > span[0]:
+				var size := Vector3(half.x * 2.0, floor_y - span[0], half.z * 2.0)
+				var center := Vector3(site.x, (span[0] + floor_y) * 0.5, site.y)
+				foundations.append(Transform3D(Basis().scaled(size), center))
+			if ground:
+				contacts.append(Vector4(site.x, site.y, half.x, half.z))
+			mi.position = Vector3(site.x, floor_y + half.y, site.y)
 			_structs_root.add_child(mi)
 			# попадания: снаряд бьёт в стену постройки, а не в землю под ней
 			building_boxes.append([mi.position, half])
+	_foundations(_structs_root, foundations, null, grain)
+	if not forecourts.is_empty():
+		_structs_root.add_child(preload("res://assets/scenery/forecourt.gd").build(forecourts, grain))
+	if ground:
+		_update_shade(contacts)

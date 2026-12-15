@@ -92,6 +92,8 @@ Press **T** in planning and choose **Road trip** below the schedule. The [shuttl
 
 ## Terrain detail
 
+The main map now shares the arena sky. Look out from the [cockpit](docs/valley/approach.jpg) across [sunlit water](docs/valley/channel.jpg) to the [distant ridges](docs/valley/shore.jpg). Fly closer to see the [bridge](docs/valley/bridge.jpg) and the hangar beside the [landing pad](docs/valley/landing.jpg). Clouds and water ripples have separate switches.
+
 **Terrain detail** adds [fields and rocky slopes](docs/planning/fields.jpg) and softens the [waterline](docs/planning/shore.jpg). On the regular map it also adds [house façades](docs/countryside/house.jpg), [evergreens](docs/countryside/pine.jpg) and [road markings](docs/countryside/road.jpg). [Hillside homes](docs/countryside/hill.jpg) place windows and doors according to the slope. Lane markings continue over [bridges](docs/countryside/bridge.jpg) and break at [junctions](docs/countryside/junction.jpg).
 
 Restart the game after changing this setting. Run `Mi24.exe -- --simple-ground` to use the [simpler terrain](docs/planning/plain.jpg) for one session. This mode skips the new building and tree textures.

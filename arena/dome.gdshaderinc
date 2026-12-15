@@ -1,5 +1,7 @@
 #include "res://arena/light.gdshaderinc"
 
+uniform bool clear_sky = false;
+
 vec3 dome(vec3 ray) {
 	ray.y = abs(ray.y);
 	float facing = clamp(dot(ray, sunlight), 0.0, 1.0);
@@ -9,7 +11,7 @@ vec3 dome(vec3 ray) {
 	vec3 color = mix(horizon, blue, 1.0 - exp(-4.4 * ray.y));
 	color += vec3(0.365, 0.207, 0.074) * pow(facing, 11.0);
 	color += vec3(0.497, 0.315, 0.103) * pow(facing, 146.0);
-	if (ray.y > 0.035) {
+	if (!clear_sky && ray.y > 0.035) {
 		vec2 q = TURN * ray.xz / (ray.y + 0.08) * vec2(1.24, 2.03) + vec2(14.5, 34.2);
 		vec4 warp = smooth_grain(1.55 * q);
 		q += (warp.zw - 0.5) * 0.4;
